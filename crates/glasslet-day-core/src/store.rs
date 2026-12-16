@@ -140,6 +140,8 @@ pub struct Item {
 /// UID (DAY-DESIGN §14.6). Never ignored silently.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Conflict {
+    /// The calendar both files are in.
+    pub cal: String,
     pub uid: String,
     /// The file shown (newer).
     pub shown: PathBuf,
@@ -310,6 +312,15 @@ fn safe_file_name(uid: &str) -> String {
         .take(120)
         .collect();
     if s.is_empty() { "event".into() } else { s }
+}
+
+/// An event key naming its calendar: `<cal>/<uid>[@rid]`. An event is
+/// one UID in one calendar; the same UID may be in several calendars (an
+/// invited event in each calendar it is in). A bare `uid` still works where
+/// it is in one calendar only. A calendar id is a folder name, so it never
+/// holds `/`; the split is at the first one ([`Store::split_key`]).
+pub fn key(cal: &str, id: &str) -> String {
+    format!("{cal}/{id}")
 }
 
 /// All of Day's data, read once (and again when files change).
@@ -493,13 +504,19 @@ impl Store {
 
     /// Conflict copies and duplicate UIDs: keep the newer shown, list the rest.
     fn find_conflicts(&mut self) {
-        let mut by_uid: std::collections::BTreeMap<String, Vec<usize>> =
+        // The same UID in two calendars is two events (Google gives an
+        // invited event one iCalUID in every calendar it is in); only two
+        // files in one calendar are a conflict.
+        let mut by_uid: std::collections::BTreeMap<(String, String), Vec<usize>> =
             std::collections::BTreeMap::new();
         for (i, it) in self.items.iter().enumerate() {
-            by_uid.entry(it.event.uid.clone()).or_default().push(i);
+            by_uid
+                .entry((it.cal.clone(), it.event.uid.clone()))
+                .or_default()
+                .push(i);
         }
         let mut drop = Vec::new();
-        for (uid, idx) in by_uid {
+        for ((cal, uid), idx) in by_uid {
             let files: Vec<&Item> = idx.iter().map(|&i| &self.items[i]).collect();
             let distinct: std::collections::BTreeSet<&PathBuf> =
                 files.iter().map(|i| &i.file).collect();
@@ -534,7 +551,12 @@ impl Store {
                 .map(|&i| self.items[i].file.clone())
                 .collect();
             drop.extend(idx.iter().filter(|&&i| i != best).copied());
-            self.conflicts.push(Conflict { uid, shown, others });
+            self.conflicts.push(Conflict {
+                cal,
+                uid,
+                shown,
+                others,
+            });
         }
         // A conflict-named file with a UID of its own is still a conflict to look at.
         for it in &self.items {
@@ -543,8 +565,9 @@ impl Store {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if is_conflict_name(&name) && !self.conflicts.iter().any(|c| c.uid == it.event.uid) {
+            if is_conflict_name(&name) && !self.is_conflict(&it.cal, &it.event.uid) {
                 self.conflicts.push(Conflict {
+                    cal: it.cal.clone(),
                     uid: it.event.uid.clone(),
                     shown: it.file.clone(),
                     others: vec![],
@@ -610,26 +633,118 @@ impl Store {
             .or_else(|| self.cals.first())
     }
 
-    pub fn item(&self, uid: &str) -> Option<&Item> {
-        self.items.iter().find(|i| i.event.uid == uid)
+    /// Splits an event key (see [`key`]) into its calendar, when it names
+    /// one, and the rest (`uid[@rid]`).
+    pub fn split_key<'a>(&self, k: &'a str) -> (Option<&'a str>, &'a str) {
+        match k.split_once('/') {
+            Some((c, rest))
+                if !rest.is_empty()
+                    && (self.cal(c).is_some() || self.trash.iter().any(|t| t.cal == c)) =>
+            {
+                (Some(c), rest)
+            }
+            _ => (None, k),
+        }
     }
 
-    /// The event for an id or the start of one (`uid[@rid]`).
+    /// The key to show for `id` (`uid[@rid]`) of an event in `cal`: the
+    /// bare id, or `<cal>/<id>` when the UID is in more than one calendar.
+    pub fn key_for(&self, cal: &str, id: &str) -> String {
+        let (uid, _) = glasslet_shell::id::split(id);
+        if self
+            .items
+            .iter()
+            .chain(self.trash.iter())
+            .any(|i| i.event.uid == uid && i.cal != cal)
+        {
+            key(cal, id)
+        } else {
+            id.to_string()
+        }
+    }
+
+    /// The key `k` (`[<cal>/]uid[@rid]`) for its event in `cal` (after a
+    /// move): `<cal>/uid[@rid]`.
+    pub fn in_cal(&self, k: &str, cal: &str) -> String {
+        key(cal, self.split_key(k).1)
+    }
+
+    /// True when `uid` in `cal` has a conflict to look at.
+    pub fn is_conflict(&self, cal: &str, uid: &str) -> bool {
+        self.conflicts.iter().any(|c| c.cal == cal && c.uid == uid)
+    }
+
+    /// The items with exactly this UID (in `cal` when given), the default
+    /// calendar's first, then in calendar order.
+    fn exact(&self, cal: Option<&str>, uid: &str) -> Vec<usize> {
+        let mut v: Vec<usize> = (0..self.items.len())
+            .filter(|&i| {
+                self.items[i].event.uid == uid && cal.is_none_or(|c| self.items[i].cal == c)
+            })
+            .collect();
+        let rank = |c: &str| {
+            (
+                self.default_cal.as_deref() != Some(c),
+                self.cals
+                    .iter()
+                    .position(|x| x.id == c)
+                    .unwrap_or(usize::MAX),
+            )
+        };
+        v.sort_by_key(|&i| rank(&self.items[i].cal));
+        v
+    }
+
+    /// The event for a key (`[<cal>/]uid`). A UID in several calendars
+    /// without a calendar gives one copy (the default calendar's first): they
+    /// are the same event, for reading.
+    pub fn item(&self, k: &str) -> Option<&Item> {
+        let (cal, uid) = self.split_key(k);
+        self.exact(cal, uid).first().map(|&i| &self.items[i])
+    }
+
+    /// The event for a key or the start of one (`[<cal>/]uid[@rid]`), for
+    /// reading: like [`Store::item`], one copy of a UID in several calendars.
     pub fn resolve(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
-        let (uid, rid) = glasslet_shell::id::split(id);
-        if let Some(it) = self.item(uid) {
-            return Ok((it, rid.map(str::to_string)));
+        self.resolve_in(id, false)
+    }
+
+    /// [`Store::resolve`] for a change: a UID in several calendars needs its
+    /// calendar (`<cal>/uid`), so a change never lands on the wrong copy.
+    pub fn resolve_one(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
+        self.resolve_in(id, true)
+    }
+
+    fn resolve_in(&self, id: &str, strict: bool) -> Result<(&Item, Option<String>), WriteError> {
+        let (cal, rest) = self.split_key(id);
+        let (uid, rid) = glasslet_shell::id::split(rest);
+        let rid = rid.map(str::to_string);
+        let ex = self.exact(cal, uid);
+        match ex.len() {
+            0 => {}
+            1 => return Ok((&self.items[ex[0]], rid)),
+            _ if !strict => return Ok((&self.items[ex[0]], rid)),
+            _ => {
+                return Err(WriteError::Ambiguous(
+                    ex.iter()
+                        .map(|&i| key(&self.items[i].cal, &self.items[i].event.uid))
+                        .collect(),
+                ));
+            }
         }
         let hits: Vec<&Item> = self
             .items
             .iter()
+            .filter(|i| cal.is_none_or(|c| i.cal == c))
             .filter(|i| i.event.uid.starts_with(uid) || i.event.orig_uid.as_deref() == Some(uid))
             .collect();
         match hits.len() {
             0 => Err(WriteError::NotFound(id.to_string())),
-            1 => Ok((hits[0], rid.map(str::to_string))),
+            1 => Ok((hits[0], rid)),
             _ => Err(WriteError::Ambiguous(
-                hits.iter().map(|i| i.event.uid.clone()).collect(),
+                hits.iter()
+                    .map(|i| self.key_for(&i.cal, &i.event.uid))
+                    .collect(),
             )),
         }
     }
@@ -667,7 +782,8 @@ impl Store {
     /// Items that link to `app/id` (CONTRACT §2: the other side's view).
     pub fn links_to(&self, app: &str, id: &str) -> Vec<String> {
         let want = format!("glasslet:{app}/{id}");
-        self.items
+        let mut v: Vec<String> = self
+            .items
             .iter()
             .filter(|it| {
                 it.event
@@ -676,7 +792,11 @@ impl Store {
                     .any(|l| l == &want || l.starts_with(&format!("{want}@")))
             })
             .map(|it| it.event.uid.clone())
-            .collect()
+            .collect();
+        // One event in two calendars links once.
+        v.sort();
+        v.dedup();
+        v
     }
 
     // ------------------------------------------------------------ writes
@@ -946,16 +1066,53 @@ impl Store {
         Ok(uid)
     }
 
-    fn index(&self, uid: &str) -> Result<usize, WriteError> {
-        let i = self
-            .items
-            .iter()
-            .position(|i| i.event.uid == uid)
-            .ok_or_else(|| WriteError::NotFound(uid.into()))?;
+    /// The item a key names, for a change: exactly one copy.
+    fn index(&self, k: &str) -> Result<usize, WriteError> {
+        let (cal, uid) = self.split_key(k);
+        let ex = self.exact(cal, uid);
+        let i = match ex.as_slice() {
+            [] => return Err(WriteError::NotFound(k.into())),
+            [i] => *i,
+            _ => {
+                return Err(WriteError::Ambiguous(
+                    ex.iter().map(|&i| key(&self.items[i].cal, uid)).collect(),
+                ));
+            }
+        };
         if self.items[i].shared_file {
             return Err(WriteError::Usage("this event is in a file with other events (an exported calendar); import it to change it".into()));
         }
         Ok(i)
+    }
+
+    /// The trashed event a key names (`[<cal>/]uid` or its start).
+    fn trash_index(&self, k: &str) -> Result<usize, WriteError> {
+        let (cal, uid) = self.split_key(k);
+        let here = |i: &usize| cal.is_none_or(|c| self.trash[*i].cal == c);
+        let mut hits: Vec<usize> = (0..self.trash.len())
+            .filter(|i| here(i) && self.trash[*i].event.uid == uid)
+            .collect();
+        // Copies in one calendar's trash (deleted twice): the first, as before.
+        if hits.iter().all(|&i| {
+            hits.first()
+                .is_some_and(|&f| self.trash[f].cal == self.trash[i].cal)
+        }) {
+            hits.truncate(1);
+        }
+        if hits.is_empty() {
+            hits = (0..self.trash.len())
+                .filter(|i| here(i) && self.trash[*i].event.uid.starts_with(uid))
+                .collect();
+        }
+        match hits.as_slice() {
+            [] => Err(WriteError::NotFound(k.into())),
+            [i] => Ok(*i),
+            _ => Err(WriteError::Ambiguous(
+                hits.iter()
+                    .map(|&i| key(&self.trash[i].cal, &self.trash[i].event.uid))
+                    .collect(),
+            )),
+        }
     }
 
     /// The error for a file changed outside since it was read; remembers it
@@ -976,7 +1133,7 @@ impl Store {
     fn check_expect(&self, uid: &str, expect: Option<Seen>) -> Result<(), WriteError> {
         match (expect, self.seen_of(uid)) {
             (Some(e), Some(cur)) if (e.size, e.hash) != (cur.size, cur.hash) => {
-                Err(WriteError::Changed(uid.into()))
+                Err(WriteError::Changed(self.split_key(uid).1.into()))
             }
             _ => Ok(()),
         }
@@ -1040,9 +1197,13 @@ impl Store {
         expect: Option<Seen>,
         now: i64,
     ) -> Result<String, WriteError> {
-        let (it, rid) = self.resolve(id)?;
+        let (it, rid) = self.resolve_one(id)?;
         let uid = it.event.uid.clone();
+        let k = key(&it.cal, &uid);
         let ev = it.event.clone();
+        // The id to show keeps the calendar when the caller gave one.
+        let qualified = self.split_key(id).0.is_some();
+        let shown = |s: String| if qualified { key(&it.cal, &s) } else { s };
         // "All" from an opened occurrence: its move applies to the series'
         // start as the same shift (§16), not as the series' new first date.
         let mut ch = ch.clone();
@@ -1062,7 +1223,8 @@ impl Store {
                     expand::find(&ev, &rid).ok_or_else(|| WriteError::NotFound(id.to_string()))?;
                 let rid_m =
                     Moment::parse_rid(&rid).ok_or_else(|| WriteError::NotFound(id.into()))?;
-                self.modify_expect(&uid, expect, now, |e| {
+                let shown = shown(format!("{uid}@{rid}"));
+                self.modify_expect(&k, expect, now, |e| {
                     let pos = e.overrides.iter().position(|o| o.rid == rid_m);
                     let mut o = pos.map(|p| e.overrides[p].clone()).unwrap_or(Override {
                         rid: rid_m,
@@ -1080,7 +1242,7 @@ impl Store {
                         None => e.overrides.push(o),
                     }
                 })?;
-                Ok(format!("{uid}@{rid}"))
+                Ok(shown)
             }
             (_, Scope::Following) => Err(WriteError::Usage(
                 "\"this and following\" comes in a later version (1.5)".into(),
@@ -1089,21 +1251,22 @@ impl Store {
                 if ev.read_only() && (ch.start.is_some() || ch.end.is_some() || ch.rule.is_some()) {
                     return Err(WriteError::ReadOnly);
                 }
-                self.modify_expect(&uid, expect, now, |e| apply_all(e, ch))?;
-                Ok(uid)
+                let shown = shown(uid);
+                self.modify_expect(&k, expect, now, |e| apply_all(e, ch))?;
+                Ok(shown)
             }
         }
     }
 
     /// Removes an occurrence (EXDATE) or the whole event (to the trash).
     pub fn remove(&mut self, id: &str, scope: Scope, now: i64) -> Result<(), WriteError> {
-        let (it, rid) = self.resolve(id)?;
-        let uid = it.event.uid.clone();
+        let (it, rid) = self.resolve_one(id)?;
+        let k = key(&it.cal, &it.event.uid);
         let recurring = it.event.recurring();
         match (rid, scope) {
             (Some(rid), Scope::This) if recurring => {
                 let m = Moment::parse_rid(&rid).ok_or_else(|| WriteError::NotFound(id.into()))?;
-                self.modify(&uid, now, |e| {
+                self.modify(&k, now, |e| {
                     e.overrides.retain(|o| o.rid != m);
                     if !e.exdates.contains(&m) {
                         e.exdates.push(m);
@@ -1113,7 +1276,7 @@ impl Store {
             (_, Scope::Following) => Err(WriteError::Usage(
                 "\"this and following\" comes in a later version (1.5)".into(),
             )),
-            _ => self.trash_event(&uid, now),
+            _ => self.trash_event(&k, now),
         }
     }
 
@@ -1148,27 +1311,9 @@ impl Store {
     }
 
     /// Brings an event back from the trash.
-    pub fn restore(&mut self, uid: &str, now: i64) -> Result<(), WriteError> {
+    pub fn restore(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
-        let i = match self.trash.iter().position(|t| t.event.uid == uid) {
-            Some(i) => i,
-            None => {
-                let hits: Vec<usize> = (0..self.trash.len())
-                    .filter(|&i| self.trash[i].event.uid.starts_with(uid))
-                    .collect();
-                match hits.len() {
-                    0 => return Err(WriteError::NotFound(uid.into())),
-                    1 => hits[0],
-                    _ => {
-                        return Err(WriteError::Ambiguous(
-                            hits.iter()
-                                .map(|&i| self.trash[i].event.uid.clone())
-                                .collect(),
-                        ));
-                    }
-                }
-            }
-        };
+        let i = self.trash_index(k)?;
         let it = self.trash[i].clone();
         if fs::read_to_string(&it.file)
             .map(|t| Seen::of(&t, &it.file))
@@ -1186,6 +1331,15 @@ impl Store {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        if self
+            .items
+            .iter()
+            .any(|x| x.cal == cal_id && x.event.uid == it.event.uid)
+        {
+            return Err(WriteError::Usage(
+                "this event is already in that calendar".into(),
+            ));
+        }
         let mut ev = it.event.clone();
         ev.deleted = None;
         let dest = free_name(&cal_dir, &it.file);
@@ -1204,11 +1358,17 @@ impl Store {
     }
 
     /// Deletes for good (from the items or the trash).
-    pub fn purge(&mut self, uid: &str, now: i64) -> Result<(), WriteError> {
+    pub fn purge(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
-        let (list_trash, i) = match self.trash.iter().position(|t| t.event.uid == uid) {
-            Some(i) => (true, i),
-            None => (false, self.index(uid)?),
+        let (cal, uid) = self.split_key(k);
+        let in_trash = self
+            .trash
+            .iter()
+            .any(|t| t.event.uid == uid && cal.is_none_or(|c| t.cal == c));
+        let (list_trash, i) = if in_trash {
+            (true, self.trash_index(k)?)
+        } else {
+            (false, self.index(k)?)
         };
         let it = if list_trash {
             &self.trash[i]
@@ -1220,7 +1380,7 @@ impl Store {
             .ok()
             != Some(it.seen)
         {
-            return Err(self.changed(uid));
+            return Err(self.changed(k));
         }
         fs::remove_file(&it.file)?;
         if list_trash {
@@ -1243,6 +1403,15 @@ impl Store {
         let it = self.items[i].clone();
         if it.cal == cal {
             return Ok(());
+        }
+        if self
+            .items
+            .iter()
+            .any(|x| x.cal == cal && x.event.uid == it.event.uid)
+        {
+            return Err(WriteError::Usage(
+                "this event is already in that calendar".into(),
+            ));
         }
         let cur = fs::read_to_string(&it.file)
             .map(|t| Seen::of(&t, &it.file))
@@ -1340,7 +1509,8 @@ impl Store {
 
     /// Writes an event's iCalendar text exactly as given (a synced server's
     /// copy: lines Day does not know stay as they are). Replaces the event
-    /// with that UID, or adds it to `cal`. Returns the UID.
+    /// with that UID in `cal`, or adds it there (the same UID in another
+    /// calendar is another event and stays as it is). Returns the UID.
     pub fn write_raw(&mut self, cal: &str, text: &str, now: i64) -> Result<String, WriteError> {
         let evs = read(text).map_err(WriteError::Usage)?;
         let uid = match evs.as_slice() {
@@ -1370,7 +1540,11 @@ impl Store {
             .cal(cal)
             .map(|c| c.dir.clone())
             .ok_or_else(|| WriteError::NotFound(cal.into()))?;
-        match self.items.iter().position(|i| i.event.uid == uid) {
+        match self
+            .items
+            .iter()
+            .position(|i| i.event.uid == uid && i.cal == cal)
+        {
             Some(i) => {
                 let it = self.items[i].clone();
                 if it.shared_file {
@@ -1458,17 +1632,10 @@ impl Store {
 
     /// Keeps a text beside its event as a conflict copy (sync: both sides
     /// changed; §14.6 shows it and "keep this one" chooses).
-    pub fn write_conflict_copy(
-        &mut self,
-        uid: &str,
-        text: &str,
-        now: i64,
-    ) -> Result<(), WriteError> {
+    pub fn write_conflict_copy(&mut self, k: &str, text: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
-        let it = self
-            .item(uid)
-            .cloned()
-            .ok_or_else(|| WriteError::NotFound(uid.into()))?;
+        let it = self.items[self.index(k)?].clone();
+        let uid = it.event.uid.as_str();
         let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
         let stamp = ics_wall(from_ms(now, &Zone::Utc), true);
         let f = free_name(
@@ -1734,6 +1901,64 @@ mod tests {
     }
 
     const NOW: i64 = 1_796_000_000_000; // 2026-11-30
+
+    /// One UID in two calendars is two events (Google's invitations); two
+    /// files with one UID in one calendar are still a conflict.
+    #[test]
+    fn same_uid_in_two_calendars() {
+        let base = tmp();
+        let mut s = Store::load(Roots::under(&base));
+        let a = s.cal_add("A", "azalea").unwrap();
+        let b = s.cal_add("B", "ocean").unwrap();
+        let mut ev = timed("파티", "2026-12-03", 15);
+        ev.uid = "x@google.com".into();
+        s.create(&a, ev.clone(), NOW).unwrap();
+        s.create(&b, ev.clone(), NOW).unwrap();
+        let mut s = Store::load(Roots::under(&base));
+        assert_eq!(s.items.len(), 2);
+        assert!(s.conflicts.is_empty());
+        assert_eq!(s.occurrences(NOW, NOW + 30 * 86_400_000, &[]).len(), 2);
+        assert_eq!(s.key_for(&a, "x@google.com"), key(&a, "x@google.com"));
+        // A change needs the calendar; reading takes either copy.
+        let ch = Change {
+            title: Some("B만".into()),
+            ..Change::default()
+        };
+        assert!(matches!(
+            s.edit("x@google.com", Scope::All, &ch, NOW),
+            Err(WriteError::Ambiguous(_))
+        ));
+        assert!(s.item("x@google.com").is_some());
+        let kb = key(&b, "x@google.com");
+        assert_eq!(s.edit(&kb, Scope::All, &ch, NOW).unwrap(), kb);
+        assert_eq!(
+            s.item(&key(&a, "x@google.com")).unwrap().event.title,
+            "파티"
+        );
+        assert_eq!(s.item(&kb).unwrap().event.title, "B만");
+        // Into a calendar that holds the UID: refused.
+        assert!(matches!(
+            s.move_to_cal(&kb, &a, NOW),
+            Err(WriteError::Usage(_))
+        ));
+        // To the trash and back, one copy only.
+        s.remove(&kb, Scope::All, NOW).unwrap();
+        assert!(s.item(&key(&a, "x@google.com")).is_some());
+        assert!(s.item(&kb).is_none());
+        s.restore(&kb, NOW).unwrap();
+        assert_eq!(s.item(&kb).unwrap().event.title, "B만");
+        // A second file with the UID in A is a conflict in A only.
+        fs::write(
+            s.cal(&a).unwrap().dir.join("copy.ics"),
+            fs::read_to_string(&s.item(&key(&a, "x@google.com")).unwrap().file).unwrap(),
+        )
+        .unwrap();
+        let s = Store::load(Roots::under(&base));
+        assert_eq!(s.conflicts.len(), 1);
+        assert!(s.is_conflict(&a, "x@google.com") && !s.is_conflict(&b, "x@google.com"));
+        assert_eq!(s.items.len(), 2);
+        let _ = fs::remove_dir_all(base);
+    }
 
     #[test]
     fn create_read_edit_trash_restore() {

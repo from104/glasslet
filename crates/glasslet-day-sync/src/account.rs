@@ -194,6 +194,10 @@ impl State {
         let Ok(v) = serde_json::from_str::<Value>(&t) else {
             return State::default();
         };
+        // Before v2 an event whose UID was already in another calendar here
+        // was skipped while the change token moved on, so an incremental
+        // listing would never bring it again: list everything once.
+        let relist = v.get("v").and_then(Value::as_i64).unwrap_or(0) < 2;
         let cals = v
             .get("cals")
             .and_then(Value::as_object)
@@ -231,7 +235,11 @@ impl State {
                         (
                             k.clone(),
                             CalState {
-                                token: c.get("token").and_then(Value::as_str).map(str::to_string),
+                                token: c
+                                    .get("token")
+                                    .and_then(Value::as_str)
+                                    .filter(|_| !relist)
+                                    .map(str::to_string),
                                 items,
                             },
                         )
@@ -260,7 +268,7 @@ impl State {
             })
             .collect();
         let v =
-            json!({"v": 1, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error});
+            json!({"v": 2, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error});
         let f = Self::file(state_day, account);
         if let Some(p) = f.parent() {
             std::fs::create_dir_all(p)?;

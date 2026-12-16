@@ -69,10 +69,13 @@ fn find(store: &Store, id: &str) -> Option<(Occurrence, Remind, Event)> {
     let (base, off) = id.rsplit_once('#')?;
     let r = Remind::parse(off)?;
     let (uid, rid) = glasslet_shell::id::split(base);
-    let ev = store.item(uid)?.event.clone();
-    if !ev.reminders.contains(&r) {
-        return None;
-    }
+    // The same UID may be in several calendars, each with its own reminders.
+    let ev = store
+        .items
+        .iter()
+        .find(|i| i.event.uid == uid && i.event.reminders.contains(&r))?
+        .event
+        .clone();
     let o = match rid {
         Some(rid) => expand::find(&ev, rid)?,
         None if !ev.recurring() => {

@@ -53,7 +53,7 @@ pub struct QuickCard {
 fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
     let a = app.borrow();
     let (it, rid) = a.store.resolve(id).ok()?;
-    match rid {
+    let mut o = match rid {
         Some(r) => expand::find(&it.event, &r),
         None => {
             let ev = &it.event;
@@ -61,7 +61,10 @@ fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
                 .into_iter()
                 .next()
         }
-    }
+    }?;
+    // Its id names its calendar, like the view's (crate::view::occs).
+    o.uid = glasslet_day_core::store::key(&it.cal, &o.uid);
+    Some(o)
 }
 
 /// An occurrence's times as the grid draws them: timed ones in local time

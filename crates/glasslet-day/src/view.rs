@@ -168,8 +168,15 @@ fn hidden(a: &App) -> Vec<String> {
 }
 
 /// Occurrences overlapping [from, to) days, with calendar ids.
+/// The shown occurrences with their calendar. Their `uid` is the event's
+/// key (`<cal>/<uid>`): the same UID may be in two calendars, and every
+/// id the view hands out names the copy it shows.
 pub fn occs(a: &App, from: Date, to: Date) -> Vec<(Occurrence, String)> {
-    a.store.occurrences(day_ms(from), day_ms(to), &hidden(a))
+    let mut v = a.store.occurrences(day_ms(from), day_ms(to), &hidden(a));
+    for (o, cal) in &mut v {
+        o.uid = glasslet_day_core::store::key(cal, &o.uid);
+    }
+    v
 }
 
 pub fn dues(a: &App, from: Date, to: Date) -> Vec<DueItem> {
@@ -179,8 +186,11 @@ pub fn dues(a: &App, from: Date, to: Date) -> Vec<DueItem> {
     a.todo.due_between(from, to)
 }
 
-fn conflict(a: &App, uid: &str) -> bool {
-    a.store.conflicts.iter().any(|c| c.uid == uid)
+fn conflict(a: &App, k: &str) -> bool {
+    match a.store.split_key(k) {
+        (Some(cal), uid) => a.store.is_conflict(cal, uid),
+        (None, uid) => a.store.conflicts.iter().any(|c| c.uid == uid),
+    }
 }
 
 pub fn cal_tint(a: &App, cal: &str) -> String {

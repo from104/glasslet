@@ -557,8 +557,13 @@ fn undo(app: &Shared) {
             Undo::Moved { uid, cal } => {
                 let now_cal = a.store.item(uid).map(|i| i.cal.clone()).unwrap_or_default();
                 a.store.move_to_cal(uid, cal, now).map(|_| {
+                    // Its key names the calendar it is back in.
+                    let new = a.store.in_cal(uid, cal);
+                    if a.draft.uid.as_deref() == Some(uid.as_str()) {
+                        a.draft.uid = Some(new.clone());
+                    }
                     a.redo.push(Undo::Moved {
-                        uid: uid.clone(),
+                        uid: new,
                         cal: now_cal,
                     })
                 })
@@ -602,7 +607,13 @@ fn redo(app: &Shared) {
         Undo::Text { uid, text, after } => a.store.put_back(uid, text, *after, now),
         Undo::Trashed { uid } => a.store.restore(uid, now),
         Undo::Created { uid } => a.store.remove(uid, Scope::All, now),
-        Undo::Moved { uid, cal } => a.store.move_to_cal(uid, cal, now),
+        Undo::Moved { uid, cal } => {
+            let from = a.store.item(uid).map(|i| i.cal.clone()).unwrap_or_default();
+            a.store.move_to_cal(uid, cal, now).map(|_| {
+                let uid = a.store.in_cal(uid, cal);
+                a.undo.push(Undo::Moved { uid, cal: from })
+            })
+        }
     };
     if let Err(e) = r {
         a.toast(&werr(&e), 1, "");
@@ -941,13 +952,12 @@ fn event_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
     if recurring {
         items.push(("skip", t("Skip this occurrence")));
     }
-    let conflict = app.borrow().store.resolve(id).is_ok_and(|(i, _)| {
-        app.borrow()
-            .store
-            .conflicts
-            .iter()
-            .any(|c| c.uid == i.event.uid)
-    });
+    let conflict = {
+        let a = app.borrow();
+        a.store
+            .resolve(id)
+            .is_ok_and(|(i, _)| a.store.is_conflict(&i.cal, &i.event.uid))
+    };
     if conflict {
         items.push(("keep", t("Keep this copy (other copy to the trash)")));
     }
@@ -1015,7 +1025,13 @@ fn popup_chose(app: &Shared, choice: &str) {
                 .unwrap_or_default();
             let r = app.borrow_mut().store.move_to_cal(&uid, c, now_ms());
             match r {
-                Ok(()) => app.borrow_mut().push_undo(Undo::Moved { uid, cal: from }),
+                Ok(()) => {
+                    let mut a = app.borrow_mut();
+                    // Its key names the new calendar now.
+                    a.sel = Some(a.store.in_cal(&id, c));
+                    let uid = a.store.in_cal(&uid, c);
+                    a.push_undo(Undo::Moved { uid, cal: from })
+                }
                 Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
             }
             view::refresh_all(app);
@@ -1077,7 +1093,8 @@ fn make_task(app: &Shared, id: &str) {
             &it.event.title,
             start.date(),
             time,
-            &glasslet_todo_core::Link::new("day", id).uri(),
+            // Links between apps name the event by its UID alone.
+            &glasslet_todo_core::Link::new("day", a.store.split_key(id).1).uri(),
         )
     };
     match r {
@@ -2567,7 +2584,7 @@ fn trash_rows(app: &Shared) {
         .iter()
         .map(|it| DayRow {
             kind: 1,
-            id: it.event.uid.clone().into(),
+            id: glasslet_day_core::store::key(&it.cal, &it.event.uid).into(),
             title: it.event.title.clone().into(),
             time: view::day_text_y(it.event.start.date()).into(),
             sub: a
@@ -2615,7 +2632,7 @@ fn trash_act(app: &Shared, act: &str, uid: &str) {
                 .store
                 .trash
                 .iter()
-                .find(|x| x.event.uid == uid)
+                .find(|x| glasslet_day_core::store::key(&x.cal, &x.event.uid) == uid)
                 .map(|x| x.event.title.clone())
                 .unwrap_or_default();
             a.ui.set_confirm_title(t("Delete for good?").into());

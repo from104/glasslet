@@ -13,7 +13,7 @@ use glasslet_clock_core::parse;
 use glasslet_day_core::event::{Event, Moment, Remind};
 use glasslet_day_core::expand::{self, Occurrence};
 use glasslet_day_core::quick::{self, Defaults};
-use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError};
+use glasslet_day_core::store::{Change, Roots, Scope, Store, WriteError, key};
 use glasslet_day_core::time::{Wall, Zone, from_ms, rfc3339};
 use glasslet_day_core::todo::TodoSource;
 
@@ -397,7 +397,7 @@ fn cal_json(ctx: &Ctx, cal: &str) -> Value {
 }
 
 fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
-    let ev = ctx.store.item(&o.uid).map(|i| i.event.clone());
+    let ev = ctx.store.item(&key(cal, &o.uid)).map(|i| i.event.clone());
     let z = ev
         .as_ref()
         .map(|e| e.zone.clone())
@@ -409,7 +409,7 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
         .unwrap_or_default();
     json!({
         "kind": "event",
-        "id": o.id(),
+        "id": ctx.store.key_for(cal, &o.id()),
         "series": o.uid,
         "rid": o.rid,
         "title": o.title,
@@ -443,7 +443,11 @@ fn occ_line(ctx: &Ctx, o: &Occurrence, cal: &str) -> String {
     };
     let name = ctx.store.cal(cal).map(|c| c.name.as_str()).unwrap_or(cal);
     let rep = if o.recurring { " ↻" } else { "" };
-    format!("{when}  {}{rep}  [{name}]  {}", o.title, short(&o.id()))
+    format!(
+        "{when}  {}{rep}  [{name}]  {}",
+        o.title,
+        short_in(ctx, cal, &o.id())
+    )
 }
 
 /// `glasslet:todo/ID` → `{"app":"todo","id":"ID"}` (CONTRACT §2).
@@ -461,6 +465,16 @@ fn links_json(links: &[String]) -> Value {
     )
 }
 
+/// [`short`], with the calendar when the UID is in more than one.
+fn short_in(ctx: &Ctx, cal: &str, id: &str) -> String {
+    let s = short(id);
+    if ctx.store.key_for(cal, id) == id {
+        s
+    } else {
+        key(cal, &s)
+    }
+}
+
 fn short(id: &str) -> String {
     let (uid, rid) = glasslet_shell::id::split(id);
     let u: String = uid.chars().take(10).collect();
@@ -474,7 +488,7 @@ fn event_json(ctx: &Ctx, ev: &Event, cal: &str) -> Value {
     let z = &ev.zone;
     json!({
         "kind": "event",
-        "id": ev.uid,
+        "id": ctx.store.key_for(cal, &ev.uid),
         "title": ev.title,
         "all_day": ev.all_day(),
         "start": moment_json(ev.start, ev.start.ms(z), z),
@@ -517,7 +531,7 @@ fn ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         })
         .collect::<CliResult<_>>()?;
     let keep = |uid: &str, title: &str, cal: &str| {
-        let ev = ctx.store.item(uid);
+        let ev = ctx.store.item(&key(cal, uid));
         (want.is_empty() || want.iter().any(|w| w == cal))
             && search.as_ref().is_none_or(|q| {
                 glasslet_memo_core::search::find(title, q).is_some()
@@ -542,7 +556,14 @@ fn ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             .collect();
         let plain = items
             .iter()
-            .map(|i| format!("{}  {}  [{}]", short(&i.event.uid), i.event.title, i.cal))
+            .map(|i| {
+                format!(
+                    "{}  {}  [{}]",
+                    short_in(ctx, &i.cal, &i.event.uid),
+                    i.event.title,
+                    i.cal
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
@@ -1095,7 +1116,7 @@ fn edit(ctx: &mut Ctx, args: &[String], mv: bool) -> CliResult<()> {
         Scope::All
     });
     let now = now_ms();
-    let shown = ctx.store.edit(&id, scope, &ch, now).map_err(werr)?;
+    let mut shown = ctx.store.edit(&id, scope, &ch, now).map_err(werr)?;
     if let Some(c) = cal {
         let cid = ctx
             .store
@@ -1104,6 +1125,9 @@ fn edit(ctx: &mut Ctx, args: &[String], mv: bool) -> CliResult<()> {
             .ok_or_else(|| CliError::err(format!("no calendar {c}")))?;
         let uid = glasslet_shell::id::split(&shown).0.to_string();
         ctx.store.move_to_cal(&uid, &cid, now).map_err(werr)?;
+        // The id in its new calendar.
+        let rest = ctx.store.split_key(&shown).1.to_string();
+        shown = ctx.store.key_for(&cid, &rest);
     }
     let (it, _) = ctx.store.resolve(&shown).map_err(werr)?;
     print_out(
@@ -1127,8 +1151,8 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut done = Vec::new();
     for id in &a {
         if purge {
-            let uid = match ctx.store.resolve(id) {
-                Ok((i, _)) => Ok(i.event.uid.clone()),
+            let uid = match ctx.store.resolve_one(id) {
+                Ok((i, _)) => Ok(key(&i.cal, &i.event.uid)),
                 Err(WriteError::NotFound(_)) => {
                     let hits: Vec<String> = ctx
                         .store
@@ -1277,6 +1301,8 @@ fn open(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         Some(r) => format!("{}@{r}", it.event.uid),
         None => it.event.uid.clone(),
     };
+    // The copy asked for, when the UID is in more than one calendar.
+    let full = ctx.store.key_for(&it.cal, &full);
     let o = glasslet_shell::reminders::Open {
         app: "day".into(),
         id: full.clone(),

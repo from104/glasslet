@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use glasslet_day_core::store::{Scope, Store, tint_of_color};
+use glasslet_day_core::store::{Scope, Store, key, tint_of_color};
 
 use crate::account::{Account, CalState, Link, State, hash};
 use crate::remote::{Remote, RemoteError};
@@ -84,23 +84,16 @@ fn same_text(a: &str, b: &str) -> bool {
 }
 
 /// The event's text when it is in this calendar.
+/// The same UID in another calendar is another event (Google gives an
+/// invited event one iCalUID in every calendar it is in), so this looks in
+/// `cal` only.
 fn text_in(store: &Store, uid: &str, cal: &str) -> Option<String> {
     store
         .items
         .iter()
         .any(|i| i.event.uid == uid && i.cal == cal)
-        .then(|| store.text_of(uid))
+        .then(|| store.text_of(&key(cal, uid)))
         .flatten()
-}
-
-/// The same UID lives in another local calendar (the same remote calendar
-/// linked twice, or a copy): this one leaves it alone.
-fn elsewhere(store: &Store, uid: &str, cal: &str) -> bool {
-    store
-        .items
-        .iter()
-        .chain(store.trash.iter())
-        .any(|i| i.event.uid == uid && i.cal != cal)
 }
 
 /// The server's text with its UID changed to ours (a server that gave the
@@ -172,13 +165,6 @@ pub fn sync_calendar(
             item.ics = with_uid(&item.ics, &item.uid, &ours);
             item.uid = ours;
         }
-        if elsewhere(store, &item.uid, &link.local) {
-            rep.errors.push(format!(
-                "{}: already in another calendar here; not synced",
-                item.uid
-            ));
-            continue;
-        }
         let local = text_in(store, &item.uid, &link.local);
         let st = cs.items.get(&item.uid).cloned();
         let result = match (&local, &st) {
@@ -248,7 +234,7 @@ pub fn sync_calendar(
         if let Some(text) = text_in(store, &uid, &link.local)
             && hash(&text) == st.hash
         {
-            match store.remove(&uid, Scope::All, now) {
+            match store.remove(&key(&link.local, &uid), Scope::All, now) {
                 Ok(()) => rep.removed_here += 1,
                 Err(e) => {
                     rep.errors.push(format!("{uid}: {e}"));
@@ -265,7 +251,12 @@ pub fn sync_calendar(
             .items
             .iter()
             .filter(|i| i.cal == link.local && !i.shared_file)
-            .filter_map(|i| Some((i.event.uid.clone(), store.text_of(&i.event.uid)?)))
+            .filter_map(|i| {
+                Some((
+                    i.event.uid.clone(),
+                    store.text_of(&key(&i.cal, &i.event.uid))?,
+                ))
+            })
             .collect();
         let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
         for (uid, text) in local {
@@ -307,7 +298,7 @@ pub fn sync_calendar(
         // there. Never for an event this store could not show: a duplicate
         // UID (a conflict) or a calendar with unreadable files.
         let unsure = |uid: &str| {
-            store.conflicts.iter().any(|c| c.uid == uid)
+            store.is_conflict(&link.local, uid)
                 || store
                     .items
                     .iter()
@@ -617,8 +608,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
-    /// The same server calendar linked by two accounts: the second leaves
-    /// the first one's events alone and never deletes them there.
+    /// The same server calendar linked by two accounts: each gets its own
+    /// copy, and neither deletes anything there.
     #[test]
     fn linked_twice_deletes_nothing() {
         let base =
@@ -642,7 +633,11 @@ mod tests {
         srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
         sync_account(&mut store, &mut a1, &mut srv, &mut s1, 0);
         let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert_eq!(r.errors.len(), 1);
+        assert_eq!((r.pulled, r.errors.len()), (1, 0), "{:?}", r.errors);
+        assert_eq!(
+            store.items.iter().filter(|i| i.event.uid == "s1").count(),
+            2
+        );
         sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
         assert!(
             !srv.log.iter().any(|l| l.starts_with("delete")),
@@ -661,5 +656,202 @@ mod tests {
         assert_eq!(r.new_calendars, 0);
         assert!(srv.log.is_empty());
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Several server calendars, each a [`Fake`].
+    #[derive(Default)]
+    struct Multi {
+        cals: BTreeMap<String, Fake>,
+    }
+
+    impl Remote for Multi {
+        fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
+            Ok(self
+                .cals
+                .keys()
+                .map(|id| RemoteCal {
+                    id: id.clone(),
+                    name: id.clone(),
+                    color: None,
+                    read_only: false,
+                })
+                .collect())
+        }
+        fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
+            self.cals
+                .get_mut(cal)
+                .ok_or(RemoteError::Gone)?
+                .changes(cal, token)
+        }
+        fn put(
+            &mut self,
+            cal: &str,
+            href: Option<&str>,
+            etag: Option<&str>,
+            uid: &str,
+            ics: &str,
+        ) -> Result<(String, String), RemoteError> {
+            self.cals
+                .get_mut(cal)
+                .ok_or(RemoteError::Gone)?
+                .put(cal, href, etag, uid, ics)
+        }
+        fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
+            self.cals
+                .get_mut(cal)
+                .ok_or(RemoteError::Gone)?
+                .delete(cal, href, etag)
+        }
+    }
+
+    fn account(id: &str) -> Account {
+        Account {
+            id: id.into(),
+            kind: crate::account::Kind::CalDav,
+            name: id.into(),
+            url: String::new(),
+            user: String::new(),
+            calendars: vec![],
+            on: true,
+            ignored: vec![],
+            email: String::new(),
+            suite: String::new(),
+        }
+    }
+
+    /// One account, the same event (one iCalUID) in two of its calendars,
+    /// as Google does for an invitation: both come down with no error, and
+    /// a change or deletion of one copy leaves the other alone.
+    #[test]
+    fn same_uid_in_two_calendars() {
+        let base =
+            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let mut store = Store::load(Roots::under(&base));
+        let mut acc = account("a");
+        let mut state = State::default();
+        let mut srv = Multi::default();
+        for (c, t) in [("home", "Party (home)"), ("work", "Party (work)")] {
+            let mut f = Fake::default();
+            f.server_put("/cal/x.ics", &ics("x@google.com", t));
+            srv.cals.insert(c.into(), f);
+        }
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.new_calendars, r.pulled), (2, 2));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(state.last_error.is_empty());
+        let local = |acc: &Account, c: &str| {
+            acc.calendars
+                .iter()
+                .find(|l| l.remote == c)
+                .unwrap()
+                .local
+                .clone()
+        };
+        let (home, work) = (local(&acc, "home"), local(&acc, "work"));
+        assert!(store.conflicts.is_empty());
+        let text = |s: &Store, c: &str| s.text_of(&key(c, "x@google.com")).unwrap();
+        assert!(text(&store, &home).contains("Party (home)"));
+        assert!(text(&store, &work).contains("Party (work)"));
+        // A bare UID names no single copy for a change.
+        assert!(matches!(
+            store.edit(
+                "x@google.com",
+                Scope::All,
+                &glasslet_day_core::store::Change::default(),
+                0
+            ),
+            Err(glasslet_day_core::store::WriteError::Ambiguous(_))
+        ));
+        // Nothing changed: nothing sent, still no error.
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pulled, r.pushed, r.errors.len()), (0, 0, 0));
+        // An edit here of the work copy goes to work only.
+        let home_file =
+            std::fs::read(&store.item(&key(&home, "x@google.com")).unwrap().file).unwrap();
+        store
+            .modify(&key(&work, "x@google.com"), 0, |e| {
+                e.title = "Edited".into()
+            })
+            .unwrap();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
+        assert!(srv.cals["work"].items["/cal/x.ics"].1.contains("Edited"));
+        assert!(
+            srv.cals["home"].items["/cal/x.ics"]
+                .1
+                .contains("Party (home)")
+        );
+        assert_eq!(
+            std::fs::read(&store.item(&key(&home, "x@google.com")).unwrap().file).unwrap(),
+            home_file,
+            "the home copy's file is untouched"
+        );
+        // A server change to home comes to home only.
+        srv.cals
+            .get_mut("home")
+            .unwrap()
+            .server_put("/cal/x.ics", &ics("x@google.com", "Moved (home)"));
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.pulled, r.errors.len()), (1, 0));
+        assert!(text(&store, &home).contains("Moved (home)"));
+        assert!(text(&store, &work).contains("Edited"));
+        // Deleted on the server's home: only the home copy goes to the trash.
+        srv.cals
+            .get_mut("home")
+            .unwrap()
+            .server_delete("/cal/x.ics");
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.removed_here, r.errors.len()), (1, 0));
+        assert!(store.item(&key(&home, "x@google.com")).is_none());
+        assert!(text(&store, &work).contains("Edited"));
+        // Deleted here from work: deleted on the server's work only.
+        srv.cals
+            .get_mut("home")
+            .unwrap()
+            .server_put("/cal/x.ics", &ics("x@google.com", "Back"));
+        sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        store
+            .remove(&key(&work, "x@google.com"), Scope::All, 0)
+            .unwrap();
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert_eq!((r.removed_there, r.errors.len()), (1, 0), "{:?}", r.errors);
+        assert!(!srv.cals["work"].items.contains_key("/cal/x.ics"));
+        assert!(srv.cals["home"].items.contains_key("/cal/x.ics"));
+        assert!(text(&store, &home).contains("Back"));
+        // Moving a copy into a calendar that holds that UID is refused.
+        let mut f = Fake::default();
+        f.server_put("/cal/x.ics", &ics("x@google.com", "Third"));
+        srv.cals.insert("other".into(), f);
+        sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        let other = local(&acc, "other");
+        assert!(matches!(
+            store.move_to_cal(&key(&other, "x@google.com"), &home, 0),
+            Err(glasslet_day_core::store::WriteError::Usage(_))
+        ));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// A state written before v2 skipped such events while its token moved
+    /// on: it lists everything once, so they come down.
+    #[test]
+    fn old_state_lists_everything_once() {
+        let dir = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        std::fs::create_dir_all(dir.join("sync")).unwrap();
+        std::fs::write(
+            State::file(&dir, "a"),
+            r#"{"v":1,"cals":{"c":{"token":"9","items":{}}},"last_ok":0,"last_error":"x"}"#,
+        )
+        .unwrap();
+        let st = State::load(&dir, "a");
+        assert_eq!(st.cals["c"].token, None);
+        st.save(&dir, "a").unwrap();
+        let mut st = State::load(&dir, "a");
+        st.cals.get_mut("c").unwrap().token = Some("10".into());
+        st.save(&dir, "a").unwrap();
+        assert_eq!(
+            State::load(&dir, "a").cals["c"].token.as_deref(),
+            Some("10")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

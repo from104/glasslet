@@ -179,7 +179,7 @@ pub fn open_id(app: &Shared, id: &str) -> bool {
         };
         Draft {
             open: true,
-            uid: Some(ev.uid.clone()),
+            uid: Some(glasslet_day_core::store::key(&it.cal, &ev.uid)),
             rid: if ev.recurring() {
                 rid.or_else(|| occ.as_ref().and_then(|o| o.rid.clone()))
             } else {
@@ -852,11 +852,22 @@ pub fn set_cal(app: &Shared, cal: &str) {
             .map(|i| i.cal.clone())
             .unwrap_or_default();
         let r = app.borrow_mut().store.move_to_cal(&uid, cal, now);
-        if r.is_ok() {
-            let mut a = app.borrow_mut();
-            // The sheet's view of the file is the moved one now.
-            a.draft.base_seen = a.store.seen_of(&uid);
-            a.push_undo(Undo::Moved { uid, cal: from });
+        match r {
+            Ok(()) => {
+                let mut a = app.borrow_mut();
+                // Its key names the new calendar now.
+                let uid = a.store.in_cal(&uid, cal);
+                // The sheet's view of the file is the moved one now.
+                a.draft.base_seen = a.store.seen_of(&uid);
+                a.draft.uid = Some(uid.clone());
+                a.push_undo(Undo::Moved { uid, cal: from });
+            }
+            Err(e) => {
+                // Back to the calendar it is in.
+                let mut a = app.borrow_mut();
+                a.draft.cal = from;
+                a.toast(&crate::werr(&e), 1, "");
+            }
         }
     }
     show(app);

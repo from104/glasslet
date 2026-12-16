@@ -91,6 +91,7 @@ Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/
 | Document | What | Status |
 |---|---|---|
 | [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13); app planned for 0.5.x |
+| [TRANSCRIBE-RESEARCH.md](TRANSCRIBE-RESEARCH.md) | Local transcription/dictation app research: KR/global competitors, Cohere Transcribe 2.0 Nano license/size, Korean CER and CPU RTF from UNIM, UNIM engine reuse, CLI and Memo fit | Research (2026-12-16); after Clip |
 
 ## Other files
 

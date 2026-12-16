@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Currency rates (only in currency mode, at most every 12 hours). -->
+    <!-- Currency rates (only in currency mode, at most every 12 hours) and
+         Google Drive sync of settings and history. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Glasslet Calc" android:icon="@mipmap/ic_launcher"
         android:hasCode="true" android:enableOnBackInvokedCallback="true"
+        android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name="android.app.NativeActivity" android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"

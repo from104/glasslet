@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Google Drive sync (settings) and the sign-in's loopback listener. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Alarms ring while the app is closed (Alarms.java). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
@@ -9,7 +11,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <application android:label="Glasslet Clock" android:icon="@mipmap/ic_launcher"
         android:hasCode="true" android:enableOnBackInvokedCallback="true"
-        android:allowBackup="false"
+        android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name="android.app.NativeActivity" android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"

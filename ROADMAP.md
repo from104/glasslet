@@ -81,7 +81,8 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Android 빌드 경고 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
 - [ ] 실제 휴대폰에서 Memo·Clock 동기화 확인
 - [ ] 실제 구글 계정에서 여러 캘린더에 든 같은 일정 동기화 확인
-- [ ] 릴리스 절차 2~9단계(DEVELOP.md "릴리스")
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(DEVELOP.md "릴리스")
+- [ ] 릴리스 절차 7~9단계: 실제 계정 로그인, 태그와 게시, 한 줄 설치
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)

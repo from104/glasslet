@@ -81,7 +81,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Android build warnings at 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
 - [ ] Memo and Clock sync checked on a real phone
 - [ ] One event in several calendars synced with a real Google account
-- [ ] Release steps 2 to 9 (DEVELOP-en.md "Release")
+- [x] Release steps 1 to 6: version, docs, CI test build, install tests (DEVELOP-en.md "Release")
+- [ ] Release steps 7 to 9: real-account sign-in, tag and publish, one-line install
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

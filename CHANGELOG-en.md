@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Day cloud sync: an event with the same iCalUID in two calendars of one account was refused ("already in another calendar here; not synced") and the account showed "Failed" for good. Google gives an invited or copied event one iCalUID in every calendar it is in. Events are now identified by (calendar, UID): each calendar gets its own copy, and an edit or deletion of one leaves the other alone. Only two files with one UID in one calendar are a conflict. Sync state v2 lists everything once, so events skipped while the change token moved on come down.
+- Day and `glasslet-cli day`: for a UID in several calendars the key is `<calendar id>/<UID>[@rid]`. A change or deletion by the bare UID is refused with the candidates. Moving or restoring into a calendar that already holds the UID is refused. Links between apps keep the UID alone.
+- Day settings: a long error on an account row pushed the row wider than the page, so the account name and other rows' values and buttons showed as blank grey boxes. A select box is cut short at 260px. Sync errors show as a short sentence by kind (for example "Could not reach the network"); the full text stays in the error log.
+
 ## [0.4.2] 2026-12-16
 
 Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a memory leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.

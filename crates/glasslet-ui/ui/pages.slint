@@ -263,14 +263,17 @@ export component SettingsPage inherits Rectangle {
                         // 180px); else word-wrap let it shrink to one letter a line.
                         Text { accessible-role: none; text: r.label; color: Look.fg.with-alpha(0.922); font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; min-width: r.kind == 5 ? min(self.preferred-width, 180px) : 0px; }
                         if r.kind == 1: VerticalLayout { alignment: center; Toggle { on: r.on; accent: root.accent; } }
+                        // A long value (an account's error) is cut short at 260px: an
+                        // unbounded box squeezed the label to nothing and pushed every
+                        // row's controls out of the page.
                         if r.kind == 2: Rectangle {
-                            width: max(96px, sel.preferred-width + 40px);
+                            width: min(260px, max(96px, sel.preferred-width + 40px));
                             height: 32px;
                             y: 7px;
                             border-radius: 6px;
                             background: ta.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
                             animate background { duration: Motion.hover; }
-                            sel := Text { accessible-role: none; x: 10px; text: r.value; color: Look.fg; font-size: 14px; vertical-alignment: center; height: parent.height; }
+                            sel := Text { accessible-role: none; x: 10px; width: parent.width - 40px; text: r.value; color: Look.fg; font-size: 14px; vertical-alignment: center; height: parent.height; overflow: elide; }
                             // The tint opens a list; the others cycle on each press.
                             Icon { x: parent.width - 26px; y: 7px; width: 18px; height: 18px; fill: Look.fg.with-alpha(0.702); d: r.id == "tint" ? Icons.list : Icons.loop; }
                         }

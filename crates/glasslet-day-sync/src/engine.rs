@@ -8,6 +8,7 @@ use glasslet_day_core::store::{Scope, Store, key, tint_of_color};
 
 use crate::account::{Account, CalState, Link, State, hash};
 use crate::remote::{Remote, RemoteError};
+use glasslet_google::http::NetError;
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Report {
@@ -20,6 +21,60 @@ pub struct Report {
     pub errors: Vec<String>,
     /// How many of `errors` are "the network could not be reached".
     pub offline: usize,
+    /// What kind the first error is (the settings show it short).
+    pub kind: Option<ErrorKind>,
+}
+
+/// What went wrong, in a word the settings can show translated (the full
+/// text stays in the error log).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The network could not be reached.
+    Offline,
+    /// The account needs signing in again (401/403, no token).
+    SignIn,
+    /// The server answered with an error, or something not understood.
+    Server,
+    /// Changed on the server meanwhile: synced again next time.
+    Changed,
+    /// This device's event files could not be written.
+    Local,
+    /// Anything else.
+    #[default]
+    Other,
+}
+
+impl ErrorKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            ErrorKind::Offline => "offline",
+            ErrorKind::SignIn => "sign-in",
+            ErrorKind::Server => "server",
+            ErrorKind::Changed => "changed",
+            ErrorKind::Local => "local",
+            ErrorKind::Other => "other",
+        }
+    }
+
+    pub fn parse(s: &str) -> ErrorKind {
+        match s {
+            "offline" => ErrorKind::Offline,
+            "sign-in" => ErrorKind::SignIn,
+            "server" => ErrorKind::Server,
+            "changed" => ErrorKind::Changed,
+            "local" => ErrorKind::Local,
+            _ => ErrorKind::Other,
+        }
+    }
+
+    fn of(e: &RemoteError) -> ErrorKind {
+        match e {
+            RemoteError::Net(NetError::Auth(_)) => ErrorKind::SignIn,
+            RemoteError::Net(n) if n.is_offline() => ErrorKind::Offline,
+            RemoteError::Conflict => ErrorKind::Changed,
+            _ => ErrorKind::Server,
+        }
+    }
 }
 
 impl Report {
@@ -32,15 +87,25 @@ impl Report {
         self.new_calendars += o.new_calendars;
         self.errors.extend(o.errors);
         self.offline += o.offline;
+        self.kind = self.kind.or(o.kind);
+    }
+
+    /// An error of `kind`.
+    pub fn fail(&mut self, kind: ErrorKind, msg: String) {
+        self.errors.push(msg);
+        self.kind = self.kind.or(Some(kind));
     }
 
     /// Notes a server error (`what: e`).
     fn remote_error(&mut self, what: &str, e: &RemoteError) {
-        self.errors.push(if what.is_empty() {
-            e.to_string()
-        } else {
-            format!("{what}: {e}")
-        });
+        self.fail(
+            ErrorKind::of(e),
+            if what.is_empty() {
+                e.to_string()
+            } else {
+                format!("{what}: {e}")
+            },
+        );
         self.offline += usize::from(e.is_offline());
     }
 
@@ -210,7 +275,7 @@ pub fn sync_calendar(
                 );
             }
             Err(e) => {
-                rep.errors.push(format!("{}: {e}", item.uid));
+                rep.fail(ErrorKind::Local, format!("{}: {e}", item.uid));
                 again = true;
             }
         }
@@ -237,7 +302,7 @@ pub fn sync_calendar(
             match store.remove(&key(&link.local, &uid), Scope::All, now) {
                 Ok(()) => rep.removed_here += 1,
                 Err(e) => {
-                    rep.errors.push(format!("{uid}: {e}"));
+                    rep.fail(ErrorKind::Local, format!("{uid}: {e}"));
                     cs.items.insert(uid, st);
                     again = true;
                 }
@@ -284,9 +349,10 @@ pub fn sync_calendar(
                 Err(RemoteError::Conflict) => {
                     // Changed there meanwhile: the next sync lists all and keeps both.
                     again = true;
-                    rep.errors.push(format!(
-                        "{uid}: changed on the server meanwhile; synced again next time"
-                    ));
+                    rep.fail(
+                        ErrorKind::Changed,
+                        format!("{uid}: changed on the server meanwhile; synced again next time"),
+                    );
                 }
                 Err(e) => {
                     again = true;
@@ -327,8 +393,10 @@ pub fn sync_calendar(
                     // Changed there: it comes back here on the next full listing.
                     again = true;
                     cs.items.remove(&uid);
-                    rep.errors
-                        .push(format!("{uid}: changed on the server meanwhile; kept"));
+                    rep.fail(
+                        ErrorKind::Changed,
+                        format!("{uid}: changed on the server meanwhile; kept"),
+                    );
                 }
                 Err(e) => {
                     again = true;
@@ -361,6 +429,7 @@ pub fn sync_account(
         Err(e) => {
             rep.remote_error("", &e);
             state.last_error = e.to_string();
+            state.last_error_kind = ErrorKind::of(&e);
             log::warn!("calendar sync: {e}");
             return rep;
         }
@@ -381,8 +450,10 @@ pub fn sync_account(
     if rep.errors.is_empty() {
         state.last_ok = now;
         state.last_error.clear();
+        state.last_error_kind = ErrorKind::Other;
     } else {
         state.last_error = rep.errors.join("; ");
+        state.last_error_kind = rep.kind.unwrap_or(ErrorKind::Other);
         log::warn!("calendar sync: {}", state.last_error);
     }
     rep

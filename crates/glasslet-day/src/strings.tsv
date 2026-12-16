@@ -299,3 +299,10 @@ Short tips	짧은 팁
 Previous tip	이전 팁
 Next tip	다음 팁
 Show tips at start	시작 시 팁 보이기
+Could not reach the network	네트워크에 연결하지 못했습니다
+Sign in again	다시 로그인해야 합니다
+The server answered with an error	서버가 오류로 응답했습니다
+Changed on the server; synced again next time	서버에서 바뀌어 다음 동기화 때 다시 맞춥니다
+Could not write the event files here	이 기기의 일정 파일을 쓰지 못했습니다
+Could not sync	동기화하지 못했습니다
+this event is already in that calendar	그 캘린더에 이미 있는 일정입니다

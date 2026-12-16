@@ -235,6 +235,8 @@ fn werr(e: &WriteError) -> String {
         WriteError::ReadOnly => {
             t("This repeat came from another app; change one occurrence instead").into()
         }
+        // A message with a Korean entry in strings.tsv shows translated.
+        WriteError::Usage(m) => t(m).to_string(),
         e => e.to_string(),
     }
 }

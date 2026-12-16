@@ -180,6 +180,8 @@ pub struct State {
     pub cals: BTreeMap<String, CalState>,
     pub last_ok: i64,
     pub last_error: String,
+    /// What kind `last_error` is (shown short and translated).
+    pub last_error_kind: crate::engine::ErrorKind,
 }
 
 impl State {
@@ -255,6 +257,11 @@ impl State {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
+            last_error_kind: crate::engine::ErrorKind::parse(
+                v.get("last_error_kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            ),
         }
     }
 
@@ -267,8 +274,7 @@ impl State {
                 (k.clone(), json!({"token": c.token, "items": items}))
             })
             .collect();
-        let v =
-            json!({"v": 2, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error});
+        let v = json!({"v": 2, "cals": cals, "last_ok": self.last_ok, "last_error": self.last_error, "last_error_kind": self.last_error_kind.code()});
         let f = Self::file(state_day, account);
         if let Some(p) = f.parent() {
             std::fs::create_dir_all(p)?;

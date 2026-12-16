@@ -6,7 +6,7 @@ use glasslet_day_core::store::Store;
 
 use crate::account::{Account, Accounts, Kind, SECRET_SERVICE, State};
 use crate::caldav::CalDav;
-use crate::engine::{Report, sync_account};
+use crate::engine::{ErrorKind, Report, sync_account};
 use glasslet_drive::account::{self as suite_account, Config, For, Need, Paths};
 
 use crate::google::{self, Google, Tokens};
@@ -204,10 +204,13 @@ pub fn sync_with(
             sync_account(store, acc, remote, &mut state, now)
         });
         let rep = r.unwrap_or_else(|e| {
+            // No password, token or client for the account: sign in again.
             state.last_error = e.clone();
+            state.last_error_kind = ErrorKind::SignIn;
             log::warn!("calendar sync: {e}");
             Report {
                 errors: vec![e],
+                kind: Some(ErrorKind::SignIn),
                 ..Report::default()
             }
         });

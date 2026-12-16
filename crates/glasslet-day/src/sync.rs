@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use glasslet_day_core::store::Store;
+use glasslet_day_sync::engine::ErrorKind;
 use glasslet_day_sync::{Accounts, Report, State, service};
 use slint::SharedString;
 
@@ -411,6 +412,18 @@ pub fn remove(app: &Shared, id: &str) {
     load(app);
 }
 
+/// A sync error in a few words, by kind.
+fn error_text(k: ErrorKind) -> &'static str {
+    t(match k {
+        ErrorKind::Offline => "Could not reach the network",
+        ErrorKind::SignIn => "Sign in again",
+        ErrorKind::Server => "The server answered with an error",
+        ErrorKind::Changed => "Changed on the server; synced again next time",
+        ErrorKind::Local => "Could not write the event files here",
+        ErrorKind::Other => "Could not sync",
+    })
+}
+
 /// Settings rows: each account with its state, then the ways to add one.
 pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
     let (config, state, _) = config_state(app);
@@ -418,8 +431,10 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
     let mut rows = vec![crate::srow("", "", 0, false, "")];
     for acc in &accs.list {
         let st = State::load(&state, &acc.id);
+        // Short and translated; the whole text is in the error log.
         let note = if !st.last_error.is_empty() {
-            tf("Failed: {}", &[&st.last_error])
+            // Each says it failed; no "Failed:" in front, so it fits.
+            error_text(st.last_error_kind).to_string()
         } else if st.last_ok > 0 {
             tf("Synced {}", &[&ago(now_ms() - st.last_ok)])
         } else {

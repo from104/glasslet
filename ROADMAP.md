@@ -74,6 +74,15 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] 메모리 누수·보안 점검: 닫은 메모 창 해제, 복구 공개키 기기 고정, Argon2 비용 상한, 새 데이터 파일 0600, `write_atomic` 경쟁
 - [ ] 릴리스 빌드(CI) 패키지 전부를 설치해 시험, 그 패키지에서 구글 로그인 확인(DEVELOP.md "릴리스")
 
+## 0.4.3: 0.4.2 이후 수정 (미출시)
+- [x] Day 클라우드 동기화: 여러 캘린더에 든 같은 iCalUID 일정을 (캘린더, UID)로 구분, 동기화 상태 v2, CLI 키 `<캘린더 id>/<UID>`
+- [x] Day 설정: 계정 줄 오류의 폭 넘침, 동기화 오류를 종류별 짧은 문장으로
+- [x] Android: Memo·Clock `INTERNET` 권한, Calc·Memo·Clock 백업 제외 규칙
+- [x] Android 빌드 경고 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
+- [ ] 실제 휴대폰에서 Memo·Clock 동기화 확인
+- [ ] 실제 구글 계정에서 여러 캘린더에 든 같은 일정 동기화 확인
+- [ ] 릴리스 절차 2~9단계(DEVELOP.md "릴리스")
+
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)
 - [x] Android: 여러 파일 한꺼번에(`SEND_MULTIPLE`, 처음 10개, 2026-12-13)

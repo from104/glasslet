@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Android Memo and Clock sync failed: `INTERNET` permission missing from the manifest. Calc, Memo and Clock get the same backup exclusion as Day and Todo (`allowBackup="false"`, `dataExtractionRules`): the Google sign-in token stays out of cloud backup and device-to-device transfer.
+
 ## [0.4.2] 2026-12-16
 
 Memo passwords per memo and password boards, a `glasslet-cli` cleanup, fixes from a memory leak and security review. Packages: deb, rpm, Flatpak, MSI and one Android APK per app.

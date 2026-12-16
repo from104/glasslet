@@ -8,6 +8,9 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+### 수정
+- Android Memo·Clock 동기화 실패: 매니페스트에 `INTERNET` 권한 누락. Calc·Memo·Clock에 Day·Todo와 같은 백업 제외 규칙(`allowBackup="false"`, `dataExtractionRules`): 구글 로그인 토큰이 클라우드 백업·기기 간 전송에 실리지 않음.
+
 ## [0.4.2] 2026-12-16
 
 Memo 메모별 암호와 암호 보드, `glasslet-cli` 정리, 메모리 누수·보안 점검 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.

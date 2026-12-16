@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Android Memo and Clock sync failed: `INTERNET` permission missing from the manifest. Calc, Memo and Clock get the same backup exclusion as Day and Todo (`allowBackup="false"`, `dataExtractionRules`): the Google sign-in token stays out of cloud backup and device-to-device transfer.
+- Two Android build warnings removed: Android Gradle Plugin 8.13.0 to 9.2.0, Gradle 8.14.3 to 9.4.1 (reads SDK XML v4). Screen size changes are watched with a `DisplayListener` instead of `ComponentCallbacks`, whose `onLowMemory` is deprecated since API 34. `android.builtInKotlin=false` keeps out the kotlin-stdlib AGP 9 adds by default, so APK sizes stay the same.
 
 ## [0.4.2] 2026-12-16
 

@@ -10,6 +10,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ### 수정
 - Android Memo·Clock 동기화 실패: 매니페스트에 `INTERNET` 권한 누락. Calc·Memo·Clock에 Day·Todo와 같은 백업 제외 규칙(`allowBackup="false"`, `dataExtractionRules`): 구글 로그인 토큰이 클라우드 백업·기기 간 전송에 실리지 않음.
+- Android 빌드 경고 2건 제거: Android Gradle Plugin 8.13.0→9.2.0, Gradle 8.14.3→9.4.1(SDK XML v4 해석). 화면 크기 변화 감지를 `ComponentCallbacks`(API 34부터 deprecated된 `onLowMemory`)에서 `DisplayListener`로 교체. AGP 9가 기본으로 넣는 kotlin-stdlib는 `android.builtInKotlin=false`로 제외해 APK 크기 유지.
 
 ## [0.4.2] 2026-12-16
 

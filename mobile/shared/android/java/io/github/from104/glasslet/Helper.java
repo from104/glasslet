@@ -318,15 +318,20 @@ public final class Helper {
         applyPortrait(a);
         if (!portraitWatched) {
             portraitWatched = true;
-            // The application's callbacks: the process can outlive an
+            // Registered on the application: the process can outlive an
             // activity (Back, then opened again), so act on the newest one.
-            a.getApplicationContext().registerComponentCallbacks(new android.content.ComponentCallbacks() {
-                @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+            // A display listener, not ComponentCallbacks, whose required
+            // onLowMemory() is deprecated since API 34.
+            android.hardware.display.DisplayManager dm = a.getApplicationContext()
+                .getSystemService(android.hardware.display.DisplayManager.class);
+            dm.registerDisplayListener(new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override public void onDisplayChanged(int id) {
                     Activity now = portraitActivity;
                     if (now != null && !now.isDestroyed()) applyPortrait(now);
                 }
-                @Override public void onLowMemory() {}
-            });
+                @Override public void onDisplayAdded(int id) {}
+                @Override public void onDisplayRemoved(int id) {}
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
         }
     }
 

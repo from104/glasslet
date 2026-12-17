@@ -1,6 +1,6 @@
 # Glasslet 받아쓰기 앱 조사
 
-녹음 파일 전사와 끝없는 실시간 받아쓰기를 하는 새 앱(가칭 `glasslet-scribe`)이 경쟁력이 있는지 본다. 조사일 2026-12-16. 착수 전 조사다. 0.4.x는 다듬기, 0.5.x는 Clip이라 이 앱은 그 뒤 후보다. "미확인"은 문서만 보고 직접 재지 않은 항목이다. 출처는 끝에 둔다. 6장 계획은 2026-12-17 기현님 요구를 넣고 Antigravity(agy) 교차 검증과 transcribe.cpp 0.6.0 소스 확인을 반영했다.
+녹음 파일 전사와 끝없는 실시간 받아쓰기를 하는 새 앱 Glasslet Scribe(`glasslet-scribe`, 이름은 2026-12-17 기현님 결정)이 경쟁력이 있는지 본다. 조사일 2026-12-16. 착수 전 조사다. 0.4.x는 다듬기, 0.5.x는 Clip이라 이 앱은 그 뒤 후보다. "미확인"은 문서만 보고 직접 재지 않은 항목이다. 출처는 끝에 둔다. 6장 계획은 2026-12-17 기현님 요구를 넣고 Antigravity(agy) 교차 검증과 transcribe.cpp 0.6.0 소스 확인을 반영했다.
 
 ## 1. 결론
 
@@ -195,7 +195,7 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 ### 6.2 CLI (에이전트용)
 
-스위트 규칙대로 `glasslet-cli` 아래에 둔다(앱 이름 확정 전 가칭 `scribe`).
+스위트 규칙대로 `glasslet-cli` 아래에 둔다(하위 명령 `scribe`).
 
 ```
 glasslet-cli scribe file <경로|-> [--format srt|txt-time|txt-num|txt|json] [-o <경로>]
@@ -239,7 +239,6 @@ glasslet-cli scribe engine list
 | 긴 파일 정확도 | 낭독 10문장 기준만 있음 | 1시간 강의·회의 녹음으로 CER 측정(숫자만 기록) |
 | 화자 분리 | 모델에 없음. 회의록 수요의 핵심 | 2차. sherpa-onnx 화자 분리 모델 검토 |
 | 모델 받기 이탈 | 335MB 받기 전 이탈 | 첫 화면에서 크기·이유 설명, 이어받기 |
-| 이름 | `glasslet-scribe` 가칭 | 결정 필요 |
 | 오디오·동영상 디코딩 | symphonia 코덱·컨테이너 범위, ffmpeg 넘김 조건 | 표본 파일로 형식별 확인 |
 | 보조 언어 | LangId GGUF 크기, 짧은 구간 판별 정확도 | 한영 혼합 녹음으로 판별률·CER·시간 측정 |
 | SRT 분할 | 글자 수 비례 시각의 오차 | 자막 표본으로 눈 확인 |

@@ -104,6 +104,13 @@ component CalcFace inherits VerticalLayout {
     in property <FaceData> face;
     in property <[KeyDef]> keys;
     in property <[ConvButton]> conv-bar;
+    // Room for a select box's label: the row's width less the swap icon,
+    // the gaps, the date box (currency) and a box's padding, shared by the
+    // boxes with captions. (From the face's width, not the boxes': a font
+    // size may not depend on the layout it sizes.)
+    property <length> conv-label-room: (root.width - 14px - 30px - 6px * max(0, conv-bar.length - 1) - (mode == "currency" ? conv-date-room : 0px)) / (mode == "currency" ? 2 : 3) - 30px;
+    // The most a box without a caption (the rate date) takes; it elides past that.
+    property <length> conv-date-room: (root.width - 14px) * 0.3;
     in property <color> accent;
     in property <bool> shifted;
     // The leaving face is only a picture: no input field.
@@ -317,13 +324,18 @@ component CalcFace inherits VerticalLayout {
     }
         // Converter: selections, then the converted value (unit, currency, radix).
         // QCalc's selection row: select boxes with captions, a swap icon between.
+        // At least 40 px; taller when the phone's font size makes the
+        // caption and label taller, so they never spill into the box below.
         if conv-bar.length > 0: HorizontalLayout {
-            height: 40px;
+            min-height: 40px;
             spacing: 6px;
             for b in conv-bar: Rectangle {
                 horizontal-stretch: b.caption != "" ? 1 : 0;
-                min-width: b.caption != "" ? 70px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
-                max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : sel-label.preferred-width + 20px);
+                min-height: b.caption != "" ? cap-probe.preferred-height + sel-probe.preferred-height + 6px : 0px;
+                // The boxes with captions share the row equally.
+                preferred-width: b.caption != "" ? 1px : (b.label == "⇄" ? 30px : min(date-probe.preferred-width + 20px, root.conv-date-room));
+                min-width: b.caption != "" ? 70px : (b.label == "⇄" ? 30px : min(date-probe.preferred-width + 20px, 64px));
+                max-width: b.caption != "" ? 1000px : (b.label == "⇄" ? 30px : min(date-probe.preferred-width + 20px, root.conv-date-room));
                 border-radius: 6px;
                 background: b.label == "⇄" ? transparent : ct.has-hover ? Look.fg.with-alpha(0.18) : Look.fg.with-alpha(0.102);
                 animate background { duration: Motion.hover; }
@@ -332,17 +344,25 @@ component CalcFace inherits VerticalLayout {
                 accessible-action-default => { root.press(b.id); }
                 ct := TouchArea { clicked => { root.press(b.id); } }
                 if b.label == "⇄": Icon { d: Icons.swap; }
-                if b.caption != "": VerticalLayout {
+                // Not `if`: its texts' heights size the bar (min-height above).
+                VerticalLayout {
+                    visible: b.caption != "";
                     padding-left: 8px;
                     padding-right: 22px;
                     padding-top: 3px;
-                    Text { accessible-role: none; text: b.caption; color: Look.soft(0.651); font-size: 10px; overflow: elide; }
-                    Text { accessible-role: none; text: b.label; color: Look.fg; font-size: 14px; overflow: elide; }
+                    alignment: center;
+                    sel-cap := Text { accessible-role: none; text: b.caption; color: Look.soft(0.651); font-size: max(6px, 10px * min(1, 0.95 * root.conv-label-room / max(1px, cap-probe.preferred-width))); overflow: elide; }
+                    // Shrinks to fit a narrow box (a large phone font size) before eliding.
+                    sel-text := Text { accessible-role: none; text: b.label; color: Look.fg; font-size: max(8px, 14px * min(1, 0.95 * root.conv-label-room / max(1px, sel-probe.preferred-width))); overflow: elide; }
                 }
+                // The label's width at its full size (not shown).
+                sel-probe := Text { visible: false; accessible-role: none; text: b.label; font-size: 14px; }
+                cap-probe := Text { visible: false; accessible-role: none; text: b.caption; font-size: 10px; }
+                date-probe := Text { visible: false; accessible-role: none; text: b.label; font-size: 12px; }
                 // A list icon: this opens a list; a loop icon: this cycles.
                 if b.caption != "": Icon {
                     x: parent.width - 22px;
-                    y: 11px;
+                    y: (parent.height - 18px) / 2;
                     d: b.id == "radix-src" || b.id == "radix-tgt" || b.id == "word" ? Icons.loop : Icons.list;
                     width: 18px;
                     height: 18px;
@@ -351,11 +371,14 @@ component CalcFace inherits VerticalLayout {
                 sel-label := Text {
                     accessible-role: none;
                     visible: b.caption == "" && b.label != "⇄";
+                    x: 4px;
+                    width: parent.width - 8px;
                     text: b.label;
                     color: Look.fg;
-                    font-size: 12px;
+                    font-size: max(8px, 12px * min(1, 0.95 * (root.conv-date-room - 20px) / max(1px, date-probe.preferred-width)));
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }

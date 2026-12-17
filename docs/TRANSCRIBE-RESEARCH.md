@@ -120,6 +120,8 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 ## 6. 스위트 정체성과 맞추기
 
+> 6장은 조사 단계의 초안이다. 확정 설계는 [SCRIBE-DESIGN.md](SCRIBE-DESIGN.md)이고, 둘이 다르면 설계 문서를 따른다(CLI 종료 코드, 모델 폴더, SRT 나누기 등).
+
 ### 6.1 기능 범위 (1차)
 
 기현님 요구(2026-12-17)를 반영한 범위다.

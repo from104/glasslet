@@ -4809,7 +4809,7 @@ fn refresh_settings(app: &Shared) {
         ));
     }
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
-    // then the memos part (a phone keeps memos on the phone, 기현님 2026-12-04).
+    // then the memos part (phones too since 0.4.3, 기현님 2026-12-17).
     let (lang, now) = (
         glasslet_memo_core::i18n::lang(),
         glasslet_shell::time::now_ms(),
@@ -4819,7 +4819,7 @@ fn refresh_settings(app: &Shared) {
         row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0)
     };
     rows.extend(ss.head(lang, now, a.sync.auth).into_iter().map(sync_row));
-    if !platform::MOBILE && (ss.panel.available() || ss.panel.signed_in()) {
+    if ss.panel.available() || ss.panel.signed_in() {
         // (The shared block's words, the same in every app.)
         let (part, part_status) = (
             glasslet_settings_sync::panel::word(lang, "Sync memos"),

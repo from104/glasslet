@@ -20,6 +20,11 @@ const AFTER_WRITE: i64 = 5_000;
 /// After a sync, how long a change in the folder counts as its own.
 const OWN_WRITES: i64 = 3_000;
 const MAX_WAIT: i64 = 30 * 60_000;
+/// Ticks this far apart mean the app was away (a phone in the background).
+const BACK_AFTER: i64 = 10_000;
+/// A phone retries a network failure this soon: Android cuts the network of
+/// an app in the background, and that is no reason to wait long.
+const PHONE_NET_RETRY: i64 = 30_000;
 
 enum Msg {
     Synced {
@@ -34,7 +39,7 @@ pub struct Sync {
     paths: Option<Paths>,
     /// Drive sync is on (sync.json): signed in, memos or settings.
     pub on: bool,
-    /// The memos part (sync.json `memos`; never on a phone, 기현님 2026-12-04).
+    /// The memos part (sync.json `memos`; on phones too since 0.4.3, 기현님 2026-12-17).
     pub memos: bool,
     pub email: String,
     next: i64,
@@ -54,6 +59,9 @@ pub struct Sync {
     folder_rx: Option<Receiver<Result<Option<PathBuf>, glasslet_shell::pick::NoPicker>>>,
     /// Waits for a folder move's copy.
     move_timer: Option<slint::Timer>,
+    /// The last tick: a long gap is a phone app come back from the
+    /// background (its timers stop there), so it syncs at once.
+    last_tick: i64,
 }
 
 fn now_ms() -> i64 {
@@ -114,7 +122,7 @@ fn take_config(s: &mut Sync, c: &service::Config) {
     if s.email != c.email || (c.google && !s.on) {
         s.auth = false;
     }
-    let memos = c.google && c.memos && !crate::platform::MOBILE;
+    let memos = c.google && c.memos;
     if memos && !s.memos {
         s.next = 0; // the first sync now
     }
@@ -160,11 +168,28 @@ pub fn summary(s: &Sync) -> String {
     } else if s.auth {
         t("Sign in to Google again").to_string()
     } else if !s.error.is_empty() {
-        tf("Sync failed: {}", &[&s.error])
+        tf("Sync failed: {}", &[&short(&s.error)])
     } else if s.last_ok > 0 {
         tf("Synced {}", &[&ago(now_ms() - s.last_ok)])
     } else {
         t("Not synced yet").to_string()
+    }
+}
+
+/// An error in a few words by kind; the whole text goes to the error log
+/// when the sync ends with it.
+fn short(e: &str) -> String {
+    use glasslet_settings_sync::panel::{short_error, word};
+    word(glasslet_memo_core::i18n::lang(), short_error(e))
+}
+
+/// When to try again after a failed sync.
+fn retry_at(fails: u32, error: &str) -> i64 {
+    let net = glasslet_settings_sync::panel::short_error(error) == "could not reach the network";
+    if crate::platform::MOBILE && net {
+        now_ms() + PHONE_NET_RETRY
+    } else {
+        now_ms() + glasslet_shell::time::retry_wait(EVERY, fails, MAX_WAIT)
     }
 }
 
@@ -206,6 +231,14 @@ fn ago(ms: i64) -> String {
 /// Every second: a finished sync, and the next one when due.
 pub fn tick(app: &Shared) {
     folder_tick(app);
+    {
+        let mut a = app.borrow_mut();
+        let now = now_ms();
+        if a.sync.last_tick != 0 && now - a.sync.last_tick > BACK_AFTER && a.sync.memos {
+            a.sync.next = 0;
+        }
+        a.sync.last_tick = now;
+    }
     let msg = {
         let mut a = app.borrow_mut();
         match a.sync.rx.as_ref().map(|r| r.try_recv()) {
@@ -305,7 +338,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
         // sync.json again (the CLI or another app may have changed it).
         let c = glasslet_memo_sync::glasslet_drive::Config::load(&sp);
         // The settings and histories have their own schedule (auto.rs).
-        let out = if c.memos && !crate::platform::MOBILE {
+        let out = if c.memos {
             service::sync_now(&paths, &root, allow_deletes)
         } else {
             Ok(glasslet_memo_sync::Report::default())
@@ -329,7 +362,7 @@ fn finished(app: &Shared, m: Msg) {
                         // An empty or unreadable folder: nothing to confirm.
                         a.sync.error = b.clone();
                         if manual {
-                            let msg = tf("Sync failed: {}", &[b]);
+                            let msg = tf("Sync failed: {}", &[&short(b)]);
                             a.toast(&msg, 1, "");
                         }
                     } else if let Some(b) = &r.blocked {
@@ -349,6 +382,7 @@ fn finished(app: &Shared, m: Msg) {
                             "sync-signin",
                         );
                     } else if let Some(e) = r.errors.first() {
+                        log::error!("memo sync failed: {}", r.errors.join("; "));
                         a.sync.error = e.clone();
                     } else {
                         a.sync.error.clear();
@@ -379,8 +413,7 @@ fn finished(app: &Shared, m: Msg) {
                         a.list.invoke_sync_done();
                     } else if !r.auth {
                         a.sync.fails += 1;
-                        a.sync.next = now_ms()
-                            + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
+                        a.sync.next = retry_at(a.sync.fails, &a.sync.error);
                     }
                     if r.changed() {
                         a.list_stale = true;
@@ -388,12 +421,12 @@ fn finished(app: &Shared, m: Msg) {
                     }
                 }
                 Err(e) => {
+                    log::error!("memo sync failed: {e}");
                     a.sync.error = e;
                     a.sync.fails += 1;
-                    a.sync.next =
-                        now_ms() + glasslet_shell::time::retry_wait(EVERY, a.sync.fails, MAX_WAIT);
+                    a.sync.next = retry_at(a.sync.fails, &a.sync.error);
                     if manual {
-                        let msg = tf("Sync failed: {}", &[&a.sync.error]);
+                        let msg = tf("Sync failed: {}", &[&short(&a.sync.error)]);
                         a.toast(&msg, 1, "");
                     }
                 }
@@ -412,15 +445,9 @@ fn finished(app: &Shared, m: Msg) {
 
 /// What a shared row needs from Memo: signing in from Memo turns the memos on.
 pub fn ctx(app: &Shared) -> glasslet_settings_sync::panel::Ctx {
-    // A phone keeps memos on the phone (기현님 2026-12-04): its own part is the settings.
-    let after = if crate::platform::MOBILE {
-        glasslet_settings_sync::panel::settings_on
-    } else {
-        memos_on
-    };
     glasslet_settings_sync::panel::Ctx {
         open: crate::platform::open_url,
-        after,
+        after: memos_on,
         auth_lost: app.borrow().sync.auth,
         extra: &[],
     }

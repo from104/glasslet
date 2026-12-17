@@ -19,6 +19,11 @@ static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
 /// Phone text size against the desktop's.
 pub const TEXT_SCALE: f32 = 1.3;
 
+/// The text scale `init` set: TEXT_SCALE times the phone's font size.
+pub fn text_scale() -> f32 {
+    i_slint_core::window::glasslet_text_scale()
+}
+
 /// Text in `family` keeps the desktop's size (Calc's LCD digits, placed by
 /// their font metrics).
 pub fn keep_font_size(family: &'static str) {

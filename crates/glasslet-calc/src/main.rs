@@ -3447,6 +3447,7 @@ fn main() -> Result<(), slint::PlatformError> {
 pub fn android_run() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     ui.set_mobile(true);
+    ui.set_text_scale(glasslet_mobile_shell::text_scale());
     glasslet_mobile_shell::java::portrait_on_phones();
     let _theme = glasslet_mobile_shell::look::follow_system();
     let r = run(ui);

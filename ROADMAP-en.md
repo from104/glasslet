@@ -86,8 +86,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] One event in several calendars synced with a real Google account
 - [x] Release steps 1 to 6: version, docs, CI test build, install tests (DEVELOP-en.md "Release")
 - [x] Release step 7: real-account sign-in
-- [ ] Install tests of packages with the Android fixes after 0d022e9 (tag build)
-- [ ] Release steps 8 to 9: tag and publish, one-line install
+- [x] Install tests of packages with the Android fixes after 0d022e9 (tag build f32333a): deb Ubuntu 39/39, MSI Windows VM, five APKs on the emulator 21/21
+- [x] Release steps 8 to 9: tag and publish (2026-12-17), one-line install (clean Ubuntu container), skill pinned to v0.4.3
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

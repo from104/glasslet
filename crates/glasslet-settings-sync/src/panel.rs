@@ -316,7 +316,14 @@ impl Panel {
             }
             Done::Signed(Ok(s), false) if s.added => (false, wf(lang, "Added {}", &s.email)),
             Done::Signed(Ok(s), false) => (false, wf(lang, "Signed in again ({})", &s.email)),
-            Done::Signed(Err(e), _) => (true, wf(lang, "Google sign-in failed: {}", &e)),
+            Done::Signed(Err(e), _) => (
+                true,
+                wf(
+                    lang,
+                    "Google sign-in failed: {}",
+                    &word(lang, short_error(&e)),
+                ),
+            ),
             Done::Removed(Ok(r)) if !r.kept.is_empty() => (
                 true,
                 format!(
@@ -793,7 +800,11 @@ impl Panel {
             ));
         }
         let status = if let Some(e) = self.problem.strip_prefix("in:") {
-            wf(lang, "Google sign-in failed: {}", e)
+            wf(
+                lang,
+                "Google sign-in failed: {}",
+                &word(lang, short_error(e)),
+            )
         } else if let Some(e) = self.problem.strip_prefix("out:") {
             wf(lang, "Could not remove the account: {}", e)
         } else if let Some(e) = self.problem.strip_prefix("drive:") {
@@ -815,7 +826,7 @@ impl Panel {
         } else {
             match shown {
                 Shown::SignIn => w("Sign in to Google again"),
-                Shown::Failed(e) => wf(lang, "Sync failed: {}", e),
+                Shown::Failed(e) => wf(lang, "Sync failed: {}", &word(lang, short_error(e))),
                 Shown::Synced(at) => wf(lang, "Synced {}", &ago(lang, now - at)),
                 Shown::Hidden => w("Not synced yet"),
             }
@@ -986,6 +997,24 @@ const WORDS: &[(&str, &str)] = &[
     ("Sync failed: {}", "동기화 실패: {}"),
     ("Synced {}", "{} 동기화함"),
     ("Google sign-in failed: {}", "구글 로그인 실패: {}"),
+    ("could not reach the network", "네트워크에 연결하지 못함"),
+    (
+        "the browser did not come back in time",
+        "브라우저에서 제때 돌아오지 않음",
+    ),
+    (
+        "Google did not accept the sign-in",
+        "구글이 로그인을 받지 않음",
+    ),
+    ("the server answered with an error", "서버가 오류로 답함"),
+    (
+        "could not write the files here",
+        "이 기기에 파일을 쓰지 못함",
+    ),
+    (
+        "an unexpected error (see the error log)",
+        "예상하지 못한 오류 (오류 로그 참고)",
+    ),
     (
         "Google Drive sync is on ({})",
         "구글 드라이브 동기화를 켰습니다 ({})",
@@ -1054,6 +1083,28 @@ pub fn word(lang: &str, en: &'static str) -> String {
         return (*ko).to_string();
     }
     en.to_string()
+}
+
+/// An error in a few words, by kind (an English key of [`WORDS`]). The whole
+/// text goes to the error log where the error is first met.
+pub fn short_error(e: &str) -> &'static str {
+    let l = e.to_ascii_lowercase();
+    if l.starts_with("network") || l.contains("network: ") {
+        "could not reach the network"
+    } else if l.contains("timed out waiting for the browser") {
+        "the browser did not come back in time"
+    } else if l.contains("sign-in failed")
+        || l.contains("invalid_grant")
+        || l.contains("access_denied")
+    {
+        "Google did not accept the sign-in"
+    } else if l.contains("server answered") || l.contains("could not read the server") {
+        "the server answered with an error"
+    } else if l.contains("os error") || l.contains("permission denied") {
+        "could not write the files here"
+    } else {
+        "an unexpected error (see the error log)"
+    }
 }
 
 /// [`word`] with its `{}` filled.
@@ -1584,5 +1635,47 @@ mod tests {
             s.iter().any(|x| x == "https://example/extra")
                 && s.iter().any(|x| x == account::SCOPE_TASKS)
         );
+    }
+
+    #[test]
+    fn errors_show_in_a_few_words() {
+        assert_eq!(
+            wf(
+                "ko",
+                "Google sign-in failed: {}",
+                &word(
+                    "ko",
+                    short_error("network: io: Permission denied (os error 13)")
+                )
+            ),
+            "구글 로그인 실패: 네트워크에 연결하지 못함"
+        );
+        assert_eq!(short_error("network: dns"), "could not reach the network");
+        assert_eq!(
+            short_error("timed out waiting for the browser"),
+            "the browser did not come back in time"
+        );
+        assert_eq!(
+            short_error("sign-in failed: invalid_grant"),
+            "Google did not accept the sign-in"
+        );
+        assert_eq!(
+            short_error("server answered 500: x"),
+            "the server answered with an error"
+        );
+        assert_eq!(
+            short_error("odd"),
+            "an unexpected error (see the error log)"
+        );
+        for k in [
+            "could not reach the network",
+            "the browser did not come back in time",
+            "Google did not accept the sign-in",
+            "the server answered with an error",
+            "could not write the files here",
+            "an unexpected error (see the error log)",
+        ] {
+            assert_ne!(word("ko", k), k, "{k} has Korean");
+        }
     }
 }

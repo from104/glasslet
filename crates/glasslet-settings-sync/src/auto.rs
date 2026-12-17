@@ -235,7 +235,11 @@ impl Status {
             Outcome::Failed {
                 offline: false,
                 error,
-            } => self.problem = Some(error.clone()),
+            } => {
+                // The status row shows it in a few words; the whole text here.
+                log::error!("settings sync failed: {error}");
+                self.problem = Some(error.clone());
+            }
             // Offline or a busy lock: nothing to say.
             Outcome::Failed { offline: true, .. } | Outcome::Busy => {}
         }

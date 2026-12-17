@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::http::{NetError, Transport, base64url, form};
+use crate::http::{NetError, Resp, Transport, base64url, form};
 
 /// The Suite's Google OAuth client file: `<config>/google-client.json`,
 /// else Day's older place `<config>/day/google-client.json`. Returns the
@@ -465,17 +465,46 @@ pub fn sign_in_asking(
         ("grant_type", "authorization_code"),
         ("code_verifier", &ver),
     ]);
-    let r = t.send(
-        "POST",
-        &c.token_uri,
-        &[(
-            "Content-Type".into(),
-            "application/x-www-form-urlencoded".into(),
-        )],
-        Some(&body),
-    )?;
+    let send = || {
+        t.send(
+            "POST",
+            &c.token_uri,
+            &[(
+                "Content-Type".into(),
+                "application/x-www-form-urlencoded".into(),
+            )],
+            Some(&body),
+        )
+    };
+    let wait = || std::thread::sleep(std::time::Duration::from_secs(1));
+    let r = send_until_back(send, wait, cfg!(target_os = "android"), deadline, cancel)?;
     let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now(), "")
+}
+
+/// Sends the code for tokens. On Android an app in the background has no
+/// network (the system's APP_BACKGROUND firewall) and the code comes while
+/// the browser is in front: `retry` sends again until the person is back in
+/// the app, the deadline passes or the sign-in is cancelled.
+fn send_until_back(
+    send: impl Fn() -> Result<Resp, NetError>,
+    wait: impl Fn(),
+    retry: bool,
+    deadline: std::time::Instant,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Resp, NetError> {
+    loop {
+        match send() {
+            Err(NetError::Net(_))
+                if retry
+                    && std::time::Instant::now() < deadline
+                    && !cancel.load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                wait();
+            }
+            r => return r,
+        }
+    }
 }
 
 fn unpct(s: &str) -> String {
@@ -700,5 +729,44 @@ mod tests {
             "{head}"
         );
         assert!(body.contains("lang=\"ko\"") && body.contains("로그인했습니다"));
+    }
+
+    #[test]
+    fn token_request_waits_for_the_network_on_android() {
+        use std::cell::Cell;
+        use std::sync::atomic::AtomicBool;
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let never = AtomicBool::new(false);
+        let tries = Cell::new(0);
+        let send = || {
+            tries.set(tries.get() + 1);
+            if tries.get() < 3 {
+                Err(NetError::Net("Permission denied (os error 13)".into()))
+            } else {
+                Ok(Resp {
+                    status: 200,
+                    ..Default::default()
+                })
+            }
+        };
+        assert!(send_until_back(send, || (), true, far, &never).is_ok());
+        assert_eq!(tries.get(), 3);
+        // The desktop fails at once; a server's answer is never sent again.
+        tries.set(0);
+        assert!(send_until_back(send, || (), false, far, &never).is_err());
+        assert_eq!(tries.get(), 1);
+        let auth = || -> Result<Resp, NetError> {
+            tries.set(tries.get() + 1);
+            Err(NetError::Auth("invalid_grant".into()))
+        };
+        tries.set(0);
+        assert!(send_until_back(auth, || (), true, far, &never).is_err());
+        assert_eq!(tries.get(), 1);
+        // A cancel or the deadline ends the wait.
+        let off = || -> Result<Resp, NetError> { Err(NetError::Net("down".into())) };
+        let cancelled = AtomicBool::new(true);
+        assert!(send_until_back(off, || (), true, far, &cancelled).is_err());
+        let past = std::time::Instant::now();
+        assert!(send_until_back(off, || (), true, past, &never).is_err());
     }
 }

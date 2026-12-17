@@ -79,10 +79,14 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Day settings: an account row's error no longer overflows; sync errors as a short sentence by kind
 - [x] Android: `INTERNET` permission for Memo and Clock, backup exclusion for Calc, Memo and Clock
 - [x] Android build warnings at 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
-- [ ] Memo and Clock sync checked on a real phone
+- [x] Android Google sign-in: the token request is sent again until the app is back (five apps); errors as a short sentence by kind
+- [x] Android Memo memo sync: the desktop's Drive sync
+- [x] Android Calc: display marks on the baseline and result row placement, select box height, settings button always in the top bar
+- [ ] Google sign-in, Memo and Clock sync checked on a real phone
 - [x] One event in several calendars synced with a real Google account
 - [x] Release steps 1 to 6: version, docs, CI test build, install tests (DEVELOP-en.md "Release")
 - [x] Release step 7: real-account sign-in
+- [ ] Install tests of packages with the Android fixes after 0d022e9 (tag build)
 - [ ] Release steps 8 to 9: tag and publish, one-line install
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

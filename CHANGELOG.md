@@ -10,9 +10,9 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [0.4.3] 2026-12-17
 
-0.4.2 이후 버그 수정. Day의 여러 캘린더에 든 같은 일정 동기화, Day 설정 계정 줄, Android Memo·Clock 동기화 권한, Android 빌드 경고. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+0.4.2 이후 버그 수정. Day의 여러 캘린더에 든 같은 일정 동기화, Day 설정 계정 줄, Android 구글 로그인 복귀 실패(다섯 앱), Android Memo 메모 동기화, Android Memo·Clock 동기화 권한, Android Calc 표시창·선택 칸·위 띠, Android 빌드 경고. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-확인 환경: 릴리스 CI 시험 빌드(0d022e9)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 26.04 컨테이너(한·영 39/39), rpm은 Fedora 44 컨테이너(sway 39/39, KWin 16/16: 첫 실행은 Calc 접근성 트리가 늦게 떠 15/16, 다시 돌려 통과), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo 첫 실행 N), MSI는 Windows 11 VM(설치, 버전 0.4.3, Calc·Clock·Day·Todo 실행, CLI 12×3=36, Todo N 직후 입력 15키 모두 저장: VM 입력기가 한글 상태라 글자는 자모), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21), Memo·Clock 매니페스트에 `INTERNET`. 모든 패키지에 내장 구글 클라이언트 확인. Day: 같은 UID 일정을 두 캘린더에 가져오면 둘 다 들어오고 한쪽 고치기·지우기가 다른 쪽에 닿지 않음(CLI). gofu의 deb 0.4.3에서 실제 구글 계정 Day 동기화(여러 캘린더에 든 같은 일정 포함)는 기현님이 확인, 동기화 상태 v2·오류 없음. 미확인: Windows Memo(VM에 이미 떠 있어 띄우지 않음)와 Memo·Clock·Day 키 조작, 다른 앱의 실제 구글 계정 동기화, 실제 휴대폰의 Memo·Clock 동기화, 실제 GNOME·KDE 세션.
+확인 환경: 릴리스 CI 시험 빌드(0d022e9)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 26.04 컨테이너(한·영 39/39), rpm은 Fedora 44 컨테이너(sway 39/39, KWin 16/16: 첫 실행은 Calc 접근성 트리가 늦게 떠 15/16, 다시 돌려 통과), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo 첫 실행 N), MSI는 Windows 11 VM(설치, 버전 0.4.3, Calc·Clock·Day·Todo 실행, CLI 12×3=36, Todo N 직후 입력 15키 모두 저장: VM 입력기가 한글 상태라 글자는 자모), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21), Memo·Clock 매니페스트에 `INTERNET`. 모든 패키지에 내장 구글 클라이언트 확인. Day: 같은 UID 일정을 두 캘린더에 가져오면 둘 다 들어오고 한쪽 고치기·지우기가 다른 쪽에 닿지 않음(CLI). gofu의 deb 0.4.3에서 실제 구글 계정 Day 동기화(여러 캘린더에 든 같은 일정 포함)는 기현님이 확인, 동기화 상태 v2·오류 없음. 시험 빌드(0d022e9) 뒤의 Android 수정(a9fa397~c4e6482)은 에뮬레이터에서만 확인: Calc 표시창·선택 칸·위 띠는 320·360·384dp, 글자 크기 1.0·2.0. 이 수정이 든 패키지의 설치 시험은 태그 빌드에서 다시 한다. 미확인: Windows Memo(VM에 이미 떠 있어 띄우지 않음)와 Memo·Clock·Day 키 조작, 다른 앱의 실제 구글 계정 동기화, 실제 휴대폰의 구글 로그인과 Memo·Clock 동기화, 실제 GNOME·KDE 세션.
 
 ### 추가
 - Android Memo 메모 동기화: 데스크톱과 같은 구글 드라이브 동기화(같은 폴더, 충돌 사본, 안전 멈춤)로 휴대폰과 PC가 메모를 공유. 설정에 「메모 동기화」와 상태. 앱 시작·복귀, 편집 5초 뒤, 3분마다, 「지금 동기화」에 동기화. 뒤에 있는 동안 막힌 네트워크는 30초 뒤 다시 시도. 동기화 오류는 짧은 문장으로 표시하고 원문은 오류 로그에.

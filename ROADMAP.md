@@ -79,10 +79,14 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Day 설정: 계정 줄 오류의 폭 넘침, 동기화 오류를 종류별 짧은 문장으로
 - [x] Android: Memo·Clock `INTERNET` 권한, Calc·Memo·Clock 백업 제외 규칙
 - [x] Android 빌드 경고 0: AGP 9.2.0, Gradle 9.4.1, `DisplayListener`
-- [ ] 실제 휴대폰에서 Memo·Clock 동기화 확인
+- [x] Android 구글 로그인: 앱 복귀까지 토큰 요청 재전송(다섯 앱), 오류를 종류별 짧은 문장으로
+- [x] Android Memo 메모 동기화: 데스크톱과 같은 Drive 동기화
+- [x] Android Calc: 표시창 보조 글자 바닥선·결과 줄 위치, 선택 칸 높이, 위 띠 설정 버튼 상시 표시
+- [ ] 실제 휴대폰에서 구글 로그인, Memo·Clock 동기화 확인
 - [x] 실제 구글 계정에서 여러 캘린더에 든 같은 일정 동기화 확인
 - [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(DEVELOP.md "릴리스")
 - [x] 릴리스 절차 7단계: 실제 계정 로그인
+- [ ] 0d022e9 뒤 Android 수정이 든 패키지 설치 시험(태그 빌드)
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)

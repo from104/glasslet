@@ -120,7 +120,8 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
 - [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토. 제안: 스토어 설명과 스크린샷은 실제 화면, 문서와 문구는 건조하게, 만든 사람과 용도(장애인 접근성)를 밝힘
 - [ ] 구글 OAuth 앱 검증: 쓰는 범위(`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`)의 민감·제한 분류를 확인하고 민감 범위 검증 신청
-- [ ] Glasslet Clip(클립보드 관리기): 0.5.x(기현님, 2026-12-13). 기술 조사는 docs/CLIP-RESEARCH.md
+- [ ] 다음 새 앱 후보: Glasslet Scribe(받아쓰기·전사). 설계는 docs/SCRIBE-DESIGN.md
+- Glasslet Clip(클립보드 관리기): 만들지 않음(기현님, 2026-12-17). 시스템을 너무 많이 건드리고 더 나은 앱이 이미 많다. 조사는 docs/CLIP-RESEARCH.md에 남김
 
 ## QCalc 동작 점검 (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] QCalc의 Notify처럼 위쪽에 토스트: 완료/오류 2초, 실행 취소가 있는 경고 8초, `$q.notify` 계열 5초

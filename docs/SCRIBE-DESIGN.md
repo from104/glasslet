@@ -1,6 +1,6 @@
 # Glasslet Scribe 설계
 
-녹음 파일·동영상 전사와 끝없는 실시간 받아쓰기를 하는 앱. 로컬에서만 인식한다. 조사와 근거는 [TRANSCRIBE-RESEARCH.md](TRANSCRIBE-RESEARCH.md). 이 문서는 구현 직전 수준의 설계이고 코드 조각은 의사 코드다(Rust 문법을 빌렸고 그대로 컴파일되지 않는다). 작성 2026-12-17. 착수는 Clip(0.5.x) 뒤.
+녹음 파일·동영상 전사와 끝없는 실시간 받아쓰기를 하는 앱. 로컬에서만 인식한다. 조사와 근거는 [TRANSCRIBE-RESEARCH.md](TRANSCRIBE-RESEARCH.md). 이 문서는 구현 직전 수준의 설계이고 코드 조각은 의사 코드다(Rust 문법을 빌렸고 그대로 컴파일되지 않는다). 작성 2026-12-17. 다음 새 앱 후보다(Clip은 만들지 않기로 함, 2026-12-17).
 
 같은 날 Antigravity(agy) 적대적 검증을 거쳤다. 지적 24건을 소스(UNIM, transcribe-cpp 0.6.0, Glasslet)와 대조해 참인 것은 반영했고 결과는 19장에 둔다.
 

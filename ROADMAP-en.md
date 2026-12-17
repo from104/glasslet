@@ -120,7 +120,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Publish in package stores: Flathub, winget, Play Store and others
 - [ ] Ways to keep store reviewers and users from taking the Suite for AI slop. Proposed: real screenshots in store listings, dry docs and wording, say who makes it and what for (accessibility for disabled people)
 - [ ] Google OAuth app verification: check how Google classes the scopes in use (`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`) and apply for sensitive-scope verification
-- [ ] Glasslet Clip (clipboard manager): 0.5.x (기현님, 2026-12-13). Research in docs/CLIP-RESEARCH.md
+- [ ] Next new app candidate: Glasslet Scribe (dictation and transcription). Design in docs/SCRIBE-DESIGN.md
+- Glasslet Clip (clipboard manager): dropped (기현님, 2026-12-17). It touches the system too much and better apps already exist. Research kept in docs/CLIP-RESEARCH.md
 
 ## QCalc behaviour audit (기현님, 2026-11-27: "모양 말고 기능만")
 - [x] Toasts at the top as QCalc's Notify: done/error 2 s, warning with Undo 8 s, `$q.notify` ones 5 s

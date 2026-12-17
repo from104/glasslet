@@ -86,13 +86,13 @@ Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/
 | [MOBILE-CALC.md](MOBILE-CALC.md), [MOBILE-MEMO.md](MOBILE-MEMO.md), [MOBILE-CLOCK.md](MOBILE-CLOCK.md) | What each phone app has and lacks | Built (Calc, Memo, Clock) |
 | [MOBILE-DAY.md](MOBILE-DAY.md), [MOBILE-TODO.md](MOBILE-TODO.md) | What Day and Todo have on a phone and how they differ from the desktop | Built; real phone not checked |
 
-## Clip
+## New apps
 
 | Document | What | Status |
 |---|---|---|
-| [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13); app planned for 0.5.x |
-| [TRANSCRIBE-RESEARCH.md](TRANSCRIBE-RESEARCH.md) | Local transcription/dictation app research: KR/global competitors, Cohere Transcribe 2.0 Nano license/size, Korean CER and CPU RTF from UNIM, UNIM engine reuse, CLI and Memo fit | Research (2026-12-16); after Clip |
-| [SCRIBE-DESIGN.md](SCRIBE-DESIGN.md) | Glasslet Scribe design (pseudo-code level): unim-asr split, inputs/decoders, resume, live pipeline, language ID, base time, 4 export formats, CLI, adversarial review log | Design (2026-12-17); after Clip |
+| [CLIP-RESEARCH.md](CLIP-RESEARCH.md) | Clipboard manager research: Wayland data-control, GNOME limits, X11, Windows listener and exclusion formats, Android 10+ limits, secrets, crates | Research (2026-12-13); app dropped (2026-12-17) |
+| [TRANSCRIBE-RESEARCH.md](TRANSCRIBE-RESEARCH.md) | Local transcription/dictation app research: KR/global competitors, Cohere Transcribe 2.0 Nano license/size, Korean CER and CPU RTF from UNIM, UNIM engine reuse, CLI and Memo fit | Research (2026-12-16) |
+| [SCRIBE-DESIGN.md](SCRIBE-DESIGN.md) | Glasslet Scribe design (pseudo-code level): unim-asr split, inputs/decoders, resume, live pipeline, language ID, base time, 4 export formats, CLI, adversarial review log | Design (2026-12-17); next app candidate |
 
 ## Other files
 

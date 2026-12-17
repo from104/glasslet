@@ -31,9 +31,11 @@ component Tab inherits Rectangle {
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
     height: 46px;
-    // Narrower on a narrow phone, so the header band fits (360 dp).
-    in property <length> tab-width: 48px;
-    width: tab-width;
+    // 48 px, narrower where the header band is short (a narrow phone): the
+    // band's layout shrinks the tabs before anything leaves it.
+    min-width: 32px;
+    preferred-width: 48px;
+    max-width: 48px;
     Icon {
         d: icon;
         fill: active ? Look.fg : Look.fg.with-alpha(0.702);
@@ -231,7 +233,7 @@ component CalcFace inherits VerticalLayout {
                         accessible-role: text;
                         accessible-label: face.memory-shown ? Txt.memory + memory : Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
-                        property <length> lift: root.lcd-lift * dnum.font-size - (root.mobile ? 3px : 0px);
+                        property <length> lift: root.lcd-lift * dnum.font-size;
                         if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and the affix's
@@ -562,10 +564,6 @@ export component AppWindow inherits Window {
     in property <bool> mobile;
     // Text times this on the phone (glasslet_mobile_shell::text_scale).
     in property <float> text-scale: 1;
-    // So a phone's header band fits: under 400 px the tabs narrow, under
-    // 370 px the settings button goes (it is in the menu too).
-    property <bool> narrow-tabs: mobile && self.width < 400px;
-    property <bool> narrow-phone: mobile && self.width < 370px;
     property <bool> wide-now: self.width >= 660px;
     property <bool> wide-settled;
     out property <bool> wide: settle-layout ? wide-settled : wide-now;
@@ -924,7 +922,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
 
                             // Header band (QCalc's toolbar): menu, icon tabs; history and
-                            // settings in a narrow window.
+                            // settings in a narrow window and on every phone.
                             Rectangle {
                                 height: 48px;
                                 border-radius: 12px;
@@ -936,7 +934,6 @@ export component AppWindow inherits Window {
                                     // The phone's menu (≡), where the desktop has it in the title bar.
                                     if mobile: VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: UiTxt.menu; active: root.menu-open; accent: tint.accent; clicked => { root.close-popups(); root.open-menu(); } } }
                                     for m in modes: Tab {
-                                    tab-width: root.narrow-tabs ? 40px : 48px;
                                         text: m.label;
                                         icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;
                                         active: m.id == mode;
@@ -945,7 +942,7 @@ export component AppWindow inherits Window {
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); fs.focus(); } } }
-                                    if !wide && !root.narrow-phone: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); fs.focus(); } } }
+                                    if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); fs.focus(); } } }
                                 }
                             }
 

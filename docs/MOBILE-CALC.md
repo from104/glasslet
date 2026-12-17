@@ -40,7 +40,7 @@ Status words: **확인** = seen working on the emulator (Android 15, x86_64),
 |---|---|
 | Android Back closes, in order: pop-ups and menu, tips, confirm, a list, a field being typed in, the page; with nothing open the app goes | 확인 |
 | Edge to edge: glass under the status bar, content clear of the bars and the keyboard | 확인 |
-| Narrow phones: under 400 dp the tabs narrow, under 370 dp the header's settings button goes (it is in the menu) | 확인 (360, 384, 411 dp) |
+| Narrow phones: the header keeps menu, five tabs, history and settings (QCalc's bar, 기현님); the tabs share the width left, 32 to 48 dp | 확인 (320, 360, 384 dp) |
 | Leaving with Back and coming back (the same process runs `android_main` again), Home and back | 확인 (clipboard and theme still work) |
 | Haptics on copy and paste (setting) | 미확인 (an emulator has no motor) |
 | Portrait on phones, free on tablets (600 dp+) | 미확인 |

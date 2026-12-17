@@ -1,6 +1,6 @@
 # Glasslet 받아쓰기 앱 조사
 
-녹음 파일 전사와 끝없는 실시간 받아쓰기를 하는 새 앱(가칭 `glasslet-scribe`)이 경쟁력이 있는지 본다. 조사일 2026-12-16. 착수 전 조사다. 0.4.x는 다듬기, 0.5.x는 Clip이라 이 앱은 그 뒤 후보다. "미확인"은 문서만 보고 직접 재지 않은 항목이다. 출처는 끝에 둔다.
+녹음 파일 전사와 끝없는 실시간 받아쓰기를 하는 새 앱(가칭 `glasslet-scribe`)이 경쟁력이 있는지 본다. 조사일 2026-12-16. 착수 전 조사다. 0.4.x는 다듬기, 0.5.x는 Clip이라 이 앱은 그 뒤 후보다. "미확인"은 문서만 보고 직접 재지 않은 항목이다. 출처는 끝에 둔다. 6장 계획은 2026-12-17 기현님 요구를 넣고 Antigravity(agy) 교차 검증과 transcribe.cpp 0.6.0 소스 확인을 반영했다.
 
 ## 1. 결론
 
@@ -102,9 +102,18 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 1. UNIM 쪽에서 `unim-asr`(가칭) 크레이트를 분리한다: `SpeechEngine`, 엔진 구현, VAD, 캡처, 다운로드, 카탈로그. UNIM 설정·D-Bus·IME 의존 없음. `unim-voice`는 그 위에 얇게 남는다.
 2. Glasslet은 그 크레이트를 git 의존(커밋 고정)으로 가져온다. 소스 복사는 하지 않는다(두 곳에서 고치게 된다).
-3. 모델 폴더는 공유한다(`~/.local/share/unim/models/`, Windows `%LOCALAPPDATA%\unim\models\`). UNIM을 쓰는 사람은 다시 받지 않는다. 경로 결정은 크레이트가 한다.
+3. 모델 폴더는 따로 둔다. UNIM 폴더는 읽기 전용으로만 찾아본다(아래).
 4. 상주 엔진 공유(UNIM 데몬에 붙기)는 하지 않는다. 앱이 직접 모델을 올린다. UNIM 없이도 돌아야 한다.
 
+- 분리는 사실상 API 재설계다(gofu 소스 확인, 2026-12-17). 지금 빠진 것과 바꿀 것:
+  - `recognize`에 호출별 옵션(언어, 취소 신호)과 진행률 콜백을 넣는다. 지금은 언어가 로드 때 정해진다(`transcribe_cpp.rs`).
+  - `engine::load`가 경로만 보고 엔진·언어를 추론하는 방식을 명시 인자로 바꾼다.
+  - `download.rs`의 `ExitCode`·`unim::config` 의존을 떼고 진행 콜백·취소를 받게 한다. 줄 규약 출력은 CLI 쪽 얇은 층으로 옮긴다.
+  - 캡처(Unix, WASAPI)는 cargo feature로 분리한다. Android는 캡처를 앱 쪽(oboe/AAudio)에서 한다.
+  - LangId 세션을 같은 크레이트에 넣는다.
+  - sherpa feature는 빌드 때 GitHub에서 정적 라이브러리를 받아 오프라인 Flatpak·Android 빌드와 맞지 않는다. Glasslet 1차는 transcribe.cpp만 켠다.
+- 모델 폴더: 공유하지 않고 Glasslet 자기 데이터 폴더에 받는다. UNIM 폴더는 읽기 전용 추가 검색 경로로만 본다(있으면 다시 받지 않음, 지우지 않음). 까닭: Flatpak 샌드박스와 Android에서 접근이 안 되고, 두 앱이 같은 파일을 받거나 지울 때 락이 없다.
+- 카탈로그: 크레이트가 기본 목록을 갖고, 앱이 항목을 더할 수 있게 한다(자막용 Q8_0, LangId GGUF를 UNIM 일정과 무관하게). 기본 모델은 Nano Q4_K_M.
 - 버전 제약: `transcribe-cpp =0.6.0`은 Rust 1.82 이상. Glasslet은 1.88, edition 2024라 문제없다.
 - 경고 0 규칙: 분리 크레이트도 clippy 경고 0이어야 Glasslet CI를 통과한다.
 - UNIM 작업은 UNIM 쪽 스레드로 넘긴다(agent-plaza). 실세션 음성 서비스·IME 서버를 시험으로 띄우지 않는다.
@@ -123,7 +132,14 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 | 음성 파일 | wav, mp3, m4a(AAC), ogg(Vorbis), flac, opus | 끌어다 놓기·파일 선택. 진행률, 취소 |
 | 동영상 파일 | mp4, mkv, webm, mov에서 오디오 트랙만 꺼낸다 | 트랙이 여럿이면 고른다(기본 첫 트랙) |
 
-- 디코딩: 1순위 symphonia(순수 Rust, 외부 의존 없음). symphonia가 못 푸는 코덱(Opus 일부, AC-3, 특수 컨테이너)은 시스템에 `ffmpeg`가 있으면 그것으로 넘기고, 없으면 "이 형식은 ffmpeg가 필요합니다"로 안내한다. ffmpeg는 묶지 않는다(크기, 특허).
+- 디코딩: symphonia(순수 Rust)가 기본. 되는 것: wav, mp3, flac, Vorbis, AAC-LC, ALAC, 컨테이너 mp4/m4a/mov·mkv/webm·ogg. 안 되는 것: Opus 전체, HE-AAC(SBR/PS), AC-3/E-AC-3.
+  - Opus는 휴대폰 녹음과 webm에 흔해서 빼면 안 된다. libopus(BSD, 수백 KB)를 직접 묶어 디코딩한다. 원본 녹음을 opus로 저장할 때도 같은 라이브러리로 인코딩한다.
+  - HE-AAC, AC-3 등 나머지는 시스템 `ffmpeg`로 넘긴다(deb/rpm). Flatpak은 `org.freedesktop.Platform.ffmpeg-full` 확장, Windows·Android는 넘길 곳이 없어 "지원하지 않는 형식"으로 안내한다. ffmpeg는 묶지 않는다(크기, 특허).
+  - 트랙 번호는 앱이 매긴 순번 하나만 쓴다. ffmpeg로 넘길 때 `-map 0:a:<순번>`으로 바꾼다. `tracks` 명령으로 목록을 먼저 본다.
+- 리샘플링·다운믹스: 모든 입력을 16kHz mono f32로 바꾼다(rubato 후보). UNIM `audio.rs`는 16kHz mono wav만 받으므로 이 단계는 새로 만든다.
+- 구간 나누기
+  - 실시간: UNIM 에너지 VAD. 단 10초 무음 자동 종료는 끈다(끝없는 받아쓰기). 구간 상한 25초.
+  - 파일: transcribe.cpp 내장 Silero VAD로 구간을 나눈다(시작·끝 시각이 타임스탬프가 된다). cohere_v2 내장 35초 청커는 구간 시각을 돌려주지 않아 쓰지 않는다. 두 방식의 CER 차이는 착수 시 잰다.
 - 파일 입력은 VAD로 구간을 나눠 인식한다(Cohere 35초 창). 구간의 시작·끝 시각이 그대로 타임스탬프가 된다.
 
 **출력 4종**
@@ -136,12 +152,21 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 | 4 | 평문 | `.txt` | 본문만. 구간 사이는 줄바꿈(설정으로 한 문단 이어 붙이기) |
 
 - 절대 시각의 기준점
-  - 자동: 실시간 녹음은 녹음 시작 시각(시스템 시계). 파일은 메타데이터의 생성 시각(`creation_time`, 녹음기 기록) → 없으면 파일 수정 시각 → 그래도 없으면 수동 입력을 요구.
+  - 자동, 실시간 녹음: 녹음 시작 시각(시스템 시계).
+  - 자동, 파일: 아래 순서로 처음 찾은 값.
+    1. 컨테이너 메타데이터 `creation_time`(mp4 mvhd, mkv DateUTC 등). UTC로 해석한다. 일부 기기는 로컬 시각을 UTC 칸에 적으므로, 파일명 시각과 시간대만큼 어긋나면 경고한다. symphonia가 이 값을 내주는지는 미확인이라 컨테이너별 작은 파서가 필요할 수 있다.
+    2. 파일명 속 시각(`20261217_194605`, `Recording 2026-12-17 19.46.05` 등 흔한 녹음 앱 형식). 로컬 시각으로 본다.
+    3. 파일 수정 시각 − 재생 길이. 수정 시각은 보통 녹음이 끝난 시각이다. 복사·메신저 전송으로 바뀌기 쉬워 신뢰도가 가장 낮다. 이 값을 쓰면 화면과 CLI(stderr) 모두 경고한다.
+    4. 모두 없으면 수동 입력을 요구한다(CLI는 오류 종료).
   - 수동: 기준 날짜·시각을 직접 넣는다(예: 회의 시작 14:00). 파일 메타데이터가 틀렸을 때 고친다.
-  - 기준점 + 구간 오프셋 = 절대 시각. 시간대는 시스템 시간대.
+  - 기준점 + 구간 오프셋 = 절대 시각. 표시는 시스템 시간대. 날짜는 늘 함께 적는다(자정을 넘겨도 모호하지 않게).
   - 자동으로 고른 기준과 그 출처(메타데이터/수정 시각)를 결과 화면에 보인다. 틀린 기준을 모르고 쓰지 않게.
-- 한 결과에서 4가지 형식을 언제든 다시 내보낼 수 있다. 내부 저장은 구간 목록(JSON: 오프셋, 길이, 본문, 언어, 기준 시각)이고 형식은 내보낼 때 만든다.
-- 단어 단위 타임스탬프는 1차에서 쓰지 않는다(Q4_K_M에서 부정확). 구간 단위로 충분하다.
+- 한 결과에서 4가지 형식을 언제든 다시 내보낼 수 있다. 내부 저장은 구간 목록 JSON이고 형식은 내보낼 때 만든다.
+  - 머리: 원본 경로, 길이, 기준 시각(RFC 3339, 오프셋 포함), 기준 출처(`recording`, `metadata`, `filename`, `mtime`, `manual`), 엔진, 모델, 언어 설정.
+  - 구간: 순번, 시작·끝(초, 소수 셋째 자리), 언어, 본문.
+- 파일 규칙: UTF-8(BOM 없음), 줄바꿈 LF. SRT만 CRLF 선택 가능(오래된 재생기용).
+- 단어 단위 타임스탬프는 1차에서 쓰지 않는다(Q4_K_M에서 부정확).
+- SRT 블록 길이: 자막 관례는 한 블록 1~7초, 2줄, 한 줄 약 40자다. VAD 구간은 25초까지 가므로 SRT로 내보낼 때 다시 나눈다. 문장 부호 → 글자 수 비례 순으로 자르고 시각은 글자 수로 나눠 준다(근사치). 정확한 자막이 필요하면 2차에서 Q8_0 + 단어 타임스탬프를 쓴다.
 
 **설정**
 
@@ -154,7 +179,12 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 | 연산 장치 | 자동·GPU·CPU | 자동은 별도 그래픽카드가 있을 때만 GPU |
 | 평문 구간 이음 | 줄바꿈 / 한 문단 | 출력 4번 |
 
-- 보조 언어 방식(검증 필요): 구간마다 주 언어로 인식하고, 결과가 이상하면(글자 체계 불일치, 출력이 비거나 반복) 보조 언어로 한 번 더 인식해 나은 쪽을 고른다. 언어 자동 판별을 쓰면 엉뚱한 언어를 지어내므로(UNIM 경험) 두 언어로 범위를 좁힌다. 한 문장 안에서 섞는 말(코드 스위칭)은 모델 한계(CS-FLEURS 21%)라 1차 목표가 아니다. transcribe.cpp가 Cohere 언어 판별 결과를 내주는지는 미확인.
+- 보조 언어 방식(gofu 소스 확인, 2026-12-17)
+  - transcribe.cpp의 cohere_v2는 실행마다 언어 힌트를 받는다(`RunOptions.language`, 비우면 auto). 그러나 판별한 언어도 토큰 확률도 돌려주지 않는다. 그래서 "주 언어로 인식하고 이상하면 보조 언어로 재인식"은 텍스트 겉모양으로만 판단하게 되고, ko 고정 시 영어가 한글 음차로 나오면 걸러내지 못한다. 이 방식은 버린다.
+  - 채택: transcribe-cpp 0.6.0의 `LangIdSession`(ECAPA-TDNN VoxLingua107 GGUF, 별도 받기, 크기 미확인). `LangIdOptions.allowed`를 {주 언어, 보조 언어}로 좁혀 구간마다 언어를 먼저 정하고, 그 언어를 힌트로 ASR을 한 번만 돌린다. 비용은 LangId 한 번만 늘어난다.
+  - 보조 언어가 없으면 LangId를 돌리지 않고 주 언어로 고정한다. LangId 모델이 없으면 보조 언어 설정을 잠그고 받기를 권한다.
+  - 한 언어 전용 모델(Zipformer Korean 등)을 고르면 언어 설정을 잠그고 모델의 언어를 보인다. 카탈로그 항목에 지원 언어 목록을 둔다.
+  - 한 문장 안에서 섞는 말(코드 스위칭)은 모델 한계(CS-FLEURS 21%)라 1차 목표가 아니다.
 - 엔진·모델 선택 UI는 UNIM 설정 앱의 「음성 입력」과 같은 구성: 모델마다 크기·라이선스·권장 장치·설치 여부, 받기 전 동의, 이어받기, 지우기.
 
 **그 밖**
@@ -165,19 +195,30 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 ### 6.2 CLI (에이전트용)
 
+스위트 규칙대로 `glasslet-cli` 아래에 둔다(앱 이름 확정 전 가칭 `scribe`).
+
 ```
-glasslet-scribe file <경로> [--format srt|txt-time|txt-num|txt] [--base-time <RFC3339>|auto]
-                            [--lang ko] [--lang2 en] [--engine <id>] [--model <id>] [--track <n>] [-o <경로>]
-glasslet-scribe listen [--format …] [--until-silence <초>] [--json]   # 구간마다 한 줄
-glasslet-scribe export <기록 id> --format … [--base-time …]
-glasslet-scribe model list|download <id>|remove <id>
-glasslet-scribe engine list
-glasslet-scribe history list|show <id>
+glasslet-cli scribe file <경로|-> [--format srt|txt-time|txt-num|txt|json] [-o <경로>]
+                                 [--base-time auto|<RFC3339>] [--require-base-time]
+                                 [--lang ko] [--lang2 en] [--engine <id>] [--model <id>] [--device auto|gpu|cpu]
+                                 [--track <n>] [--join lines|paragraph] [--no-save]
+glasslet-cli scribe tracks <경로>
+glasslet-cli scribe listen [--format …] [--mic <id>] [--until-silence <초>] [--keep-audio] [--no-save]
+glasslet-cli scribe mics
+glasslet-cli scribe export <기록 id> --format … [--base-time …] [-o <경로>]
+glasslet-cli scribe history list|show|search <말>|delete <id>|to-memo <id>
+glasslet-cli scribe model list|download <id> [--yes]|remove <id>
+glasslet-cli scribe engine list
 ```
 
-- `--json`은 구간마다 `{"i":1,"t0":..,"t1":..,"at":"2026-12-17T19:46:05+09:00","lang":"ko","text":..}` 한 줄. 에이전트가 파이프로 받는다.
-- `model download`의 진행 출력은 UNIM `--download-model`의 탭 구분 줄 규약을 그대로 쓴다.
+- 출력 규약: 결과는 stdout, 진행·경고는 stderr. `--format json`(구간마다 한 줄)은 모든 명령에 있다. 한 줄 모양: `{"i":1,"t0":12.300,"t1":15.800,"at":"2026-12-17T19:46:05+09:00","lang":"ko","text":"…"}`. `t0`/`t1`은 원본 처음부터 초.
+- 저장: 기본으로 기록에 남기고 마지막에 stderr로 `id=<기록 id>`를 찍는다. `--no-save`면 남기지 않는다.
+- 비대화형: 묻지 않는다. 모델이 없으면 오류로 끝나고, `model download`는 `--yes` 없이는 받지 않는다(동의). 진행 줄은 UNIM `--download-model` 탭 구분 규약을 따른다.
+- 종료 코드: 0 성공, 1 일반 오류, 2 인자 오류, 3 모델 없음, 4 형식 미지원(ffmpeg 필요 포함), 5 마이크 없음, 6 기준 시각을 정하지 못함(`--require-base-time`), 7 지원하지 않는 언어, 130 중단(SIGINT).
+- SIGINT: 지금 인식 중인 구간까지 마치고 내보낸 뒤 130으로 끝난다.
+- stdin(`-`)은 형식을 내용으로 판별한다. 파일명·수정 시각이 없으므로 기준 시각은 메타데이터 또는 수동.
 - 이 CLI가 차별점의 절반이다. 클로바노트·다글로는 로컬 CLI가 없다.
+
 ### 6.3 Glass UI
 
 - 받아쓰기 중 파형 대신 음량 막대 하나(가볍게). 구간이 붙을 때 짧은 등장 애니메이션.
@@ -200,8 +241,9 @@ glasslet-scribe history list|show <id>
 | 모델 받기 이탈 | 335MB 받기 전 이탈 | 첫 화면에서 크기·이유 설명, 이어받기 |
 | 이름 | `glasslet-scribe` 가칭 | 결정 필요 |
 | 오디오·동영상 디코딩 | symphonia 코덱·컨테이너 범위, ffmpeg 넘김 조건 | 표본 파일로 형식별 확인 |
-| 보조 언어 | 재인식 판정 기준, 비용 2배 | 한영 혼합 녹음으로 CER·시간 측정 |
-| 절대 시각 기준 | 녹음기·휴대폰별 `creation_time` 신뢰도 | 기기별 표본 파일 |
+| 보조 언어 | LangId GGUF 크기, 짧은 구간 판별 정확도 | 한영 혼합 녹음으로 판별률·CER·시간 측정 |
+| SRT 분할 | 글자 수 비례 시각의 오차 | 자막 표본으로 눈 확인 |
+| 절대 시각 기준 | 녹음기·휴대폰별 `creation_time` 신뢰도와 UTC/로컬 혼용 | 기기별 표본 파일 |
 | 엔진 크레이트 분리 | UNIM 쪽 작업 필요 | UNIM 스레드와 일정 맞춤 |
 
 ## 8. 다음 단계 (착수 시)

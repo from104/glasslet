@@ -277,7 +277,7 @@ fn clear_stale(body: &mut Value, server: &Value) {
     for k in have.keys() {
         let ours = k
             .strip_prefix(EXTRA_KEY)
-            .is_some_and(|d| d.parse::<usize>().is_ok());
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()));
         if ours && !map.contains_key(k) {
             map.insert(k.clone(), Value::Null);
         }
@@ -638,19 +638,32 @@ impl Remote for Google<'_> {
         let patch = |me: &mut Self,
                      id: &str,
                      body: &Value,
-                     if_match: Option<&str>|
+                     if_match: Option<&str>,
+                     master: bool|
          -> Result<(), RemoteError> {
             let url = format!("{API}/calendars/{}/events/{}", pct(cal), pct(id));
-            // Google's copy first: which of Day's pieces it holds now.
-            let (st, now) = me.call("GET", &url, None, &[])?;
-            match st {
-                404 | 410 => return Err(RemoteError::Gone),
-                200..=299 => {}
-                _ => return Err(RemoteError::Net(NetError::Status(st, now.to_string()))),
-            }
             let mut body = body.clone();
-            clear_stale(&mut body, &now);
-            let h: Vec<(&str, &str)> = if_match.map(|e| vec![("If-Match", e)]).unwrap_or_default();
+            let mut if_match = if_match.map(str::to_string);
+            // A series or single event: Google's copy first, for the pieces it
+            // holds now. Not for an occurrence: Google shows it with the
+            // series' pieces, which are not the occurrence's own.
+            if master {
+                let (st, now) = me.call("GET", &url, None, &[])?;
+                match st {
+                    404 | 410 => return Err(RemoteError::Gone),
+                    200..=299 => {}
+                    _ => return Err(RemoteError::Net(NetError::Status(st, now.to_string()))),
+                }
+                clear_stale(&mut body, &now);
+                // Changed between the GET and the PATCH: a conflict, not a 400.
+                if if_match.is_none() {
+                    if_match = now.get("etag").and_then(Value::as_str).map(str::to_string);
+                }
+            }
+            let h: Vec<(&str, &str)> = if_match
+                .as_deref()
+                .map(|e| vec![("If-Match", e)])
+                .unwrap_or_default();
             let (st, v) = me.call("PATCH", &url, Some(&body), &h)?;
             match st {
                 412 => Err(RemoteError::Conflict),
@@ -677,7 +690,7 @@ impl Remote for Google<'_> {
                         .find(|e| e.get("recurringEventId").is_none())
                         .and_then(|e| e.get("id").and_then(Value::as_str).map(str::to_string));
                     let id = found.ok_or(RemoteError::Conflict)?;
-                    patch(self, &id, &body, None)?;
+                    patch(self, &id, &body, None, true)?;
                     id
                 } else if (200..300).contains(&st) {
                     v.get("id")
@@ -694,7 +707,7 @@ impl Remote for Google<'_> {
                     .and_then(|e| e.split_once('|'))
                     .map(|(_, m)| m)
                     .filter(|m| !m.is_empty());
-                patch(self, id, &body, master_etag)?;
+                patch(self, id, &body, master_etag, true)?;
                 id.to_string()
             }
         };
@@ -714,7 +727,7 @@ impl Remote for Google<'_> {
                 .filter(|x| !x.is_empty())
                 .unwrap_or_else(|| instance_id(&id, o.rid, &ev.zone));
             let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone), "extendedProperties": extras_json(&rid_extra)});
-            patch(self, &iid, &b, None)?;
+            patch(self, &iid, &b, None, false)?;
         }
         // The series as Google has it now: the next listing of our own change matches.
         let group = self.series(cal, uid)?;

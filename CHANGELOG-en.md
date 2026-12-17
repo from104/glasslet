@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Day: editing an event that came from Google Calendar made sync fail with 400 "Required". The PATCH sent null for extended-property keys Google did not have; it now clears only leftover pieces Google holds.
+
 ## [0.4.3] 2026-12-17
 
 Bug fixes after 0.4.2: one event in several Day calendars syncs, Day settings account row, Android Google sign-in failing on return (five apps), Android Memo memo sync, Android Memo and Clock sync permission, Android Calc display, select boxes and top bar, Android build warnings. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

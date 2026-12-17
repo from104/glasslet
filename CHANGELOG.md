@@ -8,6 +8,9 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+### 수정
+- Day: 구글 캘린더에서 가져온 일정을 고치면 동기화가 400 "Required"로 실패하던 문제 해결. 고친 내용을 보낼 때 구글에 없는 확장 속성 키에 null을 보내던 것을, 구글에 실제로 있는 남은 조각에만 보내도록 변경.
+
 ## [0.4.3] 2026-12-17
 
 0.4.2 이후 버그 수정. Day의 여러 캘린더에 든 같은 일정 동기화, Day 설정 계정 줄, Android 구글 로그인 복귀 실패(다섯 앱), Android Memo 메모 동기화, Android Memo·Clock 동기화 권한, Android Calc 표시창·선택 칸·위 띠, Android 빌드 경고. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.

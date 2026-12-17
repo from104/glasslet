@@ -252,13 +252,36 @@ fn extras_json(lines: &[String]) -> Value {
     }
     if !piece.is_empty() {
         map.insert(format!("{EXTRA_KEY}{n}"), json!(piece));
-        n += 1;
-    }
-    // Pieces left from a longer earlier version are cleared (null deletes in a PATCH).
-    for k in n..n + 4 {
-        map.entry(format!("{EXTRA_KEY}{k}")).or_insert(Value::Null);
     }
     json!({"private": map})
+}
+
+/// Pieces Google still holds from a longer earlier version: null deletes them
+/// in a PATCH. Only keys that exist: Google answers 400 "Required" to a null
+/// for a key it does not have.
+fn clear_stale(body: &mut Value, server: &Value) {
+    let Some(have) = server
+        .get("extendedProperties")
+        .and_then(|e| e.get("private"))
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    let Some(map) = body
+        .get_mut("extendedProperties")
+        .and_then(|e| e.get_mut("private"))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    for k in have.keys() {
+        let ours = k
+            .strip_prefix(EXTRA_KEY)
+            .is_some_and(|d| d.parse::<usize>().is_ok());
+        if ours && !map.contains_key(k) {
+            map.insert(k.clone(), Value::Null);
+        }
+    }
 }
 
 fn extras_from(v: &Value) -> Vec<String> {
@@ -617,13 +640,18 @@ impl Remote for Google<'_> {
                      body: &Value,
                      if_match: Option<&str>|
          -> Result<(), RemoteError> {
+            let url = format!("{API}/calendars/{}/events/{}", pct(cal), pct(id));
+            // Google's copy first: which of Day's pieces it holds now.
+            let (st, now) = me.call("GET", &url, None, &[])?;
+            match st {
+                404 | 410 => return Err(RemoteError::Gone),
+                200..=299 => {}
+                _ => return Err(RemoteError::Net(NetError::Status(st, now.to_string()))),
+            }
+            let mut body = body.clone();
+            clear_stale(&mut body, &now);
             let h: Vec<(&str, &str)> = if_match.map(|e| vec![("If-Match", e)]).unwrap_or_default();
-            let (st, v) = me.call(
-                "PATCH",
-                &format!("{API}/calendars/{}/events/{}", pct(cal), pct(id)),
-                Some(body),
-                &h,
-            )?;
+            let (st, v) = me.call("PATCH", &url, Some(&body), &h)?;
             match st {
                 412 => Err(RemoteError::Conflict),
                 404 | 410 => Err(RemoteError::Gone),
@@ -635,10 +663,6 @@ impl Remote for Google<'_> {
             None => {
                 let mut b = body.clone();
                 b["iCalUID"] = json!(uid);
-                // Nothing to clear in a new event (nulls only mean "delete" in a PATCH).
-                if let Some(m) = b["extendedProperties"]["private"].as_object_mut() {
-                    m.retain(|_, v| !v.is_null());
-                }
                 let (st, v) = self.call(
                     "POST",
                     &format!("{API}/calendars/{}/events", pct(cal)),
@@ -846,7 +870,8 @@ mod tests {
             ]
         );
         let j = extras_json(&ex);
-        assert!(j["private"]["glasslet1"].is_null());
+        // No null for a key Google may not have: that is a 400 "Required".
+        assert!(j["private"].get("glasslet1").is_none());
         let google: Value = json!({"id":"g","iCalUID":"u2","summary":"생일","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"extendedProperties": j});
         let back = to_ics(&google, &[]);
         for l in &ex {
@@ -868,12 +893,25 @@ mod tests {
         assert_eq!(extras_from(&json!({"extendedProperties": j})), many);
     }
 
+    #[test]
+    fn stale_pieces_cleared_only_where_google_has_them() {
+        let mut body = json!({"extendedProperties": extras_json(&["X-GLASSLET-V:1".into()])});
+        let server = json!({"extendedProperties": {"private": {"glasslet0": "a", "glasslet1": "b", "other": "c"}}});
+        clear_stale(&mut body, &server);
+        let p = &body["extendedProperties"]["private"];
+        assert_eq!(p["glasslet0"], "X-GLASSLET-V:1");
+        assert!(p.get("glasslet1").is_some_and(Value::is_null));
+        assert!(p.get("glasslet2").is_none() && p.get("other").is_none());
+    }
+
     /// Google's API in memory: list (with iCalUID), insert, patch, delete.
     #[derive(Default)]
     struct FakeGoogle {
         events: std::cell::RefCell<Vec<Value>>,
         n: std::cell::Cell<u32>,
         log: std::cell::RefCell<Vec<String>>,
+        /// Nulls sent for keys the event did not have (Google: 400 "Required").
+        nulls: std::cell::Cell<usize>,
     }
 
     impl Transport for FakeGoogle {
@@ -916,6 +954,17 @@ mod tests {
                 "GET" if url.contains("/calendarList") => ok(
                     json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]}),
                 ),
+                "GET" if !url.split('?').next().unwrap().ends_with("/events") => {
+                    let id = id_in(url);
+                    match evs.iter().find(|e| e["id"] == id.as_str()) {
+                        Some(e) => ok(e.clone()),
+                        None => Ok(crate::http::Resp {
+                            status: 404,
+                            headers: Default::default(),
+                            body: String::new(),
+                        }),
+                    }
+                }
                 "GET" => {
                     let want = url
                         .split("iCalUID=")
@@ -955,7 +1004,38 @@ mod tests {
                     }
                     let b: Value = serde_json::from_str(body.unwrap()).unwrap();
                     for (k, v) in b.as_object().unwrap() {
-                        e[k] = v.clone();
+                        if k != "extendedProperties" {
+                            e[k] = v.clone();
+                            continue;
+                        }
+                        // Google merges the map: null deletes a key it has,
+                        // and is "Required" for a key it does not have.
+                        let new = v["private"].as_object().cloned().unwrap_or_default();
+                        let missing = new
+                            .iter()
+                            .filter(|(k, v)| {
+                                v.is_null() && e["extendedProperties"]["private"].get(*k).is_none()
+                            })
+                            .count();
+                        if missing > 0 {
+                            self.nulls.set(self.nulls.get() + missing);
+                            return Ok(crate::http::Resp {
+                                status: 400,
+                                headers: Default::default(),
+                                body: r#"{"error":{"message":"Required"}}"#.into(),
+                            });
+                        }
+                        if !e["extendedProperties"]["private"].is_object() {
+                            e["extendedProperties"] = json!({"private": {}});
+                        }
+                        let have = e["extendedProperties"]["private"].as_object_mut().unwrap();
+                        for (k, v) in new {
+                            if v.is_null() {
+                                have.remove(&k);
+                            } else {
+                                have.insert(k, v);
+                            }
+                        }
                     }
                     e["etag"] = json!(bump());
                     ok(e.clone())
@@ -1043,6 +1123,19 @@ mod tests {
         assert_eq!(r.pulled, 1);
         let now = store.text_of(&uid).unwrap();
         assert!(now.contains("Birthday!") && now.contains("family"), "{now}");
+        // Edited here, tag gone: Google's piece is deleted, and nothing is
+        // sent as null for a piece Google never had (400 "Required").
+        store.modify(&uid, 0, |e| e.tags.clear()).unwrap();
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
+        let xp = fake.events.borrow()[0]["extendedProperties"]["private"].clone();
+        assert!(!xp.to_string().contains("family"), "{xp}");
+        // Edited again with no pieces at all: the same PATCH Day sent before.
+        store.modify(&uid, 0, |e| e.title = "Moved".into()).unwrap();
+        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
+        assert_eq!(fake.events.borrow()[0]["summary"], "Moved");
+        assert_eq!(fake.nulls.get(), 0);
         // A stale edit is refused by If-Match: changed there meanwhile.
         store.modify(&uid, 0, |e| e.title = "Mine".into()).unwrap();
         fake.events.borrow_mut()[0]["etag"] = json!("\"newer\"");

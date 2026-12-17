@@ -89,6 +89,11 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] 0d022e9 뒤 Android 수정이 든 패키지 설치 시험(태그 빌드 f32333a): deb Ubuntu 39/39, MSI Windows VM, APK 다섯 개 에뮬레이터 21/21
 - [x] 릴리스 절차 8~9단계: 태그와 게시(2026-12-17), 한 줄 설치(깨끗한 Ubuntu 컨테이너), 스킬 핀 v0.4.3
 
+## 0.4.4: 0.4.3 이후 수정 (2026-12-18)
+- [x] Day: 구글 캘린더 일정 수정 동기화 400 "Required"(없는 확장 속성 키에 null)
+- [ ] 릴리스 절차 1~7단계: 버전, 문서, CI 시험 빌드, 설치 시험, 실제 계정 로그인
+- [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치
+
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)
 - [x] Android: 여러 파일 한꺼번에(`SEND_MULTIPLE`, 처음 10개, 2026-12-13)

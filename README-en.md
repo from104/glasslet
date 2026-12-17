@@ -81,9 +81,9 @@ It downloads the package of the latest release, checks it against that release's
 ### Packages by hand
 
 ```sh
-sudo apt install ./glasslet-suite_0.4.3_amd64.deb
-sudo dnf install ./glasslet-suite-0.4.3-1.x86_64.rpm
-flatpak install --user GlassletSuite-0.4.3-x86_64.flatpak
+sudo apt install ./glasslet-suite_0.4.4_amd64.deb
+sudo dnf install ./glasslet-suite-0.4.4-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.4.4-x86_64.flatpak
 ```
 
 Install the Flatpak once, either `--user` or system-wide. With both, Flatpak runs the `--user` copy and its menu entries win, so an older copy there hides a newer system one; `flatpak list --app` shows both, and `flatpak uninstall --user io.github.from104.glasslet` removes the user copy (your notes and settings stay).
@@ -92,7 +92,7 @@ Each package keeps its own settings and notes, because Flatpak moves an app's fo
 
 There is no Snap after 0.4.0. The 0.4.0 Snap did not start, and a strict Snap cannot reach the UNIM input method (Korean and voice input). Its settings and notes are in `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`; copy them to the deb or Flatpak folders above, then `sudo snap remove glasslet`.
 
-Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.3-android.apk` …), all signed with the same key; there is no store.
+Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.4-android.apk` …), all signed with the same key; there is no store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 

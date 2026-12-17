@@ -89,6 +89,11 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Install tests of packages with the Android fixes after 0d022e9 (tag build f32333a): deb Ubuntu 39/39, MSI Windows VM, five APKs on the emulator 21/21
 - [x] Release steps 8 to 9: tag and publish (2026-12-17), one-line install (clean Ubuntu container), skill pinned to v0.4.3
 
+## 0.4.4: fixes after 0.4.3 (2026-12-18)
+- [x] Day: Google Calendar event edits failed to sync with 400 "Required" (null for absent extended-property keys)
+- [ ] Release steps 1 to 7: version, docs, CI test build, install tests, real-account sign-in
+- [ ] Release steps 8 to 9: tag and publish, one-line install
+
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
 - [x] Android: several files at once (`SEND_MULTIPLE`, the first 10, 2026-12-13)

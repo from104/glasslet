@@ -8,8 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.4] 2026-12-18
+
+Bug fixes after 0.4.3. Editing a Google Calendar event in Day made sync fail (since 0.4.0). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+
+Checked on: TBD
+
 ### Fixed
-- Day: editing an event that came from Google Calendar made sync fail with 400 "Required". The PATCH sent null for extended-property keys Google did not have; it now clears only leftover pieces Google holds.
+- Day: editing an event that came from Google Calendar made sync fail with 400 "Required". The PATCH sent null for extended-property keys Google did not have; it now clears only leftover pieces Google holds. A PATCH of one occurrence of a recurring event is sent without a GET first; a PATCH of a whole event takes `If-Match` from the etag of that GET.
 
 ## [0.4.3] 2026-12-17
 

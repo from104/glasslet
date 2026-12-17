@@ -113,8 +113,52 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 ### 6.1 기능 범위 (1차)
 
-- 받아쓰기 창: 시작/정지, VAD로 끊긴 구간이 차례로 붙는다. 구간마다 시각. 지금 인식 중인 구간은 흐리게.
-- 파일 전사: 끌어다 놓기. wav/mp3/m4a/ogg/flac(디코더는 symphonia 후보). 진행률, 취소. 결과 txt·md·srt.
+기현님 요구(2026-12-17)를 반영한 범위다.
+
+**입력 3종**
+
+| 입력 | 처리 | 비고 |
+|---|---|---|
+| 실시간 녹음 | 마이크 → 16kHz mono → VAD 구간 → 인식. 구간이 차례로 붙는다 | 원본 음성은 선택 시에만 wav/opus로 저장 |
+| 음성 파일 | wav, mp3, m4a(AAC), ogg(Vorbis), flac, opus | 끌어다 놓기·파일 선택. 진행률, 취소 |
+| 동영상 파일 | mp4, mkv, webm, mov에서 오디오 트랙만 꺼낸다 | 트랙이 여럿이면 고른다(기본 첫 트랙) |
+
+- 디코딩: 1순위 symphonia(순수 Rust, 외부 의존 없음). symphonia가 못 푸는 코덱(Opus 일부, AC-3, 특수 컨테이너)은 시스템에 `ffmpeg`가 있으면 그것으로 넘기고, 없으면 "이 형식은 ffmpeg가 필요합니다"로 안내한다. ffmpeg는 묶지 않는다(크기, 특허).
+- 파일 입력은 VAD로 구간을 나눠 인식한다(Cohere 35초 창). 구간의 시작·끝 시각이 그대로 타임스탬프가 된다.
+
+**출력 4종**
+
+| # | 형식 | 확장자 | 한 구간 모양 |
+|---|---|---|---|
+| 1 | SRT 자막 | `.srt` | 번호, `00:01:02,300 --> 00:01:05,800`, 본문, 빈 줄 |
+| 2 | 절대 시각 텍스트 | `.txt` | `[2026-12-17 19:46:05] 본문` |
+| 3 | 순번 텍스트 | `.txt` | `1. 본문` |
+| 4 | 평문 | `.txt` | 본문만. 구간 사이는 줄바꿈(설정으로 한 문단 이어 붙이기) |
+
+- 절대 시각의 기준점
+  - 자동: 실시간 녹음은 녹음 시작 시각(시스템 시계). 파일은 메타데이터의 생성 시각(`creation_time`, 녹음기 기록) → 없으면 파일 수정 시각 → 그래도 없으면 수동 입력을 요구.
+  - 수동: 기준 날짜·시각을 직접 넣는다(예: 회의 시작 14:00). 파일 메타데이터가 틀렸을 때 고친다.
+  - 기준점 + 구간 오프셋 = 절대 시각. 시간대는 시스템 시간대.
+  - 자동으로 고른 기준과 그 출처(메타데이터/수정 시각)를 결과 화면에 보인다. 틀린 기준을 모르고 쓰지 않게.
+- 한 결과에서 4가지 형식을 언제든 다시 내보낼 수 있다. 내부 저장은 구간 목록(JSON: 오프셋, 길이, 본문, 언어, 기준 시각)이고 형식은 내보낼 때 만든다.
+- 단어 단위 타임스탬프는 1차에서 쓰지 않는다(Q4_K_M에서 부정확). 구간 단위로 충분하다.
+
+**설정**
+
+| 항목 | 값 | 비고 |
+|---|---|---|
+| 주 언어 | Cohere 14개 언어 중 하나. 기본 한국어 | 엔진에 언어 힌트로 넘긴다 |
+| 보조 언어 | 없음(기본) 또는 하나 | 아래 참고 |
+| 엔진 | `auto`, `transcribe.cpp`, `sherpa-onnx` | UNIM과 같은 id |
+| 모델 | 카탈로그 + `local:<파일>` | UNIM 카탈로그·모델 폴더 공유 |
+| 연산 장치 | 자동·GPU·CPU | 자동은 별도 그래픽카드가 있을 때만 GPU |
+| 평문 구간 이음 | 줄바꿈 / 한 문단 | 출력 4번 |
+
+- 보조 언어 방식(검증 필요): 구간마다 주 언어로 인식하고, 결과가 이상하면(글자 체계 불일치, 출력이 비거나 반복) 보조 언어로 한 번 더 인식해 나은 쪽을 고른다. 언어 자동 판별을 쓰면 엉뚱한 언어를 지어내므로(UNIM 경험) 두 언어로 범위를 좁힌다. 한 문장 안에서 섞는 말(코드 스위칭)은 모델 한계(CS-FLEURS 21%)라 1차 목표가 아니다. transcribe.cpp가 Cohere 언어 판별 결과를 내주는지는 미확인.
+- 엔진·모델 선택 UI는 UNIM 설정 앱의 「음성 입력」과 같은 구성: 모델마다 크기·라이선스·권장 장치·설치 여부, 받기 전 동의, 이어받기, 지우기.
+
+**그 밖**
+
 - 결과는 목록으로 보관(로컬). 검색.
 - Memo로 보내기: 결과를 새 메모로 만든다(`glasslet-memo` CLI 또는 공용 core 함수).
 - 1차에서 빼는 것: 화자 분리, 요약, 번역, 클라우드 동기화.
@@ -122,15 +166,18 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 ### 6.2 CLI (에이전트용)
 
 ```
-glasslet-scribe file <경로> [--format txt|md|srt|json] [--model <id>]
-glasslet-scribe listen [--until-silence <초>] [--json]   # 표준 출력으로 구간마다 한 줄
+glasslet-scribe file <경로> [--format srt|txt-time|txt-num|txt] [--base-time <RFC3339>|auto]
+                            [--lang ko] [--lang2 en] [--engine <id>] [--model <id>] [--track <n>] [-o <경로>]
+glasslet-scribe listen [--format …] [--until-silence <초>] [--json]   # 구간마다 한 줄
+glasslet-scribe export <기록 id> --format … [--base-time …]
 glasslet-scribe model list|download <id>|remove <id>
-glasslet-scribe history list|show <id>|export <id>
+glasslet-scribe engine list
+glasslet-scribe history list|show <id>
 ```
 
-- `listen --json`은 구간마다 `{"t0":..,"t1":..,"text":..}` 한 줄. 에이전트가 파이프로 받는다.
+- `--json`은 구간마다 `{"i":1,"t0":..,"t1":..,"at":"2026-12-17T19:46:05+09:00","lang":"ko","text":..}` 한 줄. 에이전트가 파이프로 받는다.
+- `model download`의 진행 출력은 UNIM `--download-model`의 탭 구분 줄 규약을 그대로 쓴다.
 - 이 CLI가 차별점의 절반이다. 클로바노트·다글로는 로컬 CLI가 없다.
-
 ### 6.3 Glass UI
 
 - 받아쓰기 중 파형 대신 음량 막대 하나(가볍게). 구간이 붙을 때 짧은 등장 애니메이션.
@@ -152,7 +199,9 @@ glasslet-scribe history list|show <id>|export <id>
 | 화자 분리 | 모델에 없음. 회의록 수요의 핵심 | 2차. sherpa-onnx 화자 분리 모델 검토 |
 | 모델 받기 이탈 | 335MB 받기 전 이탈 | 첫 화면에서 크기·이유 설명, 이어받기 |
 | 이름 | `glasslet-scribe` 가칭 | 결정 필요 |
-| 오디오 디코딩 | m4a(AAC) 라이선스·디코더 | symphonia 범위 확인 |
+| 오디오·동영상 디코딩 | symphonia 코덱·컨테이너 범위, ffmpeg 넘김 조건 | 표본 파일로 형식별 확인 |
+| 보조 언어 | 재인식 판정 기준, 비용 2배 | 한영 혼합 녹음으로 CER·시간 측정 |
+| 절대 시각 기준 | 녹음기·휴대폰별 `creation_time` 신뢰도 | 기기별 표본 파일 |
 | 엔진 크레이트 분리 | UNIM 쪽 작업 필요 | UNIM 스레드와 일정 맞춤 |
 
 ## 8. 다음 단계 (착수 시)

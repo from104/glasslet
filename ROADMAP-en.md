@@ -91,7 +91,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 
 ## 0.4.4: fixes after 0.4.3 (2026-12-18)
 - [x] Day: Google Calendar event edits failed to sync with 400 "Required" (null for absent extended-property keys)
-- [ ] Release steps 1 to 7: version, docs, CI test build, install tests, real-account sign-in
+- [x] Release steps 1 to 6: version, docs, CI test build (20b8815), install tests
+- [ ] Release step 7: real-account sync on the installed 0.4.4 deb
 - [ ] Release steps 8 to 9: tag and publish, one-line install
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

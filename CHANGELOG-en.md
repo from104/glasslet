@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Bug fixes after 0.4.3. Editing a Google Calendar event in Day made sync fail (since 0.4.0). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-Checked on: TBD
+Checked on: install tests of the packages from the release CI test build (20b8815), per `docs/E2E-TEST.md`. deb in an Ubuntu container (39/39), rpm in a Fedora container under KWin (16/16), Flatpak from the CI bundle in a separate installation (five apps start, Calc 12×3=36, Todo N saves), MSI in a Windows 11 VM (install, Calc, Clock, Day and Todo start, CLI 12×3=36, Todo input saved), five APKs built with the release key on an Android emulator API 35 (21/21, all 0.4.4). Every package carries the Google client. The Day fix synced a real Google account without error on gofu from a deb of the same code with the 0.4.3 version string (2026-12-18). Not checked: Windows Memo, Google sign-in and sync on a real phone, real GNOME and KDE sessions, a Google PATCH that turns an all-day event into a timed one.
 
 ### Fixed
 - Day: editing an event that came from Google Calendar made sync fail with 400 "Required". The PATCH sent null for extended-property keys Google did not have; it now clears only leftover pieces Google holds. A PATCH of one occurrence of a recurring event is sent without a GET first; a PATCH of a whole event takes `If-Match` from the etag of that GET.

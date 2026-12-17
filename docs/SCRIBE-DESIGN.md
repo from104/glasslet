@@ -21,6 +21,7 @@
 | D11 | 출력 | SRT, 절대 시각 txt, 순번 txt, 평문 txt | 기현님 2026-12-17 |
 | D12 | 언어 | 주 언어 + 보조 언어 하나(선택) | 기현님 2026-12-17 |
 | D13 | 엔진·모델 | UNIM처럼 고를 수 있게 | 기현님 2026-12-17 |
+| D15 | UNIM과 실행 중 연동 | 하지 않는다. UNIM 데몬·D-Bus·IME와 통신하지 않고, UNIM 모델 폴더도 읽지 않는다. 공유는 빌드 때 `unim-asr` 소스뿐 | 기현님 2026-12-17 |
 | D14 | 경고 | `unim-asr`도 경고 0, `#[allow]` 없음. 옮겨 오는 코드의 `#[allow]`는 원인을 고쳐 없앤다 | 스위트 규칙 적용 |
 
 ## 1. 구성
@@ -101,18 +102,13 @@ impl Catalog {
 }
 
 // ---- 모델 위치 ----
-pub struct ModelDirs {
-    pub own: PathBuf,              // 받고 지우는 곳 (앱마다)
-    pub read_only: Vec<PathBuf>,   // 찾기만 하는 곳
-}
-impl ModelDirs {
-    pub fn locate(&self, e: &CatalogEntry) -> Option<Located>;   // own 먼저. 크기만 확인(sha256 은 받을 때 한 번)
+pub struct ModelDir(pub PathBuf);   // 앱이 정해 넘기는 한 곳. 크레이트는 다른 앱의 폴더를 모른다
+impl ModelDir {
+    pub fn locate(&self, e: &CatalogEntry) -> Option<PathBuf>;   // 크기만 확인(sha256 은 받을 때 한 번)
     pub fn local_models(&self) -> Vec<LocalModel>;               // "local:<파일>"
 }
-pub struct Located { pub dir: PathBuf, pub writable: bool }   // writable=false 면 지우기 금지
-pub fn unim_model_dirs() -> Vec<PathBuf>;
-// UNIM 이 찾는 곳 전부: Linux ~/.local/share/unim/models, /usr/share/unim/models,
-// Windows %LOCALAPPDATA%\unim\models, unim-voice.exe 옆 models\ (지금 model_path.rs 규칙 그대로)
+// UNIM 의 모델 경로 규칙(model_path.rs: ~/.local/share/unim/models 등)은 unim-voice 에 남긴다.
+// Scribe 는 UNIM 폴더를 찾지도 읽지도 않는다(D15)
 
 // ---- 엔진 ----
 pub struct RecognizeOptions<'a> {
@@ -242,7 +238,7 @@ impl Drop for Mic { /* 자식 프로세스 종료 또는 WASAPI 정지 */ }
   records/<id>/spill/             실시간 인식이 밀릴 때 잠깐 쓰는 음성 (4.5). 인식하면 바로 지움
   trash/<id>/                     지운 기록 (10.1). 30일 뒤 지움
   queue.json                      대기열 (7장)
-  models/                         Scribe 가 받은 모델 (ModelDirs.own)
+  models/                         Scribe 가 받은 모델 (ModelDir). UNIM 과 공유하지 않는다
   .lock                           records·queue 를 고치는 프로세스 간 잠금 (DirLock)
 <config>/scribe/settings.json     설정 (9장)
 ```
@@ -788,9 +784,9 @@ settings_sync::register("scribe", Form::Prefs { device: DEVICE_KEYS });
 
 ### 10.5 모델 관리
 
-- 카탈로그 목록: 이름, 크기, 라이선스, 권장 장치, 지원 언어, 상태(받음 · UNIM 것 사용 중 · 없음).
+- 카탈로그 목록: 이름, 크기, 라이선스, 권장 장치, 지원 언어, 상태(받음 · 없음).
 - 받기: 동의(출처·라이선스·크기·고지 원문) → 진행 막대, 취소, 이어받기.
-- 지우기: 자기 폴더 것만. UNIM 폴더 것은 "UNIM이 관리합니다"로 잠금.
+- 지우기: 확인 후 지움. 쓰는 중인 모델은 엔진을 내린 뒤 지움.
 - 첫 실행에 모델이 없으면 이 화면이 먼저 뜬다. 문구는 크기와 "한 번 받은 뒤에는 인식에 인터넷을 쓰지 않습니다".
 
 ### 10.6 키
@@ -901,7 +897,6 @@ fn to_memo(rec: &Record, fmt: Format) -> Result<Vec<MemoId>, Error> {
 | 크기 | release 바이너리 증가분을 재서 기록(스위트 규칙) |
 
 - Flatpak 파일 접근은 포털(파일 선택·끌어다 놓기). 대기열에 넣은 포털 경로가 다시 시작한 뒤에도 열리는지 S6에서 확인. 열리지 않으면 대기열에 넣을 때 문서 포털 영구 권한을 요청하거나, 실패 시 "파일을 다시 넣어 주십시오".
-- UNIM 모델 폴더는 Flatpak에서 보이지 않으므로 건너뛴다.
 
 ## 16. 시험
 
@@ -974,7 +969,7 @@ agy(셸 금지)가 낸 지적을 gofu에서 소스와 대조했다. 참으로 �
 | (검증자 누락) | 비정상 종료한 실시간 기록이 파일 작업으로 다시 돌아감 | 4.5, 13장 |
 | (검증자 누락) | 실시간 절대 시각이 절전·xrun에 어긋남 | 4.5 `clock` |
 | (검증자 누락) | "동기화 안 함"과 settings-sync·Memo Drive 동기화의 모순 | 14장 |
-| (검증자 누락) | UNIM 모델 경로 일부 누락 | 2.2 `unim_model_dirs` |
+| (검증자 누락) | UNIM 모델 경로 일부 누락 | 이후 D15로 UNIM 폴더를 읽지 않기로 해 해당 없음 |
 
 거짓으로 판정한 것: Flatpak 매니페스트에 `--device=dri` 없음(이미 있음), 런타임에 녹음 프로그램 없음(KDE 6.10에 있음), 숨 쉬는 녹음 점이 규칙 위반(상태 표시 빛은 허용, 움직임 줄이기에서는 멈춤), Wayland에서 항상 위 불가(스위트 기본 경로가 XWayland).
 

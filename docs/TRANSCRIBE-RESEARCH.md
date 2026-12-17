@@ -102,7 +102,7 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 
 1. UNIM 쪽에서 `unim-asr`(가칭) 크레이트를 분리한다: `SpeechEngine`, 엔진 구현, VAD, 캡처, 다운로드, 카탈로그. UNIM 설정·D-Bus·IME 의존 없음. `unim-voice`는 그 위에 얇게 남는다.
 2. Glasslet은 그 크레이트를 git 의존(커밋 고정)으로 가져온다. 소스 복사는 하지 않는다(두 곳에서 고치게 된다).
-3. 모델 폴더는 따로 둔다. UNIM 폴더는 읽기 전용으로만 찾아본다(아래).
+3. 모델 폴더는 따로 둔다. UNIM 폴더는 읽지 않는다(2026-12-17 기현님: UNIM과 연동하지 않음).
 4. 상주 엔진 공유(UNIM 데몬에 붙기)는 하지 않는다. 앱이 직접 모델을 올린다. UNIM 없이도 돌아야 한다.
 
 - 분리는 사실상 API 재설계다(gofu 소스 확인, 2026-12-17). 지금 빠진 것과 바꿀 것:
@@ -112,7 +112,7 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
   - 캡처(Unix, WASAPI)는 cargo feature로 분리한다. Android는 캡처를 앱 쪽(oboe/AAudio)에서 한다.
   - LangId 세션을 같은 크레이트에 넣는다.
   - sherpa feature는 빌드 때 GitHub에서 정적 라이브러리를 받아 오프라인 Flatpak·Android 빌드와 맞지 않는다. Glasslet 1차는 transcribe.cpp만 켠다.
-- 모델 폴더: 공유하지 않고 Glasslet 자기 데이터 폴더에 받는다. UNIM 폴더는 읽기 전용 추가 검색 경로로만 본다(있으면 다시 받지 않음, 지우지 않음). 까닭: Flatpak 샌드박스와 Android에서 접근이 안 되고, 두 앱이 같은 파일을 받거나 지울 때 락이 없다.
+- 모델 폴더: 공유하지 않고 Glasslet 자기 데이터 폴더에 받는다. UNIM 폴더는 찾지도 읽지도 않는다. 까닭: Flatpak 샌드박스와 Android에서 접근이 안 되고, 두 앱이 같은 파일을 받거나 지울 때 락이 없다.
 - 카탈로그: 크레이트가 기본 목록을 갖고, 앱이 항목을 더할 수 있게 한다(자막용 Q8_0, LangId GGUF를 UNIM 일정과 무관하게). 기본 모델은 Nano Q4_K_M.
 - 버전 제약: `transcribe-cpp =0.6.0`은 Rust 1.82 이상. Glasslet은 1.88, edition 2024라 문제없다.
 - 경고 0 규칙: 분리 크레이트도 clippy 경고 0이어야 Glasslet CI를 통과한다.
@@ -177,7 +177,7 @@ UNIM의 실측(`unim/docs/dev/architecture/voice-knowhow.md`)에서 옮긴다. F
 | 주 언어 | Cohere 14개 언어 중 하나. 기본 한국어 | 엔진에 언어 힌트로 넘긴다 |
 | 보조 언어 | 없음(기본) 또는 하나 | 아래 참고 |
 | 엔진 | `auto`, `transcribe.cpp`, `sherpa-onnx` | UNIM과 같은 id |
-| 모델 | 카탈로그 + `local:<파일>` | 카탈로그는 엔진 크레이트 기본 목록 + 앱 추가분, UNIM 폴더는 읽기 전용 검색 |
+| 모델 | 카탈로그 + `local:<파일>` | 카탈로그는 엔진 크레이트 기본 목록 + 앱 추가분, UNIM 폴더는 쓰지 않음 |
 | 연산 장치 | 자동·GPU·CPU | 자동은 별도 그래픽카드가 있을 때만 GPU |
 | 평문 구간 이음 | 줄바꿈 / 한 문단 | 출력 4번 |
 
@@ -231,7 +231,7 @@ glasslet-cli scribe engine list
 
 - UNIM 음성 입력: 커서 위치에 바로 넣는다(IME). 짧은 발화용.
 - 이 앱: 긴 녹음, 파일, 결과 보관. 커서와 무관.
-- 겹치지 않게 설명 문구를 정해 둔다. UNIM에 이미 받은 모델은 다시 받지 않고 그대로 쓴다.
+- 겹치지 않게 설명 문구를 정해 둔다. 두 앱은 실행 중 서로 연동하지 않는다. 모델도 각자 받는다.
 
 ## 7. 위험과 열린 질문
 

@@ -93,7 +93,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Day: Google Calendar event edits failed to sync with 400 "Required" (null for absent extended-property keys)
 - [x] Release steps 1 to 6: version, docs, CI test build (20b8815), install tests
 - [x] Release step 7: real-account sync without error on gofu from a deb of the same code (0.4.3 version string); a real sync on the 0.4.4 deb not checked
-- [ ] Release steps 8 to 9: tag and publish, one-line install
+- [x] Release steps 8 to 9: tag and publish (2026-12-18), one-line install (clean Ubuntu container). Skill unchanged, pin stays v0.4.3
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

@@ -677,7 +677,7 @@ export component AppWindow inherits Window {
     ];
     property <[WindowMenuItem]> desktop-menu-items: [
         { id: "win:min", icon: Icons.minimize, label: UiTxt.minimize, caption: "", key: "" },
-        { id: "win:close", icon: Icons.close, label: UiTxt.close-window, caption: "", key: "q" },
+        { id: "win:close", icon: Icons.close, label: UiTxt.close-window, caption: "", key: "" },
         { id: "mode:calc", icon: Icons.calc, label: modes.length > 0 ? modes[0].label : "", caption: Txt.cap-calc, key: "Ctrl+1", group: true },
         { id: "mode:unit", icon: Icons.unit, label: modes.length > 1 ? modes[1].label : "", caption: Txt.cap-unit, key: "Ctrl+2" },
         { id: "mode:currency", icon: Icons.currency, label: modes.length > 2 ? modes[2].label : "", caption: Txt.cap-currency, key: "Ctrl+3" },
@@ -685,9 +685,9 @@ export component AppWindow inherits Window {
         { id: "mode:formula", icon: Icons.formula, label: modes.length > 4 ? modes[4].label : "", caption: Txt.cap-formula, key: "Ctrl+5" },
         { id: "go:record", icon: Icons.history, label: Txt.history-title, caption: Txt.cap-record, key: "F4", group: true },
         { id: "go:settings", icon: Icons.settings, label: Txt.settings, caption: "", key: "F3" },
-        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F5", group: true },
+        { id: "tips", icon: Icons.tips, label: Txt.tips, caption: Txt.cap-tips, key: "F6", group: true },
         { id: "go:help", icon: Icons.help, label: Txt.help, caption: Txt.cap-help, key: "F1" },
-        { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "F2" },
+        { id: "go:about", icon: Icons.info, label: Txt.about, caption: Txt.cap-about, key: "" },
     ];
     // Every pop-up closes: a title-band button pressed, the window left.
     // A press on the title bar or an empty edge: every pop-up closes and the
@@ -1212,7 +1212,7 @@ export component AppWindow inherits Window {
                     prev-label: Txt.prev-tip;
                     next-label: Txt.next-tip;
                     start-label: Txt.show-tips-on-start;
-                    close-key: Key.F5;
+                    close-key: Key.F6;
                     close => { root.press("tips-close"); fs.focus(); }
                     prev => { root.press("tip-prev"); }
                     next => { root.press("tip-next"); }

@@ -365,6 +365,15 @@ export component MemoBody inherits Rectangle {
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.command("look", 0, 0); return accept; }
                 // F12: every locked memo hides now (whichever field has the keys).
                 if (e.text == Key.F12) { root.close-popups(); root.menu-chose("hide-locked"); return accept; }
+                // The Suite's keys (docs/SHORTCUTS.md), whichever field has the keys:
+                // F5 syncs, Ctrl+, settings, the Menu key (or Shift+F10) the menu a right press opens.
+                if (e.text == Key.F5) { return root.command("sync", 0, 0) ? accept : reject; }
+                if (e.modifiers.control && !e.modifiers.alt && e.text == ",") { return root.command("settings", 0, 0) ? accept : reject; }
+                if (root.lock-stage == 0 && (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10))) {
+                    root.close-popups();
+                    root.long-press(root.width / 2, root.height / 3);
+                    return accept;
+                }
                 return reject;
             }
             key-pressed(e) => {

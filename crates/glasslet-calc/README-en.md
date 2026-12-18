@@ -63,7 +63,9 @@ Glasslet Calc is the successor of [QCalc](https://github.com/from104/qcalc). It 
 |---|---|
 | `←` `→`, `Ctrl+PgUp` `Ctrl+PgDn`, `Ctrl+Tab` | previous / next mode |
 | `Ctrl+1` … `Ctrl+5` | calculator, unit, currency, radix, formula |
-| `F1` `F2` `F3` `F4` `F5` | help, about, settings, history, tips |
+| `F1` `F3` `F4` | help, settings, history |
+| `F5` `F6` | sync now, tips |
+| `Ctrl+,` | settings |
 | `Esc` | close the page, list or menu |
 | `y` | history |
 | `o` | settings |
@@ -75,7 +77,6 @@ Glasslet Calc is the successor of [QCalc](https://github.com/from104/qcalc). It 
 | `Alt+t` | always on top |
 | `Alt+i` | start at 0 |
 | `Alt+n` | a number format per mode |
-| `q` | quit |
 
 ### Calculator
 

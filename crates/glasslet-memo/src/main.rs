@@ -1684,6 +1684,19 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
     true
 }
 
+/// The list's sync button and F5 in every window: sign in again when the
+/// sign-in is lost, sync now when sync is on, else the settings page.
+fn sync_key(app: &Shared) {
+    let (auth, on) = (app.borrow().sync.auth, app.borrow().sync.on);
+    if auth {
+        sync::sign_in_again(app);
+    } else if on {
+        sync::start(app, true, false);
+    } else {
+        show_page(app, "settings");
+    }
+}
+
 fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) -> bool {
     let i = app.borrow().win(id);
     let Some(i) = i else { return false };
@@ -1739,6 +1752,14 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
         }
         "help" => {
             show_page(app, "help");
+            return true;
+        }
+        "settings" => {
+            show_page(app, "settings");
+            return true;
+        }
+        "sync" => {
+            sync_key(app);
             return true;
         }
         "look" => {
@@ -4572,6 +4593,9 @@ fn help_text() -> String {
             ("Ctrl+D", "Delete memo"),
             ("Ctrl+F", "Search memos"),
             ("F12", "Hide locked memos"),
+            ("Menu key · Shift+F10", "Menu"),
+            ("Ctrl+,", "Settings"),
+            ("F5", "Sync now"),
             ("Esc", "Close a pop-up"),
             ("F1", "Help"),
         ]
@@ -4590,7 +4614,13 @@ fn help_text() -> String {
             ("Ctrl+A", "Pick all"),
             ("Delete", "Delete memo"),
             ("Ctrl+Z", "Undo delete"),
+            ("Ctrl+N", "New memo"),
             ("F12", "Hide locked memos"),
+            ("Menu key · Shift+F10", "Menu"),
+            ("Ctrl+,", "Settings"),
+            ("F5", "Sync now"),
+            ("F6", "Short tips"),
+            ("? · F1", "Help"),
             ("Esc", "Back"),
         ]
         .iter()
@@ -4605,8 +4635,11 @@ fn help_text() -> String {
             ("Ctrl+F", "Search"),
             ("F2", "Rename board"),
             ("F12", "Hide locked memos"),
+            ("Menu key · Shift+F10", "Menu"),
+            ("Ctrl+,", "Settings"),
+            ("F5", "Sync now"),
             ("Esc", "Close a pop-up"),
-            ("F1", "Help"),
+            ("? · F1", "Help"),
         ]
             .iter()
             .map(|(k, v)| format!("{k}  —  {}", t(v)))
@@ -5247,6 +5280,8 @@ fn list_key(app: &Shared, key: &str) -> bool {
         "new" => new_memo(app, None, None),
         "undo" => return undo_delete(app),
         "help" => show_page(app, "help"),
+        "settings" => show_page(app, "settings"),
+        "sync" => sync_key(app),
         "look" => look_next(app),
         _ => return false,
     }
@@ -5436,16 +5471,7 @@ fn wire_list(app: &Shared) {
                     app.borrow().list.window().set_minimized(true);
                 }
                 "close" => hide_list(&app),
-                "sync" => {
-                    let (auth, on) = (app.borrow().sync.auth, app.borrow().sync.on);
-                    if auth {
-                        sync::sign_in_again(&app);
-                    } else if on {
-                        sync::start(&app, true, false);
-                    } else {
-                        show_page(&app, "settings");
-                    }
-                }
+                "sync" => sync_key(&app),
                 _ => {}
             }
         }
@@ -7354,6 +7380,8 @@ fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 "hidden" if was_hidden => {}
                 "hidden" => hidden_menu(&app, id, &folder, x, y),
                 "help" => show_page(&app, "help"),
+                "settings" => show_page(&app, "settings"),
+                "sync" => sync_key(&app),
                 "hide-locked" => hide_locked_asked(&app),
                 "look" => look_next(&app),
                 "on-top" => {

@@ -8,6 +8,17 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+### 변경
+- 다섯 앱 단축키 통일 (docs/SHORTCUTS.md). F5는 지금 동기화, F6은 짧은 팁. Calc·Memo·Clock의 팁 키를 F5에서 F6으로 옮김.
+- Calc: F2(정보)와 `q`(끝내기) 제거. 정보는 메뉴에서 연다.
+
+### 추가
+- Calc·Memo: Ctrl+, 설정.
+- Day·Todo: Ctrl+F 검색, Ctrl+N 새로 만들기. Clock: Ctrl+N 추가.
+- Memo 목록·보드, Clock: `?` 도움말.
+- Memo 메모 창: Menu 키(또는 Shift+F10)로 오른쪽 클릭 메뉴.
+- 도움말 표에 빠져 있던 키 추가(Clock F5·F6·Ctrl+C·Menu, Memo 목록 Ctrl+N·F5·F6·Menu).
+
 ## [0.4.4] 2026-12-18
 
 0.4.3 이후 버그 수정. Day에서 구글 캘린더 일정을 고치면 동기화가 실패하던 문제(0.4.0부터). 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.

@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Shortcuts unified across the five apps (docs/SHORTCUTS.md). F5 syncs now, F6 shows the short tips. Calc, Memo and Clock moved tips from F5 to F6.
+- Calc: F2 (About) and `q` (quit) removed. About opens from the menu.
+
+### Added
+- Calc, Memo: Ctrl+, settings.
+- Day, Todo: Ctrl+F search, Ctrl+N new. Clock: Ctrl+N add.
+- Memo list and boards, Clock: `?` help.
+- Memo memo window: the Menu key (or Shift+F10) opens the right-click menu.
+- Help tables list keys they missed (Clock F5, F6, Ctrl+C, Menu; Memo list Ctrl+N, F5, F6, Menu).
+
 ## [0.4.4] 2026-12-18
 
 Bug fixes after 0.4.3. Editing a Google Calendar event in Day made sync fail (since 0.4.0). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

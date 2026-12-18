@@ -501,7 +501,7 @@ mod tests {
         assert_eq!(key_id("7", false, off, m), Some("d7"));
         assert_eq!(key_id("\n", false, off, m), Some("eq"));
         assert_eq!(key_id("Q", false, off, m), Some("sin"));
-        assert_eq!(key_id("q", false, off, m), None); // QCalc: bare q quits
+        assert_eq!(key_id("q", false, off, m), None); // bare q types nothing
         assert_eq!(key_id("t", false, off, m), Some("root"));
         assert_eq!(key_id("\u{7f}", false, on, m), Some("mc"));
         assert_eq!(key_id("7", false, on, m), Some("d7"));

@@ -484,7 +484,8 @@ export component ListWindow inherits Window {
             }
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
-                if (e.text == Key.F5) { root.tips-act("tips"); return accept; }
+                if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
+                if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
                 if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
@@ -494,6 +495,7 @@ export component ListWindow inherits Window {
                 }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "f") { root.focus-search(); return accept; }
+                    if (e.text == ",") { return root.key("settings") ? accept : reject; }
                     if (e.text.to-lowercase() == "n") { return root.key("new") ? accept : reject; }
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
                     if (e.text.to-lowercase() == "a" && root.page == "") { return root.key("select-all") ? accept : reject; }
@@ -516,6 +518,7 @@ export component ListWindow inherits Window {
                     }
                     if (e.text == Key.Escape) { return root.key("unselect") ? accept : reject; }
                     if (e.text == "/") { root.focus-search(); return accept; }
+                    if (e.text == "?") { return root.key("help") ? accept : reject; }
                 }
                 reject
             }
@@ -1079,7 +1082,7 @@ export component ListWindow inherits Window {
                     { id: "hide-all", icon: Icons.minimize, label: @tr("Hide all memos"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F5" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ];
@@ -1116,7 +1119,7 @@ export component ListWindow inherits Window {
                 prev-label: @tr("Previous tip");
                 next-label: @tr("Next tip");
                 start-label: @tr("Show tips at start");
-                close-key: Key.F5;
+                close-key: Key.F6;
                 close => { root.tips-act("tips-close"); }
                 prev => { root.tips-act("tip-prev"); }
                 next => { root.tips-act("tip-next"); }

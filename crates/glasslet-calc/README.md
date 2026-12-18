@@ -63,7 +63,9 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이다. Q
 |---|---|
 | `←` `→`, `Ctrl+PgUp` `Ctrl+PgDn`, `Ctrl+Tab` | 이전 / 다음 모드 |
 | `Ctrl+1` … `Ctrl+5` | 계산, 단위, 환율, 진법, 수식 |
-| `F1` `F2` `F3` `F4` `F5` | 도움말, 정보, 설정, 기록, 팁 |
+| `F1` `F3` `F4` | 도움말, 설정, 기록 |
+| `F5` `F6` | 지금 동기화, 팁 |
+| `Ctrl+,` | 설정 |
 | `Esc` | 화면, 목록, 메뉴 닫기 |
 | `y` | 기록 |
 | `o` | 설정 |
@@ -75,7 +77,6 @@ Glasslet Calc는 [QCalc](https://github.com/from104/qcalc)의 후속작이다. Q
 | `Alt+t` | 항상 위에 표시 |
 | `Alt+i` | 0에서 시작 |
 | `Alt+n` | 모드마다 따로 숫자 형식 |
-| `q` | 끝내기 |
 
 ### 계산
 

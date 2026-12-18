@@ -8,9 +8,9 @@ use crate::view::{self, model};
 use crate::{DocRow, SettingRow, Shared, TaskRow, UiTxt, now_ms, ui_words, werr};
 
 /// The keys (the help page shows this table, so help and code agree).
-pub const KEYS: [(&str, &str); 31] = [
-    ("N", "Quick add (Enter adds, the field stays)"),
-    ("/", "Search the lists shown"),
+pub const KEYS: [(&str, &str); 32] = [
+    ("N · Ctrl+N", "Quick add (Enter adds, the field stays)"),
+    ("/ · Ctrl+F", "Search the lists shown"),
     ("L", "Lists and filters panel (a narrow window)"),
     (
         "1 2 3 4 5 6",
@@ -55,6 +55,7 @@ pub const KEYS: [(&str, &str); 31] = [
     ("Ctrl+, · Alt+D", "Settings · light or dark"),
     ("F11", "Full screen"),
     ("F5", "Sync with Google Drive now"),
+    ("F6", "Short tips"),
     ("Tab", "Every button, with a ring"),
     ("⋯", "List menu: sort by my order, date, star, recent"),
     (

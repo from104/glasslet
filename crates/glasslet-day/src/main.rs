@@ -2472,7 +2472,7 @@ fn setting_value(app: &Shared, id: &str, v: &str) {
 }
 
 /// The help's key table (F1, `?`); `help_keys_are_wired` checks each key.
-const HELP_KEYS: [(&str, &str); 27] = [
+const HELP_KEYS: [(&str, &str); 28] = [
     ("1·D 2·W 3·M 4·X 5·A", "Day · week · month · 4 days · list"),
     ("T", "Today"),
     ("K P · J N", "Previous · next period (also , .  PgUp PgDn)"),
@@ -2481,7 +2481,10 @@ const HELP_KEYS: [(&str, &str); 27] = [
         "Move the picked day (list: rows; week, 4 days, day: ↑ ↓ a 30-minute slot)",
     ),
     ("Enter", "Open: the day's list, then the event"),
-    ("C", "New event: a small card at the picked day and slot"),
+    (
+        "C · Ctrl+N",
+        "New event: a small card at the picked day and slot",
+    ),
     ("Q", "Quick add line: 내일 3시 회의 1시간"),
     (
         "E · Ctrl+E",
@@ -2498,7 +2501,7 @@ const HELP_KEYS: [(&str, &str); 27] = [
         "G",
         "Go to a date (picker: T today, M next month, W next week)",
     ),
-    ("/", "Search"),
+    ("/ · Ctrl+F", "Search"),
     (
         "B · L · H · I",
         "Calendar list (narrow: the side panel) · lunar dates · holidays · task due dates",
@@ -2506,6 +2509,7 @@ const HELP_KEYS: [(&str, &str); 27] = [
     ("+", "Add a calendar"),
     ("-  =", "Hours lower · taller (week, 4 days, day)"),
     ("R · F5", "Sync now"),
+    ("F6", "Short tips"),
     ("Ctrl+C · Ctrl+V", "Copy an event · paste on the picked day"),
     (
         "? · F1 · S · Ctrl+, · Alt+D",
@@ -4064,12 +4068,15 @@ mod tests {
                 let ok = match tok {
                     "←" | "→" | "↑" | "↓" | "Enter" | "Esc" | "Space" | "Mouse" | "Quick"
                     | "add" | "Menu" | "key" | "Alt+arrows" | "Ctrl+," | "Alt+D" => true,
-                    "Ctrl+C" | "Ctrl+V" | "Ctrl+E" | "Ctrl+Z" | "Ctrl+Y" => slint.contains(
-                        &format!("e.text.to-lowercase() == \"{}\"", tok[5..].to_lowercase()),
-                    ),
+                    "Ctrl+C" | "Ctrl+V" | "Ctrl+E" | "Ctrl+Z" | "Ctrl+Y" | "Ctrl+F" | "Ctrl+N" => {
+                        slint.contains(&format!(
+                            "e.text.to-lowercase() == \"{}\"",
+                            tok[5..].to_lowercase()
+                        ))
+                    }
                     "PgUp" => slint.contains("Key.PageUp"),
                     "PgDn" => slint.contains("Key.PageDown"),
-                    "F1" | "F5" | "F11" => slint.contains(&format!("Key.{tok})")),
+                    "F1" | "F5" | "F6" | "F11" => slint.contains(&format!("Key.{tok})")),
                     "Delete" => body.contains("\"delete\""),
                     "Backspace" => {
                         slint.contains("Key.Backspace") && body.contains("\"backspace\"")

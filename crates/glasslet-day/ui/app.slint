@@ -626,6 +626,7 @@ export component DayWindow inherits Window {
                 }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
+                if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
                 // Nothing acts on the calendar behind a page or dialog.
                 if (e.text == Key.F2) { return root.page == "" && root.key("rename") ? accept : reject; }
                 if (e.text == Key.Escape) {
@@ -650,6 +651,9 @@ export component DayWindow inherits Window {
                     if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
                     if (e.text.to-lowercase() == "v") { return root.key("paste") ? accept : reject; }
                     if (e.text.to-lowercase() == "e") { return root.key("edit") ? accept : reject; }
+                    // The Suite's search and new keys (docs/SHORTCUTS.md).
+                    if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
+                    if (e.text.to-lowercase() == "n") { return root.key("new") ? accept : reject; }
                     return reject;
                 }
                 if (root.page != "") { return reject; }
@@ -1872,7 +1876,7 @@ export component DayWindow inherits Window {
                     { id: "sync", icon: Icons.cloud, label: @tr("Sync now"), key: "R", group: true },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -1890,7 +1894,7 @@ export component DayWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "" },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "S" },
                     { id: "fullscreen", icon: root.fullscreen && !root.maxed ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen && !root.maxed ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "?" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1928,7 +1932,7 @@ export component DayWindow inherits Window {
                 prev-label: @tr("Previous tip");
                 next-label: @tr("Next tip");
                 start-label: @tr("Show tips at start");
-                close-key: "";
+                close-key: Key.F6;
                 close => { root.tips-act("tips-close"); }
                 prev => { root.tips-act("tip-prev"); }
                 next => { root.tips-act("tip-next"); }

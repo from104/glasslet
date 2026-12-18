@@ -1,7 +1,7 @@
 # 단축키 정리
 
 다섯 앱(Calc, Memo, Day, Todo, Clock)의 키보드 단축키 현황, 충돌, 통일안.
-기준: devel `ca1120a` (0.4.4). 코드 변경 없음. 통일안은 결정 전 제안이다.
+조사 기준: devel `ca1120a` (0.4.4). 1절 표는 통일안 적용 후(2026-12-19) 키다. 2~4절은 적용 전 조사 기록이다. 결정과 적용 내용은 5절.
 
 ## 출처
 
@@ -16,33 +16,33 @@
 
 Android: 다섯 앱 모두 데스크톱과 같은 Slint 핸들러를 쓴다. 차이는 Back 키(Esc와 같은 순서로 닫고, 닫을 것이 없으면 앱을 나감)와 F11 없음(터치에서 꺼짐) 두 가지다. 외장 키보드의 나머지 키는 데스크톱과 같다. Clock 알람이 울릴 때 Back은 다시 알림이다.
 
-표기: `—` 없음. 굵은 글씨는 다른 앱과 어긋나는 칸.
+표기: `—` 없음.
 
 ## 1. 공통 동작 비교
 
 | 동작 | Calc | Memo | Day | Todo | Clock |
 |---|---|---|---|---|---|
-| 도움말 | F1 | F1 | F1 · `?` | F1 · `?` · Ctrl+/ | F1 |
-| 정보(About) | **F2** | — | — | — | — |
-| 설정 | **`o` · F3** | **—** | Ctrl+, · **`S`** | Ctrl+, | Ctrl+, |
+| 도움말 | F1 | F1 · `?` (목록·보드) | F1 · `?` | F1 · `?` · Ctrl+/ | F1 · `?` |
+| 정보(About) | 메뉴 | 메뉴 | 메뉴 | 메뉴 | 메뉴 |
+| 설정 | Ctrl+, · `o` · F3 | Ctrl+, | Ctrl+, · `S` | Ctrl+, | Ctrl+, |
 | 밝게/어둡게 | Alt+D | Alt+D | Alt+D | Alt+D | Alt+D |
-| 팁 | **F5** | **F5** (목록) | — | — | **F5** |
-| 지금 동기화 | — | — | **F5** · `R` | **F5** | — |
+| 팁 | F6 | F6 (목록) | F6 | F6 | F6 |
+| 지금 동기화 | F5 (설정 동기화) | F5 | F5 · `R` | F5 | F5 (설정 동기화) |
 | 전체 화면 | — | — | F11 | F11 | — |
 | 닫기·뒤로 | Esc | Esc | Esc | Esc | Esc |
-| 앱 종료 | **`q`** | — | — | — | — |
-| 검색 | Ctrl+F | Ctrl+F · `/` (목록) | `/` · **Ctrl+F 없음** | `/` · **Ctrl+F 없음** | Ctrl+F · `/` |
-| 새로 만들기 | — | **Ctrl+N** | **`C` · `Q`** | **`N`** | **`N` · `+`** |
-| 열기 | — | Enter (목록) | Enter | **Enter = 제목 편집** | Enter |
+| 앱 종료 | — | — | — | — | — |
+| 검색 | Ctrl+F | Ctrl+F · `/` (목록) | Ctrl+F · `/` | Ctrl+F · `/` | Ctrl+F · `/` |
+| 새로 만들기 | — | Ctrl+N | Ctrl+N · `C` · `Q` | Ctrl+N · `N` | Ctrl+N · `N` · `+` |
+| 열기 | — | Enter (목록) | Enter | Enter = 제목 편집 (Google Tasks 관례) | Enter |
 | 자세히·편집 | — | — | `E` · Ctrl+E | `E` | `E` |
 | 이름 바꾸기 | — | F2 (보드) | F2 (캘린더) | F2 (제목) | — |
-| 지우기 | — | Delete (목록) · **Ctrl+D** (메모) | Delete · Backspace | Delete | Delete |
+| 지우기 | — | Delete (목록) · Ctrl+D (메모 창: Delete는 글자 지우기) | Delete · Backspace | Delete | Delete |
 | 되돌리기 | Ctrl+Z | Ctrl+Z | Ctrl+Z · `Z` · `U` | Ctrl+Z · `U` | Ctrl+Z |
 | 다시 실행 | — | — | Ctrl+Y | Ctrl+Y | — |
 | 모두 고르기 | — | Ctrl+A (목록) | — | Ctrl+A | Ctrl+A (알람) |
 | 여러 개 고르기 | — | Ctrl/Shift+클릭 | — | Shift+↑↓ · Ctrl/Shift+클릭 | Ctrl/Shift+클릭 |
-| 항목 메뉴 | Menu · Shift+F10 | Menu · Shift+F10 (목록·보드) | Menu · Shift+F10 · **`O`** | Menu · Shift+F10 · **`O`** · `.` | Menu · Shift+F10 |
-| 복사 | Ctrl+C (결과) | Ctrl+C (본문) | Ctrl+C (일정) | — | Ctrl+C (랩, 도움말에 없음) |
+| 항목 메뉴 | Menu · Shift+F10 | Menu · Shift+F10 | Menu · Shift+F10 · `O` | Menu · Shift+F10 · `O` · `.` | Menu · Shift+F10 |
+| 복사 | Ctrl+C (결과) | Ctrl+C (본문) | Ctrl+C (일정) | — | Ctrl+C (랩) |
 | 붙여넣기 | Ctrl+V (숫자) | Ctrl+V (본문) | Ctrl+V (일정) | — | — |
 | 보기·탭 전환 | Ctrl+1…5 · ← → | — | `1`…`5` · `D W M X A` | `1`…`6` | `1`…`4` · ← → |
 | 목록 이동 | — | ↑↓ Home End PgUp PgDn | 화살표 · PgUp PgDn = 기간 | ↑↓ Home End PgUp PgDn | ↑↓ Home End |
@@ -55,7 +55,7 @@ Android: 다섯 앱 모두 데스크톱과 같은 Slint 핸들러를 쓴다. 차
 - 메뉴: ↑↓ 고르기, Enter 실행, Esc 닫기.
 - 확인 창: Enter 확정, ← → Tab 선택 전환, `Y` 예, `N` 아니오, Esc 취소.
 - 날짜 선택기: 화살표 이동, PgUp/PgDn 달 이동, `T` 오늘, `W` 다음 주, `M` 다음 달, `0` 지움, Enter·Space 고르기.
-- 팁 창: ← → 넘기기, Esc 또는 그 앱의 팁 키(F5) 닫기.
+- 팁 창: ← → 넘기기, Esc 또는 F6 닫기.
 
 ## 2. 같은 키, 다른 동작
 
@@ -124,44 +124,33 @@ Android: 다섯 앱 모두 데스크톱과 같은 Slint 핸들러를 쓴다. 차
 | Todo | Ctrl+Esc 들여쓰기 해제, PgUp/PgDn |
 | Clock | F5 팁, Ctrl+C 랩 복사, Menu 키, Home/End |
 
-## 5. 통일안 (제안)
+## 5. 결정과 적용 (2026-12-19)
+
+기현님 결정:
+1. F5 = 지금 동기화, 팁 = F6: 적용.
+2. Calc F2(정보) 제거: 적용. 정보는 ≡ 메뉴에서 연다. F2는 Calc에서 비어 있다.
+3. Calc `q` 끝내기 제거: 적용. 맨 `q`는 아무 일도 하지 않는다(키패드의 `Q`는 sin 그대로).
+4. Todo Enter = 제목 편집: 유지.
 
 원칙
-- 한 글자 우선, 수식 키는 많아야 하나. 3키 조합은 두지 않는다 (Todo Ctrl+Shift+↑↓, Ctrl+Alt+Enter는 대체 키가 있으므로 유지).
-- 다섯 앱 공통 계층은 같은 키·같은 뜻으로 맞춘다. 앱 고유 글자는 앱 안의 관례(Day = Google 캘린더, Todo = Google Tasks, Calc = QCalc 키패드)를 따른다.
-- 공통 계층 키는 앱 고유 글자로 덮지 않는다.
-- 키를 없애지 않는다. 옮기는 경우에도 옛 키는 한 릴리스 동안 남기고 도움말에서만 뺀다.
+- 다섯 앱 공통 동작은 같은 키·같은 뜻. 앱 고유 글자는 앱의 원본 관례(Day = Google 캘린더, Todo = Google Tasks, Calc = QCalc 키패드)를 따르고 바꾸지 않는다.
+- 3키 조합은 새로 두지 않는다.
 
-공통 계층
+적용한 공통 계층
 
-| 동작 | 통일 키 | 바뀌는 앱 |
+| 동작 | 키 | 바꾼 앱 |
 |---|---|---|
-| 도움말 | F1 · `?` (Calc는 `?` 제외, 키패드 충돌 확인 후) | Memo 목록·Clock에 `?` 추가 |
-| 설정 | Ctrl+, | Calc·Memo에 추가 (Calc `o`·F3, Day `S`는 유지) |
-| 밝게/어둡게 | Alt+D | 없음 |
-| 지금 동기화 | F5 | Calc·Memo·Clock: F5를 동기화로 |
-| 팁 | F6 | 다섯 앱: 팁을 F6으로 (Calc·Memo·Clock은 F5에서 옮김) |
-| 전체 화면 | F11 | 없음 (Calc·Memo·Clock은 작은 창이라 두지 않음) |
-| 검색 | Ctrl+F · `/` (Calc는 Ctrl+F만) | Day·Todo에 Ctrl+F 추가 |
-| 새로 만들기 | Ctrl+N + 앱 글자 | Day(빠른 카드)·Todo(빠른 추가)·Clock(추가)에 Ctrl+N 추가 |
-| 되돌리기·다시 | Ctrl+Z · Ctrl+Y | Calc·Memo 목록·Clock에 Ctrl+Y (되돌린 것이 있는 곳만) |
-| 이름 바꾸기 | F2 | Calc: 정보를 F2에서 다른 키로 (결정 2) |
-| 지우기 | Delete | Memo 메모 창: Delete는 글자 지우기이므로 Ctrl+D 유지, 도움말에 사유 표기 |
-| 모두 고르기 | Ctrl+A | Day는 고를 수 있는 여러 항목이 없어 제외 |
-| 항목 메뉴 | Menu · Shift+F10 | Memo 메모 창에 추가 |
-| 닫기 | Esc (Android Back) | 없음 |
-| 앱 종료 | 없음 (창 닫기 버튼) | Calc `q`는 결정 3 |
+| 도움말 | F1 · `?` | Memo 목록·보드, Clock에 `?` 추가. Calc는 `?`가 키패드(함수 목록)라 F1만 |
+| 설정 | Ctrl+, | Calc, Memo(목록·메모·보드)에 추가 |
+| 지금 동기화 | F5 | Calc·Clock: 설정 동기화(꺼져 있으면 아무 일 없음). Memo: 메모 동기화(꺼져 있으면 설정 화면, 로그인이 풀렸으면 다시 로그인) |
+| 팁 | F6 | 다섯 앱. 팁 창도 F6으로 닫힘 |
+| 검색 | Ctrl+F · `/` | Day·Todo에 Ctrl+F 추가 |
+| 새로 만들기 | Ctrl+N | Day(빠른 카드, `C`와 같음)·Todo(빠른 추가, `N`과 같음)·Clock(추가)에 추가 |
+| 항목 메뉴 | Menu · Shift+F10 | Memo 메모 창에 추가(오른쪽 클릭 메뉴) |
 
-앱 고유 글자: 그대로 둔다. 2절의 `S` `N` `L` `B` `D` 등 충돌은 앱 안에서는 일관되고, 각 앱이 따르는 원본 앱(Google 캘린더, Google Tasks, QCalc)과 같다. 바꾸면 그 원본에 익숙한 사람의 손이 틀린다.
+제안했으나 넣지 않은 것
+- Calc·Memo·Clock의 Ctrl+Y: 이 앱들의 되돌리기는 "지운 것 되살리기" 하나뿐이고 다시 실행할 기록이 없다. 다시 실행 기능을 만들 때 함께 넣는다.
+- Memo 메모 창·보드의 F6: 팁 창이 목록 창에만 있다.
 
-예외로 맞출 것 하나: Day의 설정 `S`. Todo·Clock에서 `S`는 별표·다시 알림이라 같은 글자가 앱마다 "켜는" 동작이다. Day는 Ctrl+,가 이미 있으므로 `S`는 남기되 도움말 첫 줄에서 Ctrl+,를 앞세운다.
-
-변경 개수(안 그대로 갈 때): 키 추가 18건, 키 이동 4건(F5 팁 3앱, Calc F2), 삭제 0건, 도움말 표 수정 5앱.
-
-## 6. 결정 필요 항목
-
-1. **F5 = 동기화, 팁 = F6** (추천). 다른 안: F5 = 팁 유지, 동기화는 `R`(Day 방식)로 통일. 이 안은 Todo·Clock의 `R` 충돌(Clock 초기화)을 만든다.
-2. **Calc F2 정보**: QCalc의 F1~F5 배열. 추천은 정보를 F1 도움말 페이지 안 링크로 옮기고 F2는 비워 둠(Calc에는 이름 바꿀 대상이 없음). 다른 안: QCalc 배열 그대로 유지하고 예외로 표기.
-3. **Calc `q` 종료**: 다른 앱에는 키보드 종료가 없다. 추천은 유지(QCalc 관례, 다른 앱 글자와 겹치지 않음). 다른 안: 다섯 앱 공통으로 Ctrl+Q 추가.
-4. **Todo Enter = 제목 편집**: Google Tasks 관례. 추천은 유지.
-5. 통일 후 공통 계층을 `glasslet-ui`나 `glasslet-shell`의 표 하나로 모으고, Day처럼 도움말 표를 코드와 대조하는 테스트를 다섯 앱 모두에 둘지.
+남은 일
+- 공통 계층을 `glasslet-ui`/`glasslet-shell`의 표 하나로 모으고, Day처럼 도움말 표를 코드와 대조하는 테스트를 Calc·Memo·Clock에도 둘지는 미정.

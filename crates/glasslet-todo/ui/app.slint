@@ -583,6 +583,7 @@ export component TodoWindow inherits Window {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (!root.touch && e.text == Key.F11) { root.header("fullscreen"); return accept; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
+                if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
                     if (e.text == "/") { return root.key("help") ? accept : reject; }
@@ -591,6 +592,9 @@ export component TodoWindow inherits Window {
                     if (root.page != "") { return reject; }
                     if (e.text.to-lowercase() == "a") { return root.key("all") ? accept : reject; }
                     if (self.typing) { return reject; }
+                    // The Suite's search and new keys (docs/SHORTCUTS.md).
+                    if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
+                    if (e.text.to-lowercase() == "n") { return root.key("n") ? accept : reject; }
                     // Google Tasks: Ctrl+↑↓ one place, Ctrl+Shift+↑↓ to the end,
                     // Ctrl+] Ctrl+[ indent, Ctrl+Alt+Enter a subtask.
                     if (e.text == Key.UpArrow) { return root.key(e.modifiers.shift ? "move-top" : "alt-up") ? accept : reject; }
@@ -1727,7 +1731,7 @@ export component TodoWindow inherits Window {
                     { id: "search", icon: Icons.search, label: @tr("Search"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "" },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                 ] : [
@@ -1738,7 +1742,7 @@ export component TodoWindow inherits Window {
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
                     { id: "fullscreen", icon: root.fullscreen && !root.maxed ? Icons.fullscreen-exit : Icons.fullscreen, label: root.fullscreen && !root.maxed ? @tr("Exit full screen") : @tr("Full screen"), key: "F11" },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1776,7 +1780,7 @@ export component TodoWindow inherits Window {
                 prev-label: @tr("Previous tip");
                 next-label: @tr("Next tip");
                 start-label: @tr("Show tips at start");
-                close-key: "";
+                close-key: Key.F6;
                 close => { root.tips-act("tips-close"); }
                 prev => { root.tips-act("tip-prev"); }
                 next => { root.tips-act("tip-next"); }

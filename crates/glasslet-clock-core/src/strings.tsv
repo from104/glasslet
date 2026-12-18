@@ -1,5 +1,5 @@
 ## English	Korean (Glasslet Clock; one table for Rust and Slint)
-+ or N: add (a world clock, an alarm, a timer, a stopwatch).	+ 또는 N: 추가(세계 시계, 알람, 타이머, 스톱워치).
++, N or Ctrl+N: add (a world clock, an alarm, a timer, a stopwatch).	+, N 또는 Ctrl+N: 추가(세계 시계, 알람, 타이머, 스톱워치).
 / or Ctrl+F: search alarms · Ctrl+A: select all · Esc: close or clear.	/ 또는 Ctrl+F: 알람 검색 · Ctrl+A: 모두 고르기 · Esc: 닫기 또는 지우기.
 12 · 3 · 6 · 9	12 · 3 · 6 · 9
 24-hour time	24시간제
@@ -41,7 +41,7 @@ Copy laps as CSV	랩을 CSV로 복사
 Could not make the memo: {}	메모를 만들지 못했습니다: {}
 Could not open it	열지 못했습니다
 Could not save: {}	저장하지 못했습니다: {}
-Ctrl+Z: undo · Ctrl+,: settings · Alt+D: light or dark · F1: this help.	Ctrl+Z: 되돌리기 · Ctrl+,: 설정 · Alt+D: 밝게/어둡게 · F1: 이 도움말.
+Ctrl+Z: undo · Ctrl+,: settings · Alt+D: light or dark · F1 or ?: this help.	Ctrl+Z: 되돌리기 · Ctrl+,: 설정 · Alt+D: 밝게/어둡게 · F1 또는 ?: 이 도움말.
 Dark	어둡게
 Date	날짜
 Date on the face	시계판에 날짜
@@ -268,3 +268,4 @@ Digits	숫자
 Flip cards	넘김 카드
 Hands	바늘
 F on the clock: the face (hands, digits, flip cards).	시계 탭에서 F: 시계판 바꾸기(바늘, 숫자, 넘김 카드).
+F5: sync now · F6: short tips · Ctrl+C: copy laps · Menu key: the menu.	F5: 지금 동기화 · F6: 짧은 팁 · Ctrl+C: 랩 복사 · Menu 키: 메뉴.

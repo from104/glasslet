@@ -504,7 +504,8 @@ export component ClockWindow inherits Window {
             }
             key-pressed(e) => {
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
-                if (e.text == Key.F5) { root.tips-act("tips"); return accept; }
+                if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
+                if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
@@ -519,6 +520,7 @@ export component ClockWindow inherits Window {
                     if (e.text == ",") { return root.key("settings") ? accept : reject; }
                     if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
                     if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
+                    if (e.text.to-lowercase() == "n") { return root.key("add") ? accept : reject; }
                     return reject;
                 }
                 if (root.sheet != "" && e.text == Key.Return) { root.sheet-done(true); return accept; }
@@ -536,6 +538,7 @@ export component ClockWindow inherits Window {
                 if (e.text == " ") { return root.key("space") ? accept : reject; }
                 if (e.text == "/") { return root.key("search") ? accept : reject; }
                 if (e.text == "+") { return root.key("add") ? accept : reject; }
+                if (e.text == "?") { return root.key("help") ? accept : reject; }
                 return root.key(e.text.to-lowercase()) ? accept : reject;
             }
 
@@ -1524,7 +1527,7 @@ export component ClockWindow inherits Window {
                     { id: "city", icon: ClockIcons.world, label: @tr("Add a world clock"), key: "" },
                     { id: "trash", icon: Icons.delete, label: @tr("Trash"), key: "", group: true },
                     { id: "settings", icon: Icons.settings, label: @tr("Settings"), key: "Ctrl+," },
-                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F5" },
+                    { id: "tips", icon: Icons.tips, label: @tr("Short tips"), key: "F6" },
                     { id: "help", icon: Icons.help, label: @tr("Help"), key: "F1" },
                     { id: "about", icon: Icons.info, label: @tr("About"), key: "" },
                     { id: "quit", icon: Icons.close, label: @tr("Quit"), key: "", group: true },
@@ -1560,7 +1563,7 @@ export component ClockWindow inherits Window {
                 prev-label: @tr("Previous tip");
                 next-label: @tr("Next tip");
                 start-label: @tr("Show tips at start");
-                close-key: Key.F5;
+                close-key: Key.F6;
                 close => { root.tips-act("tips-close"); }
                 prev => { root.tips-act("tip-prev"); }
                 next => { root.tips-act("tip-next"); }

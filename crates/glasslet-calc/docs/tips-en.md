@@ -70,7 +70,7 @@
 - **Shift Mode**: Activate with ' key to access advanced functions
 - **Tab Navigation**: Move between tabs with Ctrl+PgDn or Ctrl+Tab (→), Ctrl+PgUp (←)
 - **Direct Tab Access**: Jump to any calculator tab with Ctrl+[1-5] keys
-- **Screen Switch**: F1 (Help), F2 (Info), F3 (Settings), F4 (History), F5 (Tips)
+- **Screen Switch**: F1 (Help), F3 (Settings), F4 (History), F5 (Sync now), F6 (Tips)
 
 %%
 

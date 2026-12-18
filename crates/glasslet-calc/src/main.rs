@@ -1235,6 +1235,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             app.close_page();
             None
         }
+        // F5: the settings sync now (a no-op while it is off).
+        "sync-now" => {
+            sync_press(app, "sync-now");
+            None
+        }
         "tips" => {
             app.tips_open = true;
             None
@@ -1666,18 +1671,20 @@ fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Option
         (false, false, "p") => "tint",
         (false, false, "y") => "page:record",
         (false, false, "o") => "page:settings",
+        // The Suite's settings key (docs/SHORTCUTS.md).
+        (true, false, ",") => "page:settings",
         (false, false, ",") => "toggle-grouping",
         (false, false, "[") => "places-",
         (false, false, "]") => "places+",
         (false, false, ";") => "toggle-added-label",
-        (false, false, "q") => "quit",
-        // QCalc: F1 help, F2 about, F3 settings, F4 record, F5 tips; Escape
+        // QCalc's F1 help, F3 settings and F4 record stay; F5 syncs and F6
+        // shows the tips, as in every Suite app (docs/SHORTCUTS.md). Escape
         // closes the page.
         (false, false, "\u{f704}") => "go:help",
-        (false, false, "\u{f705}") => "go:about",
         (false, false, "\u{f706}") => "go:settings",
         (false, false, "\u{f707}") => "go:record",
-        (false, false, "\u{f708}") => "tips",
+        (false, false, "\u{f708}") => "sync-now",
+        (false, false, "\u{f709}") => "tips",
         (false, false, "\u{1b}") => "close-page",
         (false, true, "t") => "pin",
         // QCalc Alt+D: the desktop's look → light → dark (this app only).
@@ -1743,7 +1750,7 @@ const APP_KEYS: &[(&str, &str)] = &[
     ("← →", "Change mode"),
     ("Ctrl+1…5", "Change mode"),
     ("y", "History"),
-    ("o", "Settings"),
+    ("o · Ctrl+,", "Settings"),
     ("p", "Change tint"),
     ("Alt+D", "Light or dark"),
     ("Ctrl+C", "Copy result"),
@@ -1758,8 +1765,9 @@ const APP_KEYS: &[(&str, &str)] = &[
     ),
     ("\\", "Swap"),
     ("Space", "Type a formula"),
-    ("F1 F2 F3 F4", "Help, About, Settings, History"),
-    ("F5", "Tips"),
+    ("F1 F3 F4", "Help, Settings, History"),
+    ("F5", "Sync now"),
+    ("F6", "Tips"),
     ("Esc", "Close the page or a list"),
     (
         "' + key",
@@ -4110,7 +4118,12 @@ mod tests {
         assert_eq!(k("7", false, true), None);
         assert_eq!(k("o", false, false).as_deref(), Some("page:settings"));
         assert_eq!(k(",", false, false).as_deref(), Some("toggle-grouping"));
-        assert_eq!(k("q", false, false).as_deref(), Some("quit"));
+        assert_eq!(k(",", true, false).as_deref(), Some("page:settings"));
+        // No key quits (docs/SHORTCUTS.md); F2 is free, F5 syncs, F6 tips.
+        assert_eq!(k("q", false, false), None);
+        assert_eq!(k("\u{f705}", false, false), None);
+        assert_eq!(k("\u{f708}", false, false).as_deref(), Some("sync-now"));
+        assert_eq!(k("\u{f709}", false, false).as_deref(), Some("tips"));
         assert_eq!(k("n", false, false), None);
         let r = |t| key_id(t, false, false, s, Mode::Radix);
         assert_eq!(r("\\").as_deref(), Some("radix-swap"));

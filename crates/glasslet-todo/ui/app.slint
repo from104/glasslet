@@ -532,7 +532,7 @@ export component TodoWindow inherits Window {
             // A text field has the keys (what it does not use bubbles up here).
             property <bool> typing: root.inline-editing || quick-field.has-focus || d-title-field.focused || d-note-field.focused || d-tags-field.focused || search.focused || side-field.has-focus;
             // A pop-up or a confirm is on top: the list behind takes no keys.
-            property <bool> covered: root.confirm-id != "" || root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open;
+            property <bool> covered: root.confirm-id != "" || root.menu-open || root.popup-open || root.glass-open || root.dp-open || root.tk-open || root.sheet-open;
             capture-key-released(e) => {
                 root.held = false;
                 root.key-up();

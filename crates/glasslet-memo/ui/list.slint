@@ -480,13 +480,16 @@ export component ListWindow inherits Window {
                 }
                 // QCalc Alt+D: light or dark, for the whole Suite (before a field takes it).
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
+                // F12 hides locked memos at once, whatever is open or has the keys.
+                if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 return reject;
             }
             key-pressed(e) => {
+                // An open dialog or menu keeps its keys: no shortcut acts behind it.
+                if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.confirm-id != "" || root.pw-open || root.pw-recovery != "" || root.popup-open || root.menu-open)) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
-                if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 if (e.text == Key.Escape) {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }

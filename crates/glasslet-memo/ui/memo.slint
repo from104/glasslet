@@ -367,9 +367,11 @@ export component MemoBody inherits Rectangle {
                 if (e.text == Key.F12) { root.close-popups(); root.menu-chose("hide-locked"); return accept; }
                 // The Suite's keys (docs/SHORTCUTS.md), whichever field has the keys:
                 // F5 syncs, Ctrl+, settings, the Menu key (or Shift+F10) the menu a right press opens.
+                // Not while a lock step, Save as, a menu or the trash notice is up.
+                if (root.lock-stage != 0 || root.saving-as || root.deleted || root.menu-open || root.ctx-open) { return reject; }
                 if (e.text == Key.F5) { return root.command("sync", 0, 0) ? accept : reject; }
                 if (e.modifiers.control && !e.modifiers.alt && e.text == ",") { return root.command("settings", 0, 0) ? accept : reject; }
-                if (root.lock-stage == 0 && (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10))) {
+                if (e.text == Key.Menu || (e.modifiers.shift && e.text == Key.F10)) {
                     root.close-popups();
                     root.long-press(root.width / 2, root.height / 3);
                     return accept;
@@ -382,6 +384,8 @@ export component MemoBody inherits Rectangle {
                     if (root.show-source) { editor.focus(); } else { keys.focus(); }
                     return accept;
                 }
+                // Save as or an open menu keeps its keys: no shortcut acts behind it.
+                if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.saving-as || root.menu-open || root.ctx-open)) { return accept; }
                 if (e.text == Key.F1) { root.command("help", 0, 0); return accept; }
                 if (e.text == Key.Escape && root.render-has-selection) { md.clear-sel(); return accept; }
                 if (e.modifiers.control && !root.show-source && !root.line-editing) {

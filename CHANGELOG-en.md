@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.4.5] 2026-12-20
 
-Changes since 0.4.4. One shortcut scheme across the five apps (F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+Changes since 0.4.4. One shortcut scheme across the five apps (F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help), and shortcuts no longer act behind an open dialog or menu. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
 Checked on: TBD
 
@@ -24,6 +24,13 @@ Checked on: TBD
 - Memo list and boards, Clock: `?` help.
 - Memo memo window: the Menu key (or Shift+F10) opens the right-click menu.
 - Help tables list keys they missed (Clock F5, F6, Ctrl+C, Menu; Memo list Ctrl+N, F5, F6, Menu).
+
+### Fixed
+- App shortcuts (F5, F6, `?`, Ctrl+N, Ctrl+F, Ctrl+, and others) no longer act behind an open confirm, list, menu or password dialog (Calc, Clock, Day, Memo list, boards and memo windows, the Android Todo sheet). F12 hide-now still works at any time.
+- Clock: Ctrl+N added a row over the settings or help page and over an open sheet, and a held Ctrl+N made several stopwatches. Day Ctrl+N also acts once per press.
+- Day: Ctrl+F and Ctrl+N no longer replace the open quick bar (CalDAV password, rename).
+- Memo: F5, Ctrl+, and Alt+D did nothing in a read-only memo window.
+- Calc help no longer lists `q` to quit.
 
 ## [0.4.4] 2026-12-18
 

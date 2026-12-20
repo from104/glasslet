@@ -603,12 +603,16 @@ export component DayWindow inherits Window {
                 reject
             }
             key-pressed(e) => {
-                // The sheet's keys when the focus is elsewhere in it.
-                if (root.sheet-open && e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
-                if (root.sheet-open && root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
+                // A picker or dialog over the sheet closes first.
                 if (e.text == Key.Escape && root.dp-open) { root.dp-open = false; root.refocus(); return accept; }
                 if (e.text == Key.Escape && root.tk-open) { root.tk-key("cancel"); return accept; }
                 if (e.text == Key.Escape && root.confirm-id != "") { root.confirm-chose(false); return accept; }
+                // An open dialog, picker or menu keeps its keys: no shortcut
+                // acts behind it (the sheet's undo and Ctrl+S included).
+                if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.confirm-id != "" || root.dp-open || root.tk-open || root.popup-open || root.menu-open)) { return accept; }
+                // The sheet's keys when the focus is elsewhere in it.
+                if (root.sheet-open && e.text == Key.Escape) { root.sheet-act(root.s-scope ? "scope-cancel" : "close"); return accept; }
+                if (root.sheet-open && root.s-scope && e.text == Key.Return) { root.sheet-act("scope-this"); return accept; }
                 // The window's shortcuts do not act behind the sheet (§11).
                 if (root.sheet-open) {
                     if ((!e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta && (e.text.to-lowercase() == "u" || e.text.to-lowercase() == "z")) || (e.modifiers.control && !e.modifiers.alt && e.text.to-lowercase() == "z")) { return root.key("undo") ? accept : reject; }
@@ -651,9 +655,11 @@ export component DayWindow inherits Window {
                     if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
                     if (e.text.to-lowercase() == "v") { return root.key("paste") ? accept : reject; }
                     if (e.text.to-lowercase() == "e") { return root.key("edit") ? accept : reject; }
-                    // The Suite's search and new keys (docs/SHORTCUTS.md).
+                    // The Suite's search and new keys (docs/SHORTCUTS.md), not
+                    // over the quick bar (a password or a name may be in it).
+                    if (root.quick-open) { return reject; }
                     if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
-                    if (e.text.to-lowercase() == "n") { return root.key("new") ? accept : reject; }
+                    if (e.text.to-lowercase() == "n") { return !e.repeat && root.key("new") ? accept : reject; }
                     return reject;
                 }
                 if (root.page != "") { return reject; }

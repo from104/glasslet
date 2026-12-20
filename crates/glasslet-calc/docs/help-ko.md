@@ -68,11 +68,11 @@ QCalc를 이은 유리판 계산기예요. 다섯 가지 계산기를 키보드 
 ### 창
 
 - 타이틀바를 끌어 옮기고, 가장자리를 끌어 크기를 바꿔요.
-- ◇ 항상 위(Alt+T), 설정의 유리 불투명도, p 색조 바꾸기, q 끝내기
+- ◇ 항상 위(Alt+T), 설정의 유리 불투명도, p 색조 바꾸기
 
 ## 바로가기 키 (Ctrl·Alt·Shift)
 
-- Ctrl+1–5 모드, ← → 옆 모드, y 기록, o 설정, p 색조, q 끝내기
+- Ctrl+1–5 모드, ← → 옆 모드, y 기록, o 설정, p 색조
 - ' 시프트(두 번 잠금), Shift+Q W E = sin cos tan
 - Ctrl+C 복사, Ctrl+V 붙여넣기, Ctrl+F 기록 찾기, Ctrl+Z 지운 기록 되돌리기
 - Ctrl+Enter MS, Ctrl+Backspace MR, Ctrl+Delete MC, Ctrl+Plus M+, Ctrl+Minus M−

@@ -503,6 +503,8 @@ export component ClockWindow inherits Window {
                 reject
             }
             key-pressed(e) => {
+                // An open dialog or menu keeps its keys: no shortcut acts behind it.
+                if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.confirm-id != "" || root.popup-open || root.menu-open)) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
                 if (e.text == Key.F5) { return root.key("sync") ? accept : reject; }
                 if (e.text == Key.F6) { root.tips-act("tips"); return accept; }
@@ -520,7 +522,8 @@ export component ClockWindow inherits Window {
                     if (e.text == ",") { return root.key("settings") ? accept : reject; }
                     if (e.text.to-lowercase() == "c") { return root.key("copy") ? accept : reject; }
                     if (e.text.to-lowercase() == "f") { return root.key("search") ? accept : reject; }
-                    if (e.text.to-lowercase() == "n") { return root.key("add") ? accept : reject; }
+                    // Only on the main view, once per press: a held Ctrl+N must not add a row per repeat.
+                    if (e.text.to-lowercase() == "n") { return root.page == "" && root.sheet == "" && !e.repeat && root.key("add") ? accept : reject; }
                     return reject;
                 }
                 if (root.sheet != "" && e.text == Key.Return) { root.sheet-done(true); return accept; }

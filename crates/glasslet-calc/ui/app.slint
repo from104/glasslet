@@ -851,6 +851,11 @@ export component AppWindow inherits Window {
                         root.close-popups();
                         return accept;
                     }
+                    // An open dialog, list or menu keeps its keys: the app's
+                    // shortcuts must not act behind it.
+                    if (event.text != Key.Escape && event.text != Key.Tab && event.text != Key.Backtab && (root.confirm-id != "" || root.picker-open || popup-open)) {
+                        return accept;
+                    }
                     // The Menu key (or Shift+F10): the result field's menu (copy,
                     // paste), as a press on the field gives it.
                     if ((wide || page == "") && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10))) {

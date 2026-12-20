@@ -27,7 +27,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 OUT = sys.argv[1]
-APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "pointer", "clockui", "memolock", "looks"]
+APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "pointer", "clockui", "memolock", "looks"]
 BIN = os.environ.get("GLASSLET_BIN", "/usr/bin")
 for d in ("shots", "logs"):
     os.makedirs(os.path.join(OUT, d), exist_ok=True)
@@ -252,12 +252,15 @@ def calc():
     shot("calc-06-tint")
     keys(("k", "F3"))
     shot("calc-07-settings")
-    check("calc.settings", "calc", "F3 opens settings", find("calc", "설정") or find("calc", "Settings"))
-    keys(("k", "Escape"), ("m", "ctrl", ","))
+    check("calc.settings", "calc", "F3 opens settings", find("calc", "언어") or find("calc", "Language"))
+    keys(("k", "Escape"))
+    check("calc.settings.closed", "calc", "Escape closes settings", not find("calc", "언어") and not find("calc", "Language"))
+    keys(("m", "ctrl", ","))
     shot("calc-08-settings-ctrl-comma")
-    check("calc.settings2", "calc", "Ctrl+, opens settings", find("calc", "설정") or find("calc", "Settings"))
+    check("calc.settings2", "calc", "Ctrl+, opens settings", find("calc", "언어") or find("calc", "Language"))
     keys(("k", "Escape"), ("k", "F6"))
     shot("calc-09-tips")
+    check("calc.f6", "calc", "F6 opens the short tips", find("calc", "Short tips") or find("calc", "짧은 팁"))
     keys(("k", "Escape"))
     result("calc.a11y", "calc", None, "nameless actionable nodes", ",".join(unnamed("calc")) or "none")
     stop(p)
@@ -527,6 +530,77 @@ def memo_lock_ui():
     stop(p)
 
 
+def shortcuts():
+    """The shared keys (docs/SHORTCUTS.md). F5 (sync now) is never pressed."""
+    p = start("todo", wait=4)
+    keys(("m", "ctrl", "n"))
+    time.sleep(0.5)
+    keys("[TEST] ctrl-n task", ("k", "Return"))
+    time.sleep(0.5)
+    keys(("k", "Escape"))
+    time.sleep(1.5)
+    rc, out, err = cli("todo", "ls")
+    check("keys.todo-ctrl-n", "todo", "Ctrl+N + title saves a task", "[TEST] ctrl-n task" in out, (out + err)[:200])
+    keys(("m", "ctrl", "f"))
+    time.sleep(0.5)
+    shot("keys-todo-ctrl-f")
+    result("keys.todo-ctrl-f", "todo", None, "focus after Ctrl+F", focused("todo"))
+    keys(("k", "Escape"), ("k", "F6"))
+    shot("keys-todo-f6")
+    check("keys.todo-f6", "todo", "F6 opens the short tips", find("todo", "Short tips") or find("todo", "짧은 팁"))
+    keys(("k", "Escape"))
+    alive("todo", p)
+    stop(p)
+
+    p = start("day", wait=4)
+    keys("m", "t", ("m", "ctrl", "n"))
+    time.sleep(0.5)
+    keys("[TEST] ctrl-n event", ("k", "Return"))
+    time.sleep(1.5)
+    body = "".join(open(f, errors="replace").read() for f in glob.glob(os.path.join(E["GLASSLET_DATA_DIR"], "**", "*.ics"), recursive=True))
+    check("keys.day-ctrl-n", "day", "Ctrl+N + title writes an .ics", "[TEST] ctrl-n event" in body)
+    keys(("m", "ctrl", "f"))
+    time.sleep(0.5)
+    shot("keys-day-ctrl-f")
+    result("keys.day-ctrl-f", "day", None, "focus after Ctrl+F", focused("day"))
+    keys(("k", "Escape"), ("k", "F6"))
+    shot("keys-day-f6")
+    check("keys.day-f6", "day", "F6 opens the short tips", find("day", "Short tips") or find("day", "짧은 팁"))
+    keys(("k", "Escape"), "?")
+    shot("keys-day-help")
+    keys(("k", "Escape"))
+    alive("day", p)
+    stop(p)
+
+    p = start("clock", wait=4)
+    keys("?")
+    shot("keys-clock-help")
+    keys(("k", "Escape"), ("k", "F6"))
+    shot("keys-clock-f6")
+    check("keys.clock-f6", "clock", "F6 opens the short tips", find("clock", "Short tips") or find("clock", "짧은 팁"))
+    keys(("k", "Escape"), ("m", "ctrl", "n"))
+    time.sleep(0.5)
+    shot("keys-clock-ctrl-n")
+    keys(("k", "Escape"))
+    alive("clock", p)
+    stop(p)
+
+    p = start("memo", "--list", wait=4)
+    keys("?")
+    shot("keys-memo-list-help")
+    keys(("k", "Escape"), ("k", "F6"))
+    shot("keys-memo-list-f6")
+    check("keys.memo-f6", "memo", "F6 opens the short tips", find("memo", "Short tips") or find("memo", "짧은 팁"))
+    keys(("k", "Escape"), ("m", "ctrl", ","))
+    time.sleep(0.5)
+    shot("keys-memo-settings")
+    keys(("k", "Escape"))
+    alive("memo", p)
+    stop(p)
+    for a in ("todo", "day", "clock", "memo"):
+        log_errors(a)
+
+
 def cli_only():
     rc, out, err = cli("calc", "2^10")
     check("cli.calc", "cli", "cli calc 2^10 = 1024", "1024" in out, out + err)
@@ -553,7 +627,7 @@ def smoke(app):
     log_errors(app)
 
 
-SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only}
+SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts}
 for a in APPS:
     try:
         if E.get("E2E_MODE") != "smoke":

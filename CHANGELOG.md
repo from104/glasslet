@@ -10,7 +10,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [0.4.5] 2026-12-20
 
-0.4.4 이후 변경. 다섯 앱 단축키 통일(F5 지금 동기화, F6 팁, Ctrl+, 설정, Ctrl+F 검색, Ctrl+N 새로 만들기, `?` 도움말). 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+0.4.4 이후 변경. 다섯 앱 단축키 통일(F5 지금 동기화, F6 팁, Ctrl+, 설정, Ctrl+F 검색, Ctrl+N 새로 만들기, `?` 도움말)과 창·메뉴가 열린 동안 단축키가 뒤에서 실행되던 문제 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
 확인 환경: TBD
 
@@ -24,6 +24,13 @@ Glasslet의 주요 변경 사항 기록.
 - Memo 목록·보드, Clock: `?` 도움말.
 - Memo 메모 창: Menu 키(또는 Shift+F10)로 오른쪽 클릭 메뉴.
 - 도움말 표에 빠져 있던 키 추가(Clock F5·F6·Ctrl+C·Menu, Memo 목록 Ctrl+N·F5·F6·Menu).
+
+### 수정
+- 확인 창, 목록, 메뉴, 암호 창이 열린 동안 앱 단축키(F5, F6, `?`, Ctrl+N, Ctrl+F, Ctrl+, 등)가 뒤 화면에서 실행되던 문제 해결(Calc, Clock, Day, Memo 목록·보드·메모 창, Android Todo 시트). F12 즉시 가리기는 그대로 언제나 동작.
+- Clock: Ctrl+N이 설정·도움말 화면이나 열린 시트 위에서도 항목을 추가하고, 누르고 있으면 스톱워치가 여러 개 생기던 문제 해결. Day Ctrl+N도 누르고 있을 때 한 번만.
+- Day: 빠른 입력 줄(CalDAV 암호, 이름 바꾸기)이 열린 동안 Ctrl+F·Ctrl+N이 그 줄을 바꾸던 문제 해결.
+- Memo: 읽기 전용 메모 창에서 F5, Ctrl+,, Alt+D가 아무 일도 하지 않던 문제 해결.
+- Calc 도움말에 남아 있던 `q` 끝내기 제거.
 
 ## [0.4.4] 2026-12-18
 

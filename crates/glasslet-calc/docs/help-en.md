@@ -68,11 +68,11 @@ A glass-panel calculator that follows QCalc. All five calculators work from the 
 ### Window
 
 - Drag the title bar to move, the edges to resize.
-- ◇ always on top (Alt+T), glass opacity in Settings, p changes the tint, q quits
+- ◇ always on top (Alt+T), glass opacity in Settings, p changes the tint
 
 ## Shortcut keys (Ctrl, Alt, Shift)
 
-- Ctrl+1–5 modes, ← → next mode, y history, o settings, p tint, q quit
+- Ctrl+1–5 modes, ← → next mode, y history, o settings, p tint
 - ' shift (twice locks), Shift+Q W E = sin cos tan
 - Ctrl+C copy, Ctrl+V paste, Ctrl+F search history, Ctrl+Z undo a delete
 - Ctrl+Enter MS, Ctrl+Backspace MR, Ctrl+Delete MC, Ctrl+Plus M+, Ctrl+Minus M−

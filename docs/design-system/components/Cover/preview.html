@@ -1,0 +1,38 @@
+<!-- @dsCard height=288 -->
+<div class="cover-root">
+<style>
+.cover-root{height:288px;background:var(--surface-glass);margin:0;}
+.wrap{position:relative;width:960px;height:288px;overflow:hidden;}
+.cover-root svg{position:absolute;left:0;top:0;}
+.ocean{fill:var(--ocean-top);} .amethyst{fill:var(--amethyst-top);} .azalea{fill:var(--azalea-spot-b);}
+.autumn{fill:var(--autumn-accent);} .forest{fill:var(--forest-spot-c);}
+.r16{rx:var(--radius-16);} .r12{rx:var(--radius-12);}
+.text{position:absolute;left:40px;bottom:36px;max-width:440px;}
+.name{font-family:var(--font-sans, "Noto Sans", system-ui, sans-serif);font-weight:600;font-size:88px;line-height:.92;color:var(--ink);margin:0;letter-spacing:-1px;}
+.tag{font-family:"Noto Sans",system-ui,sans-serif;font-size:13px;line-height:19px;color:var(--ink-soft);margin:12px 0 0;}
+</style><div class="wrap">
+<svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+<!--
+blocks: ocean-top slab 160x320 (bleeds top and bottom), amethyst-top 232x168 (bleeds top/right), azalea-spot-b 152x112, autumn-accent 72x64; rx radius-16 and radius-12.
+arrangement: one tall slab with satellites stacked to the right edge, like the five app windows side by side.
+pattern: discs = the glass's radial light spots (README "glass is drawn": spot colours over the tint), in forest-spot-c and autumn-accent.
+steps and radii: gaps space-8, disc diameters 2 x radius-16 and radius-16, offsets space-12/space-20.
+-->
+<rect class="ocean r16" x="560" y="-16" width="160" height="320"/>
+<rect class="amethyst r16" x="728" y="-16" width="248" height="184"/>
+<rect class="azalea r16" x="728" y="176" width="152" height="128"/>
+<rect class="autumn r12" x="888" y="176" width="72" height="64"/>
+<circle class="forest" cx="600" cy="60" r="16"/>
+<circle class="forest" cx="652" cy="112" r="8"/>
+<circle class="autumn" cx="620" cy="176" r="16"/>
+<circle class="forest" cx="680" cy="236" r="16"/>
+<circle class="autumn" cx="776" cy="56" r="8"/>
+<circle class="forest" cx="824" cy="96" r="16"/>
+<circle class="autumn" cx="900" cy="44" r="16"/>
+<circle class="forest" cx="776" cy="240" r="8"/>
+<circle class="forest" cx="924" cy="260" r="8"/>
+<circle class="azalea" cx="512" cy="248" r="8"/>
+</svg>
+<div class="text"><p class="name">Glasslet</p><p class="tag">작고 가볍고 빠른 앱 다섯 개가 함께 쓰는, 그려서 만든 유리판.</p></div>
+</div></div>
+<script></script>

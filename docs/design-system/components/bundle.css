@@ -1,0 +1,224 @@
+/* Glasslet components. Mirrors crates/glasslet-ui/ui/*.slint (devel 963c473).
+   Colours come from tokens.css; a tint is chosen with .gl-tint-<name> (ocean by default). */
+:root, .gl-tint-ocean { --t-top: var(--ocean-top); --t-bottom: var(--ocean-bottom); --t-spot-a: var(--ocean-spot-a); --t-spot-b: var(--ocean-spot-b); --t-spot-c: var(--ocean-spot-c); --t-accent: var(--ocean-accent); --t-note: var(--ocean-note); }
+.gl-tint-autumn { --t-top: var(--autumn-top); --t-bottom: var(--autumn-bottom); --t-spot-a: var(--autumn-spot-a); --t-spot-b: var(--autumn-spot-b); --t-spot-c: var(--autumn-spot-c); --t-accent: var(--autumn-accent); --t-note: var(--autumn-note); }
+.gl-tint-forest { --t-top: var(--forest-top); --t-bottom: var(--forest-bottom); --t-spot-a: var(--forest-spot-a); --t-spot-b: var(--forest-spot-b); --t-spot-c: var(--forest-spot-c); --t-accent: var(--forest-accent); --t-note: var(--forest-note); }
+.gl-tint-azalea { --t-top: var(--azalea-top); --t-bottom: var(--azalea-bottom); --t-spot-a: var(--azalea-spot-a); --t-spot-b: var(--azalea-spot-b); --t-spot-c: var(--azalea-spot-c); --t-accent: var(--azalea-accent); --t-note: var(--azalea-note); }
+.gl-tint-amethyst { --t-top: var(--amethyst-top); --t-bottom: var(--amethyst-bottom); --t-spot-a: var(--amethyst-spot-a); --t-spot-b: var(--amethyst-spot-b); --t-spot-c: var(--amethyst-spot-c); --t-accent: var(--amethyst-accent); --t-note: var(--amethyst-note); }
+.gl-tint-grey { --t-top: var(--grey-top); --t-bottom: var(--grey-bottom); --t-spot-a: var(--grey-spot-a); --t-spot-b: var(--grey-spot-b); --t-spot-c: var(--grey-spot-c); --t-accent: var(--grey-accent); --t-note: var(--grey-note); }
+
+/* Look.paper / Look.ink: dark glass uses the tint's glass colours and lifts the accent to OKLCH L >= 0.72;
+   light glass uses the sticky-note paper and darkens the accent. */
+:root, [data-theme] { --t-paper-top: var(--t-top); --t-paper-bottom: var(--t-bottom); --t-ink: oklch(from var(--t-accent) max(l, 0.72) c h); }
+[data-theme="light"] { --t-paper-top: var(--t-note); --t-paper-bottom: oklch(from var(--t-note) calc(l * 0.96) c h); --t-ink: oklch(from var(--t-accent) calc(l * 0.6) c h); }
+
+.gl { font-family: "Noto Sans", system-ui, sans-serif; font-size: 13px; line-height: 19px; color: var(--ink); }
+.gl *, .gl *::before, .gl *::after { box-sizing: border-box; }
+.gl-row { display: flex; align-items: center; gap: var(--space-8); flex-wrap: wrap; }
+.gl-col { display: flex; flex-direction: column; gap: var(--space-8); }
+.gl-icon { width: 18px; height: 18px; fill: currentColor; flex: none; display: block; }
+
+/* GlassPanel: the window. 22px corners, Look.edge border, 150deg gradient, three radial light spots. */
+.gl-glass { position: relative; overflow: hidden; border-radius: 22px; border: 1px solid var(--edge);
+  background:
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--t-spot-a) 55%, transparent) 0, transparent 45%),
+    radial-gradient(circle at 88% 30%, color-mix(in srgb, var(--t-spot-b) 45%, transparent) 0, transparent 42%),
+    radial-gradient(circle at 40% 100%, color-mix(in srgb, var(--t-spot-c) 35%, transparent) 0, transparent 45%),
+    linear-gradient(150deg, var(--t-paper-top), var(--t-paper-bottom)); }
+[data-theme="light"] .gl-glass { background:
+    radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--t-spot-a) 20%, transparent) 0, transparent 45%),
+    radial-gradient(circle at 88% 30%, color-mix(in srgb, var(--t-spot-b) 16%, transparent) 0, transparent 42%),
+    linear-gradient(150deg, var(--t-paper-top), var(--t-paper-bottom)); }
+/* Pane of the glass for popups and dialogs (alpha .97-.985). */
+.gl-pane { background: linear-gradient(160deg, color-mix(in srgb, var(--t-paper-top) 98%, transparent), color-mix(in srgb, var(--t-paper-bottom) 98%, transparent));
+  border: 1px solid var(--edge); }
+
+/* TitleBar: 30px, tint name in the accent ink at 11px, buttons right. */
+.gl-titlebar { height: 30px; display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-8) 0 var(--space-12); }
+.gl-titlebar .gl-title { font-size: 11px; color: var(--t-ink); flex: 1; letter-spacing: .3px; }
+
+/* WindowButton: 24px disc. Danger (close) turns red on hover. */
+.gl-winbtn { width: 24px; height: 24px; border-radius: 12px; border: 0; display: grid; place-items: center; cursor: default;
+  background: var(--veil-rest); color: var(--focus-ring); font-size: 12px; transition: background-color 110ms cubic-bezier(.2,.8,.2,1); }
+.gl-winbtn .gl-icon { width: 14px; height: 14px; }
+.gl-winbtn:hover, .gl-winbtn.is-hover { background: var(--hover); }
+.gl-winbtn.is-lit { background: color-mix(in srgb, var(--t-accent) 35%, transparent); }
+.gl-winbtn.is-danger:hover, .gl-winbtn.is-danger.is-hover { background: var(--danger-hover); color: var(--on-solid); }
+
+/* HeadButton: 28px pill (44px touch), text or icon. */
+.gl-headbtn { height: 28px; min-width: 28px; padding: 0 10px; border-radius: 14px; border: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-6);
+  background: var(--veil-rest); color: var(--ink); font: inherit; font-size: 12px; }
+.gl-headbtn:hover, .gl-headbtn.is-hover { background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.gl-headbtn.is-lit { background: color-mix(in srgb, var(--t-accent) 38%, transparent); }
+.gl-headbtn.is-touch { height: 44px; border-radius: 22px; padding: 0 16px; }
+
+/* BarButton: 26px disc in a tool bar, icon in the accent ink. */
+.gl-barbtn { width: 26px; height: 26px; border-radius: 13px; border: 0; display: grid; place-items: center; background: transparent; color: var(--t-ink); }
+.gl-barbtn .gl-icon { width: 16px; height: 16px; opacity: .85; }
+.gl-barbtn:hover, .gl-barbtn.is-hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.gl-barbtn.is-lit { background: color-mix(in srgb, var(--t-accent) 35%, transparent); border: 1px solid color-mix(in srgb, var(--t-accent) 80%, transparent); }
+.gl-barbtn.is-lit .gl-icon { opacity: 1; }
+
+/* IconButton: 36px disc, icon in ink 92%; active = accent ink; disabled 40%. */
+.gl-iconbtn { width: 36px; height: 36px; border-radius: 18px; border: 0; display: grid; place-items: center; background: transparent; color: color-mix(in srgb, var(--ink) 92%, transparent); }
+.gl-iconbtn:hover, .gl-iconbtn.is-hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.gl-iconbtn:active, .gl-iconbtn.is-pressed { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.gl-iconbtn.is-active { color: var(--t-ink); }
+.gl-iconbtn:disabled { opacity: .4; }
+
+/* SmallButton: 30px, 10px corners, ink 9 / 16 / 24 % at rest / hover / press. */
+.gl-smallbtn { height: 30px; min-width: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); font: inherit; display: inline-flex; align-items: center; gap: var(--space-6); }
+.gl-smallbtn:hover, .gl-smallbtn.is-hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.gl-smallbtn:active, .gl-smallbtn.is-pressed { background: color-mix(in srgb, var(--ink) 24%, transparent); }
+
+/* SearchField: 32px, 10px corners, field / field-focus; focus border = accent 80%. */
+.gl-search { position: relative; height: 32px; border-radius: 10px; background: var(--field); border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); display: flex; align-items: center; }
+.gl-search .gl-icon { position: absolute; left: 8px; color: var(--icon-soft); }
+.gl-search input { all: unset; flex: 1; height: 100%; padding: 0 32px; font: 13px "Noto Sans", system-ui, sans-serif; color: var(--ink); }
+.gl-search input::placeholder { color: var(--ink-soft); }
+.gl-search.is-focus, .gl-search:focus-within { background: var(--field-focus); border-color: color-mix(in srgb, var(--t-accent) 80%, transparent); }
+.gl-search .gl-clear { position: absolute; right: 4px; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; color: color-mix(in srgb, var(--ink) 75%, transparent); }
+.gl-search .gl-clear .gl-icon { position: static; width: 14px; height: 14px; color: inherit; }
+
+/* Picker: a glass list with a filter field; rows 40px, 12px corners. */
+.gl-picker { border-radius: 24px; padding: 12px; display: flex; flex-direction: column; gap: 6px; width: 300px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ink) 14%, transparent), color-mix(in srgb, var(--ink) 5%, transparent)); border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
+.gl-picker .gl-filter { height: 30px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--t-accent) 70%, transparent); background: rgb(0 0 0 / .2); padding: 0 10px; display: flex; align-items: center; }
+[data-theme="light"] .gl-picker .gl-filter { background: rgb(255 255 255 / .48); }
+.gl-picker .gl-item { height: 40px; border-radius: 12px; display: flex; align-items: center; gap: 10px; padding: 0 10px; }
+.gl-picker .gl-item small { color: var(--ink-soft); margin-left: auto; font-size: 11px; }
+.gl-picker .gl-item.is-current { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.gl-picker .gl-item.is-hi { background: color-mix(in srgb, var(--t-accent) 30%, transparent); }
+.gl-picker .gl-item .gl-star { color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.gl-picker .gl-item .gl-star.is-fav { color: var(--t-ink); }
+
+/* Swatch: a tint disc; current = 2px ink ring. */
+.gl-swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); flex: none;
+  background: linear-gradient(150deg, var(--t-spot-a) 0%, var(--t-paper-top) 55%, var(--t-paper-bottom) 100%); }
+.gl-swatch.is-current { border: 2px solid var(--ink); }
+
+/* ColourBar: tint swatches + opacity slider on a 16px-corner pane. */
+.gl-colourbar { border-radius: 16px; padding: 7px; display: inline-flex; flex-direction: column; gap: 6px; box-shadow: 0 0 14px #00000080; }
+.gl-colourbar .gl-swatches { display: flex; gap: 5px; height: 26px; align-items: center; }
+.gl-colourbar .gl-slider { display: flex; align-items: center; gap: 8px; height: 36px; }
+.gl-colourbar .gl-track { position: relative; height: 2px; flex: 1; background: var(--line); }
+.gl-colourbar .gl-knob { position: absolute; top: -7px; width: 16px; height: 16px; border-radius: 8px; border: 1px solid var(--ink); background: oklch(from var(--t-accent) max(l, 0.78) c h); }
+[data-theme="light"] .gl-colourbar .gl-knob { background: var(--t-ink); }
+.gl-colourbar .gl-value { width: 40px; font-size: 11px; color: var(--ink-soft); text-align: right; }
+
+/* Switch: 44 x 28 hit area, 20px track, 16px knob. */
+.gl-switch { width: 44px; height: 28px; display: inline-grid; align-items: center; }
+.gl-switch .gl-track { height: 20px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); background: color-mix(in srgb, var(--ink) 16%, transparent); position: relative; transition: background-color 110ms; }
+.gl-switch .gl-knob { position: absolute; top: 1px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 70%, transparent); transition: left 70ms cubic-bezier(.2,.8,.2,1); }
+.gl-switch.is-on .gl-track { background: color-mix(in srgb, var(--t-accent) 75%, transparent); border-color: var(--t-accent); }
+.gl-switch.is-on .gl-knob { left: 24px; background: var(--on-solid); }
+
+/* Chip: 30px pill, on = accent 50 % fill and 95 % border, label 600. */
+.gl-chip { height: 30px; min-width: 32px; padding: 0 9px; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: color-mix(in srgb, var(--ink) 82%, transparent); font-size: 12px; }
+.gl-chip.is-on { background: color-mix(in srgb, var(--t-accent) 50%, transparent); border-color: color-mix(in srgb, var(--t-accent) 95%, transparent); color: var(--ink); font-weight: 600; }
+.gl-chip:disabled, .gl-chip.is-disabled { opacity: .45; }
+
+/* PopupMenu: 220px (260 touch), 10px corners, 6px padding, rows 34px (46 with a caption). */
+.gl-menu { width: 220px; border-radius: 10px; padding: 6px; box-shadow: 0 0 16px #00000080; display: flex; flex-direction: column; }
+.gl-menu .gl-mi { height: 34px; border-radius: 6px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+.gl-menu .gl-mi.has-caption { height: 46px; }
+.gl-menu .gl-mi .gl-cap { display: block; font-size: 11px; line-height: 14px; color: var(--ink-soft); }
+.gl-menu .gl-mi .gl-key { margin-left: auto; font-size: 11px; color: var(--ink-soft); }
+.gl-menu .gl-mi.is-hi { background: color-mix(in srgb, var(--t-accent) 30%, transparent); }
+.gl-menu .gl-mi.is-hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.gl-menu .gl-mi.is-danger { color: var(--danger-ink); }
+.gl-menu hr { border: 0; height: 1px; background: var(--line); margin: 4px 6px; }
+
+/* Dialogs. Scrim #00000060 behind; ModalDialog 16px corners, ConfirmDialog/TipsDialog 12px. */
+.gl-scrim { background: var(--scrim); }
+.gl-modal { border-radius: 16px; padding: 12px; box-shadow: var(--shadow-popup); display: flex; flex-direction: column; gap: 8px; }
+[data-theme="light"] .gl-modal { box-shadow: var(--shadow-popup-light); }
+.gl-modal .gl-head { height: 30px; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
+.gl-confirm { width: 320px; border-radius: 12px; padding: 18px; box-shadow: 0 0 20px #00000099; display: flex; flex-direction: column; gap: 12px; }
+.gl-confirm .gl-q { font-size: 14px; line-height: 20px; }
+.gl-confirm .gl-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.gl-dlgbtn { height: 36px; min-width: 64px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: var(--ink); font: inherit; }
+.gl-dlgbtn.is-default { background: color-mix(in srgb, var(--ink) 10%, transparent); border: 1px solid color-mix(in srgb, var(--t-accent) 80%, transparent); }
+.gl-dlgbtn.is-default.is-danger { border-color: #ff6b78cc; color: var(--danger-ink); }
+.gl-dlgbtn:hover { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+.gl-tips { width: 380px; border-radius: 12px; padding: 12px; box-shadow: 0 0 20px #00000099; display: flex; flex-direction: column; gap: 8px; }
+.gl-tips .gl-tips-title { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--t-ink); }
+.gl-tips ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.gl-tips .gl-tips-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
+.gl-tips .gl-check { width: 16px; height: 16px; border-radius: 3px; border: 2px solid var(--t-accent); }
+.gl-tips .gl-check.is-on { background: var(--t-accent); }
+
+/* KeyTooltip. Hover (kind 0): 6px corners, 12px accent-ink text, 1px accent 70 % border.
+   Action (kind 1): 10px corners, 16px ink text, 2px lifted accent border, shown 1 s. */
+.gl-tip { display: inline-block; max-width: 360px; padding: 5px 10px; box-shadow: 0 0 6px #00000066; }
+.gl-tip.is-hover { border-radius: 6px; border: 1px solid color-mix(in srgb, var(--t-accent) 70%, transparent); color: var(--t-ink); font-size: 12px; line-height: 17px; }
+.gl-tip.is-action { border-radius: 10px; border: 2px solid var(--t-ink); color: var(--ink); font-size: 16px; line-height: 22px; }
+
+/* ToastStack: up to 340px, 8px corners, solid status fill, on-solid text, 6px apart. */
+.gl-toasts { width: 340px; display: flex; flex-direction: column; gap: 6px; }
+.gl-toast { min-height: 40px; border-radius: 8px; padding: 8px 8px 8px 12px; display: flex; align-items: center; gap: 8px; color: var(--on-solid); box-shadow: var(--shadow-toast); }
+.gl-toast.is-ok { background: var(--toast-ok); } .gl-toast.is-error { background: var(--toast-error); } .gl-toast.is-warn { background: var(--toast-warn); }
+.gl-toast span { flex: 1; }
+.gl-toast .gl-act { height: 26px; padding: 0 10px; border-radius: 6px; display: grid; place-items: center; font-weight: 600; }
+.gl-toast .gl-x { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+.gl-toast .gl-x .gl-icon { width: 14px; height: 14px; }
+
+/* MiniMonth: 7 columns, round day cells, Sunday danger-ink, Saturday sat-ink, today ringed, picked filled. */
+.gl-month { display: inline-flex; flex-direction: column; gap: 2px; }
+.gl-month .gl-nav { display: flex; align-items: center; justify-content: space-between; height: 30px; font-weight: 600; }
+.gl-month .gl-grid { display: grid; grid-template-columns: repeat(7, 32px); }
+.gl-month .gl-d { width: 30px; height: 30px; margin: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; position: relative; }
+.gl-month .gl-wd { height: 18px; font-size: 11px; color: var(--ink-soft); text-align: center; }
+.gl-month .is-sun { color: var(--danger-ink); } .gl-month .is-sat { color: var(--sat-ink); }
+.gl-month .is-dim { color: var(--ink-soft); opacity: .7; }
+.gl-month .is-today { border: 1.5px solid var(--t-accent); font-weight: 700; }
+.gl-month .is-picked { background: color-mix(in srgb, var(--t-accent) 75%, transparent); color: var(--on-solid); }
+.gl-month .is-busy::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 2px; background: var(--t-ink); }
+
+/* KeyFocus: 2px ring in ink 85 %, 3px outside the control. */
+.gl-focus { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+/* ScrollHint: 4px resting thumb, 5px live, 8px hot, in the accent. */
+.gl-scroll { width: 8px; height: 120px; position: relative; }
+.gl-scroll .gl-thumb { position: absolute; right: 0; width: 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 30%, transparent); }
+.gl-scroll.is-live .gl-thumb { width: 5px; background: color-mix(in srgb, var(--t-ink) 55%, transparent); }
+.gl-scroll.is-hot .gl-thumb { width: 8px; background: color-mix(in srgb, var(--t-ink) 90%, transparent); }
+
+/* SettingsPage rows: 46px, label + control; choice buttons 32px with 6px corners. */
+.gl-settings { width: 360px; display: flex; flex-direction: column; }
+.gl-settings .gl-sec { font-size: 12px; font-weight: 600; color: var(--t-ink); height: 28px; display: flex; align-items: end; }
+.gl-setrow { height: 46px; display: flex; align-items: center; gap: 10px; }
+.gl-setrow .gl-lbl { flex: 1; }
+.gl-setrow .gl-lbl small { display: block; font-size: 11px; line-height: 14px; color: var(--ink-soft); }
+.gl-choice { height: 32px; padding: 0 12px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 10%, transparent); display: inline-flex; align-items: center; gap: 6px; }
+.gl-setrow.is-off { opacity: .45; }
+
+/* TimeKeypad: 3 x 4 keys, 6px apart; keys are SmallButton-style. */
+.gl-keypad { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
+.gl-keypad .gl-k { height: 44px; border-radius: 10px; display: grid; place-items: center; font-size: 17px; border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.gl-keypad .gl-k.is-soft { color: var(--ink-soft); font-size: 13px; }
+
+/* LCD digits (Calc result, Clock segment style): unlit "8" segments behind, lit digits on top. */
+.gl-lcd { position: relative; display: inline-block; font-family: "Glasslet LCD", monospace; font-style: italic; line-height: 1.2; }
+.gl-lcd .gl-unlit { color: color-mix(in srgb, var(--ink) 9%, transparent); }
+[data-theme="light"] .gl-lcd .gl-unlit { color: color-mix(in srgb, var(--ink) 6%, transparent); }
+.gl-lcd .gl-lit { position: absolute; right: 0; top: 0; color: color-mix(in srgb, var(--ink) 90%, transparent); }
+.gl-lcd .gl-lit .gl-sec { color: var(--t-ink); }
+.gl-well { border-radius: 12px; background: rgb(0 0 0 / .24); padding: 6px 12px; }
+[data-theme="light"] .gl-well { background: rgb(255 255 255 / .58); }
+
+/* ClockFace: analogue dial drawn in SVG. */
+.gl-clock { width: 180px; height: 180px; }
+.gl-clock .gl-dial { fill: rgb(0 0 0 / .18); stroke: var(--line); }
+[data-theme="light"] .gl-clock .gl-dial { fill: rgb(255 255 255 / .5); }
+.gl-clock .gl-tick { stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 2; stroke-linecap: round; }
+.gl-clock .gl-hand { stroke: var(--ink); stroke-linecap: round; }
+.gl-clock .gl-sec-hand { stroke: var(--t-ink); stroke-width: 1.5; stroke-linecap: round; }
+.gl-clock text { fill: var(--ink); font: 600 15px "Noto Sans", system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-switch .gl-knob { transition: none; }
+}

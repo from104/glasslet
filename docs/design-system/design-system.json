@@ -1,0 +1,71 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-20T15:30:00Z"
+ },
+ "title": "Glasslet",
+ "namespace": "Glasslet",
+ "libraries": [],
+ "sections": {},
+ "groups": [
+  "Icons"
+ ],
+ "assetGroups": {
+  "Icons": {
+   "name": "Icons",
+   "tile": "m",
+   "order": [
+    "glasslet.svg",
+    "glasslet-memo.svg",
+    "glasslet-clock.svg",
+    "glasslet-day.svg",
+    "glasslet-todo.svg"
+   ],
+   "files": {
+    "glasslet.svg": {
+     "name": "glasslet.svg",
+     "blob": "ea7959a2824c3de5247fbbadb86fe19f",
+     "size": 2126,
+     "type": "image/svg+xml"
+    },
+    "glasslet-memo.svg": {
+     "name": "glasslet-memo.svg",
+     "blob": "860f1312f250b0e942a5ae2dd79a04af",
+     "size": 1989,
+     "type": "image/svg+xml"
+    },
+    "glasslet-clock.svg": {
+     "name": "glasslet-clock.svg",
+     "blob": "3aa2cd861e38023d2dee441a667bc10c",
+     "size": 2738,
+     "type": "image/svg+xml"
+    },
+    "glasslet-day.svg": {
+     "name": "glasslet-day.svg",
+     "blob": "37c5b3441d3afff272de74161ab47e10",
+     "size": 2389,
+     "type": "image/svg+xml"
+    },
+    "glasslet-todo.svg": {
+     "name": "glasslet-todo.svg",
+     "blob": "564c8b9c14961ede67e48952af919ace",
+     "size": 2264,
+     "type": "image/svg+xml"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "readme": "project/README.md",
+  "sections": []
+ },
+ "lastChange": {
+  "by": "기현",
+  "at": "2026-12-20T15:55:00Z",
+  "via": "Claude Code",
+  "note": "컴포넌트 27개(bundle.js·bundle.css·index.d.ts·미리보기), 앱 아이콘 5개 추가"
+ }
+}

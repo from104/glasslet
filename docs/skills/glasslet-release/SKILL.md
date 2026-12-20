@@ -135,13 +135,15 @@ gh release view vNEW --json assets -q '.assets[].name'    # 자산 목록을 이
 gh release download vNEW -D target-audit/rel-NEW && (cd target-audit/rel-NEW && sha256sum -c SHA256SUMS)
 ```
 - `--no-build`를 쓰려면 `mobile/<앱>/.../app-release.apk`가 6단계에서 시험한 그 파일이어야 한다(그 뒤 다시 빌드하지 않는다).
+- 태그 빌드의 패키지는 시험 빌드와 바이트가 다르다(빌드 시각). 시험 빌드 뒤에 문서·도구만 바뀌었는지 `git diff --name-only <시험 커밋> vNEW`로 확인한다.
+- 0.4.5 전 `release-apks.sh`는 `aapt2 … | grep -q`가 pipefail에서 SIGPIPE로 가끔 "versionName is not" 오류를 냈다(고침). 같은 오류가 나면 `aapt2 dump badging`으로 직접 확인한다.
 - 태그 뒤 devel에 ROADMAP 8~9단계 커밋.
 
 ## 9. 한 줄 설치와 사이트
 
 - `install.sh`·`install.ps1`은 최신 릴리스를 스스로 찾는다. 깨끗한 Ubuntu 컨테이너에서 `curl -fsSL https://glasslet.atit.app/install.sh | sh` 뒤 `dpkg -s glasslet-suite`의 Version을 본다. gofu 자체에서는 돌리지 않는다.
 - `skills/glasslet`이 바뀌었으면 `tools/install/pin-skill.sh vNEW`, 커밋.
-- 사이트 `~/work/atit-inc/glasslet-site/`: 먼저 `~/backup/glasslet-site-YYYYMMDD-NEW/`에 백업. `public/` 안의 판 번호(히어로 kicker, 설치 탭 파일 이름, 소식 카드)를 NEW로, 네 스크립트를 `public/`에 다시 복사, `npx wrangler deploy`. 배포 버전 id와 롤백 id를 기록한다.
+- 사이트 `~/work/atit-inc/glasslet-site/`(git 저장소 아님): `public/index.html`의 kicker, 소식 카드(`news-h`), 키 안내 표(`const K`, `MQ`)가 판과 단축키를 담는다. 먼저 `~/backup/glasslet-site-YYYYMMDD-NEW/`에 백업. `public/` 안의 판 번호(히어로 kicker, 설치 탭 파일 이름, 소식 카드)를 NEW로, 네 스크립트를 `public/`에 다시 복사, `npx wrangler deploy`. 배포 버전 id와 롤백 id를 기록한다.
 
 ## 끝나면
 

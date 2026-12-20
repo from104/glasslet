@@ -20,10 +20,14 @@ for app in calc memo clock day todo; do
   [ "${2:-}" = --no-build ] || sh "$ROOT/mobile/$app/build.sh"
   apk=$ROOT/mobile/$app/android/app/build/outputs/apk/release/app-release.apk
   name=$(tr '[:lower:]' '[:upper:]' <<< "${app:0:1}")${app:1}
-  "$APKSIGNER" verify --print-certs "$apk" | grep -q "SHA-256 digest: $CERT" \
+  # Read the whole output first: grep -q stops reading early, and with
+  # pipefail the writer's SIGPIPE fails the check at random.
+  certs=$("$APKSIGNER" verify --print-certs "$apk" 2>/dev/null)
+  grep -q "SHA-256 digest: $CERT" <<< "$certs" \
     || { echo "$app: not signed with the release key" >&2; exit 1; }
   aapt=$(dirname "$APKSIGNER")/aapt2
-  "$aapt" dump badging "$apk" | grep -q "versionName='$VERSION'" \
+  badging=$("$aapt" dump badging "$apk")
+  grep -q "versionName='$VERSION'" <<< "$badging" \
     || { echo "$app: versionName is not $VERSION" >&2; exit 1; }
   cp "$apk" "$OUT/Glasslet$name-$VERSION-android.apk"
 done

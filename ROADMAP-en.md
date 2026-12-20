@@ -102,7 +102,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Release step 7: on gofu's 0.4.5 deb, 기현님 synced Day, Todo and Memo with F5 on a real account without error
 - [ ] The Day search bar's screen-reader name reads "Quick add"
 - [ ] Clock and others: after the window loses and regains focus, open tips miss Esc (since 0.4.4)
-- [ ] Release steps 8 to 9: tag and publish, one-line install
+- [x] Release steps 8 to 9: tag and publish (2026-12-20), one-line install (clean Ubuntu container, 0.4.5), site text and key guide for 0.4.5. Skill unchanged, pin stays v0.4.3
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

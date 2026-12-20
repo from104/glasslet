@@ -5,7 +5,7 @@
 backend on Linux by default and picks it first (`glasslet_shell::window::select_renderer`);
 winit stays for Windows and as Linux's fallback. Apps call only `glasslet_shell::native`
 (window events, X11 id, place, monitors, always on top, focus, system move) and never winit
-or Qt directly. Left: Flatpak/Snap (below), UNIM's two fixes, dropping winit from Linux.
+or Qt directly. Left: Flatpak/Snap (below), dropping winit from Linux. UNIM's two fixes are in (see the table).
 
 The prototype findings follow.
 
@@ -30,8 +30,8 @@ Branch `claude/project-thread-77p0yz` (clone `~/work/glasslet-qt`): memo feature
 | `slint::Window::set_position` / `position` | works on X11 |
 | always-on-top changed at run time | **Qt backend bug**: the window vanished and got a new X11 id. Patched: same window, `_NET_WM_STATE_ABOVE` set and cleared |
 | Sticky keys (latched Ctrl) | Qt backend ignores `QKeyEvent::modifiers()`, same gap as winit. Patched: latched Ctrl + a reaches Slint as Ctrl+A (A/B checked on the probe); in a memo, latched Ctrl + e switches the view, with the installed UNIM plugin in English mode |
-| Ctrl+key while a syllable is composing | **UNIM eats it**: it commits the syllable and reports the key consumed, so the shortcut is lost (latched Ctrl+E in a memo with ㅇ composing). Usual Korean IMEs commit and pass the key on. Daemon side, so probably the same under XIM (not checked) |
-| Keys with no text field focused | **UNIM bug**: its Qt plugin filters every key, even when no text input has focus, so FocusScope keys (shortcuts, Calc keys) went into the composition. One line in `filterEvent` (`if (!inputMethodAccepted()) return false;`) fixes it, with no Slint change (A/B: a Slint `ImEnabled` patch was not needed and was dropped); checked with a scratch build of the plugin, memo typing and typo fix still work with it. Needs a UNIM change; until then Calc keys go into the composition in Korean mode |
+| Ctrl+key while a syllable is composing | Fixed in UNIM 0.5.0 (Linux): it commits the syllable and passes the key on, as usual Korean IMEs do. Before 0.5.0 UNIM reported the key consumed and the shortcut was lost (latched Ctrl+E in a memo with ㅇ composing) |
+| Keys with no text field focused | **UNIM bug**: its Qt plugin filters every key, even when no text input has focus, so FocusScope keys (shortcuts, Calc keys) went into the composition. One line in `filterEvent` (`if (!inputMethodAccepted()) return false;`) fixes it, with no Slint change (A/B: a Slint `ImEnabled` patch was not needed and was dropped); checked with a scratch build of the plugin, memo typing and typo fix still work with it. Fixed in UNIM by from104/unim#49 (merged to develop 2026-12-19, not in a tagged release as of 0.5.1); until a release carries it, Calc keys go into the composition in Korean mode with a released UNIM |
 | Scale on GNOME (Xft.dpi 240) | Qt takes 2.5, as winit did: 1.25× too big. `QT_SCALE_FACTOR=0.8` gives the right size; `choose_display_server` can set it the way it sets `WINIT_X11_SCALE_FACTOR` |
 | Release size, memo | winit only 15.73 MB → winit + Qt 15.93 MB (+0.2 MB). Qt 6 itself is a system library (Core, Gui, Widgets, DBus) |
 
@@ -76,7 +76,7 @@ renderer, KDE live session, GNOME live session.
   already depends on them (checked on gofu, unim 0.4.5), but it is a separate package.
 - Flatpak (built and run, 2026-12-03): runtime `org.kde.Platform` 6.10, UNIM's qt6 module built
   in the manifest from from104/unim d8dca28 with `packaging/flatpak/unim-qt6-input-method-accepted.patch`
-  (drop it once UNIM ships the fix), `--talk-name=org.atit.unim(.*)`. Checked with `flatpak build`
+  (same change as from104/unim#49; drop it once a UNIM release carries that PR), `--talk-name=org.atit.unim(.*)`. Checked with `flatpak build`
   on the bundle in an isolated session: with `QT_IM_MODULE=` (UNIM's global override) and the
   host's `QT_IM_MODULES="wayland;unim"`, Qt picks unim; typo fix English → 한글 and Korean typing
   land in a memo; Calc keys in Korean mode reach Calc. Bundle 19 MB; the KDE runtime is ~1.1 GB

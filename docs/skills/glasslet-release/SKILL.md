@@ -9,18 +9,29 @@ description: Glasslet Suite 릴리스 절차(버전 올림부터 게시·사이�
 
 ## 0. 범위와 승인
 
-- "릴리스 하자"는 1~9단계 전부에 대한 승인이다. devel·main push, 태그, 게시, 사이트 배포까지 포함한다. 단 사용자 데스크톱에서 앱을 띄우는 일과 실제 구글 로그인은 계정 주인(기현님)이 한다.
+- 승인 범위는 기현님이 정할 일이다(열린 결정). 0.4.4·0.4.5에서는 "릴리스 하자"를 1~9단계 승인으로 보고 진행했다. DEVELOP.md 8단계는 태그 전 승인을 따로 요구하므로, 정해지기 전에는 태그 직전에 한 번 확인한다. 사용자 데스크톱에서 앱을 띄우는 일, VM 로그인, 실제 구글 로그인은 기현님이 한다.
 - 범위: `git log --oneline vPREV..devel`. 로컬에만 있는 커밋(`git log origin/devel..devel`)은 먼저 push한다. 다른 저장소(UNIM 등)의 수정은 싣지 않는다.
 - 브랜치 쪽 변경이 devel에 없으면 `for b in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin refs/heads); do git rev-list --count devel..$b; done`로 빠진 수정이 없는지 본다.
-- 새 기능이 e2e 시나리오의 키를 바꿨으면(`tools/e2e/e2e.py`, `docs/E2E-TEST.md` 표) 함께 고친다. 0.4.5: Calc F2 제거로 시나리오를 Ctrl+,·F6으로 교체.
+- 새 기능이 e2e 시나리오의 키를 바꿨으면(`tools/e2e/e2e.py`, `docs/E2E-TEST.md` 표) 함께 고친다. 0.4.5: Calc F2 제거로 시나리오를 Ctrl+,·F6으로 교체, 새 키는 `shortcuts` 시나리오.
+- 실린 코드 변경은 agy로 교차 검증한다(아래 "교차 검증"). 0.4.5에서는 단축키 커밋에서 실제 버그(열린 창 뒤에서 단축키 실행 등)가 나와 태그 전에 고쳤다.
+
+## 교차 검증 (agy)
+
+```sh
+git show <커밋> -- '*.rs' '*.slint' > $S/d.diff
+agy -p "<무엇을 찾을지> Never run shell commands, never spawn subagents. ...$(cat $S/d.diff)" > $S/agy.out
+```
+- diff를 프롬프트에 그대로 넣고 셸 명령·서브에이전트를 금지한다(권한 거부로 멈춘다). 15~25분.
+- 고친 diff로 다시 돌려 "none"이 나올 때까지 반복한다. 0.4.5는 세 차례: 1차 버그 9건, 2차 Tab·F12·순서 회귀 5건, 3차 없음.
+- 대화 상자를 막는 가드는 Escape·Tab·Backtab을 통과시켜야 한다. F12(메모 즉시 가리기)는 언제나 동작해야 한다.
 
 ## 1. 경고와 테스트
 
 ```sh
-tools/warnings.sh        # 마지막 줄 warnings: 0. 15~25분. 끝나기 전에 Cargo.toml을 고치지 않는다
+tools/warnings.sh        # 마지막 줄 warnings: 0. 약 10~15분. 끝나기 전에 Cargo.toml을 고치지 않는다
 cargo test --workspace
 ```
-- 둘 다 오래 걸린다. 백그라운드로 돌리고 로그 파일의 `exit` 줄을 기다린다.
+- 백그라운드로 돌리고 로그 파일의 `exit` 줄을 기다린다. 코드를 고치면 둘 다 다시.
 - 경고는 원인을 고친다. `#[allow]`·`-A` 금지.
 
 ## 2. 버전 (예: 0.4.4 → 0.4.5)
@@ -70,16 +81,39 @@ gh run download <id> -D target-audit/pkg-<sha>
 
 | 형식 | 명령 | 기대 |
 |---|---|---|
-| deb | `tools/e2e/linux/run.sh ubuntu $P/glasslet-suite_*_amd64.deb target-audit/e2e-ubuntu-en` (+ `E2E_LANG=ko_KR.UTF-8` ko) | 39/39 |
-| rpm | `tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kwin` (KWin은 smoke 16/16), `COMPOSITOR=sway` 39/39 | |
-| Flatpak | CI 번들: `flatpak build-import-bundle $W/repo $P/*.flatpak` 뒤 `tools/e2e/linux/flatpak.sh $W` | 다섯 앱 실행, Calc 36, Todo N 저장 |
-| MSI | `python3 tools/e2e/windows/e2e-win.py $P/GlassletSuite-*.msi target-audit/e2e-win` | VM win11 |
-| APK | 에뮬레이터 `glasslet35` 띄우고 `tools/e2e/android/e2e-android.py emulator-5560 <APK_DIR> target-audit/e2e-android` | 21/21 |
+CI artifact 배치: `$P/linux/*.deb`, `$P/linux/*.rpm`, `$P/flatpak/*.flatpak`, `$P/windows/*.msi`.
+
+| 형식 | 명령 | 0.4.5 결과 |
+|---|---|---|
+| deb | `E2E_LANG=ko_KR.UTF-8 tools/e2e/linux/run.sh ubuntu $P/linux/glasslet-suite_*_amd64.deb target-audit/e2e-ubuntu-ko`, 영어는 `E2E_LANG` 없이 | 55/55 각각, 한 번에 약 5분 |
+| rpm | `COMPOSITOR=sway tools/e2e/linux/run.sh fedora $P/linux/*.rpm …-sway`, KWin은 `COMPOSITOR` 없이(자동 smoke) | sway 55/55, KWin 16/16 |
+| Flatpak | 아래 | 다섯 앱 실행, Calc 36, Todo N 저장 |
+| MSI | VM 로그인 뒤 `python3 tools/e2e/windows/e2e-win.py $P/windows/GlassletSuite-*.msi target-audit/e2e-win` | |
+| APK | 아래 | 21/21 |
+
+Flatpak: 런타임은 이전 시험 저장소에서 `pull-local`로 가져오면 몇 초다(새로 복사하면 15분 넘음).
+```sh
+W=$PWD/target-audit/fp-ciNEW; mkdir -p $W && ostree --repo=$W/repo init --mode=archive-z2
+ostree --repo=$W/repo pull-local target-audit/fp-ciPREV/repo runtime/org.kde.Platform/x86_64/6.10 runtime/org.freedesktop.Platform.GL.default/x86_64/25.08
+flatpak build-import-bundle $W/repo $P/flatpak/GlassletSuite-NEW-x86_64.flatpak
+tools/e2e/linux/flatpak.sh $W
+FLATPAK_USER_DIR=$W/user flatpak --user info io.github.from104.glasslet | grep Version
+```
+
+APK: `adb`는 PATH에 없다.
+```sh
+setsid -f ~/Android/Sdk/emulator/emulator -avd glasslet35 -port 5560 -gpu host -no-audio -no-window
+PATH=$HOME/Android/Sdk/platform-tools:$PATH python3 tools/e2e/android/e2e-android.py emulator-5560 ~/work/glasslet-apk-out/NEW target-audit/e2e-android
+~/Android/Sdk/platform-tools/adb -s emulator-5560 emu kill   # 끝나면
+```
+
+내장 구글 클라이언트: deb는 `dpkg-deb -x` 뒤, APK는 zip 안의 `.so`, Flatpak은 `$W/user/.../files/bin/glasslet-day`에서 `apps.googleusercontent.com` 바이트 수를 센다(`grep`은 ugrep 별칭이라 바이너리에 수를 내지 않는다. python으로 센다). MSI·rpm·flatpak 파일 자체는 압축이라 0이 정상.
 
 함정:
 - e2e는 모두 격리 안에서 돈다(컨테이너, `tools/iso/iso.sh`, 별도 `FLATPAK_USER_DIR`). 사용자 데스크톱·UNIM에 닿지 않게 한다. 끝나면 띄운 프로세스를 PID로 끄고 `pgrep -a unim` 확인.
 - KDE 런타임 첫 복사는 15분 넘게 걸린다.
-- Windows VM: 기현님 스티커 메모가 있다(스크립트가 창을 최소화). 잠금 화면이면 멈춘다. 해제는 기현님만.
+- Windows VM: 꺼져 있으면 `virsh start win11`. PIN 잠금 화면으로 뜨고 로그인은 기현님만 한다. 로그인 전에는 설치와 CLI만 통과하고 앱 실행은 모두 FAIL(`starts and stays []`)이다. 켜자마자 기현님께 로그인을 요청한다. 데스크톱에 기현님 스티커 메모가 있다(스크립트가 창을 최소화).
+- wtype는 호출이 끝날 때마다 창의 포커스를 뺏고 돌려준다. 돌아온 포커스는 대화 상자(팁 등)가 아니라 창으로 가서, 다음 호출의 Esc가 대화 상자에 닿지 않는다. 한 대화 상자 안의 키는 한 번의 `keys()`에 넣는다.
 - Android 입력기는 영문을 한글로 조합한다. 시험 글은 숫자와 괄호만.
 - `install.sh`를 gofu 자체에서 돌리지 않는다(설치된 판을 덮는다).
 - 결과에서 FAIL·NOTE는 시험 도구 탓과 앱 탓을 가린다. 앱 탓이면 고치고 1단계부터 다시.
@@ -87,7 +121,7 @@ gh run download <id> -D target-audit/pkg-<sha>
 ## 7. 실제 계정 로그인과 동기화
 
 - 계정 주인이 설치한 패키지(gofu deb 등)에서 직접 한다. 시험 세션은 로그인·동기화를 누르지 않는다.
-- gofu에 새 deb 설치: 받은 deb의 해시를 확인하고 `sudo apt install ./…deb`. 앱 재시작과 동기화 확인은 기현님에게 요청한다.
+- gofu에 새 deb 설치: e2e가 통과한 CI deb를 `sudo -n apt-get install -y ./…deb`(gofu는 암호 없는 sudo). 설치 전 `pgrep -a glasslet`로 떠 있는 앱을 확인한다. 앱을 열고 F5(지금 동기화)를 누르는 일은 기현님께 요청한다. 대체 근거(같은 코드의 다른 빌드)로 넘기지 않는다.
 - 결과를 CHANGELOG「확인 환경」과 ROADMAP 7단계에 적는다. 못 했으면 「미확인」에 적는다.
 
 ## 8. 태그와 게시
@@ -97,7 +131,7 @@ git checkout main && git merge --ff-only devel && git push origin main && git ch
 git tag -a vNEW -m "Glasslet NEW" && git push origin vNEW
 gh run watch $(gh run list --workflow release.yml -L 1 --json databaseId -q '.[0].databaseId') --exit-status
 packaging/android/release-apks.sh vNEW --no-build   # 6에서 시험한 APK면 --no-build
-gh release view vNEW --json assets -q '.assets[].name'    # 10개: deb rpm flatpak msi zip? APK 5 SHA256SUMS
+gh release view vNEW --json assets -q '.assets[].name'    # 자산 목록을 이전 릴리스와 비교
 gh release download vNEW -D target-audit/rel-NEW && (cd target-audit/rel-NEW && sha256sum -c SHA256SUMS)
 ```
 - `--no-build`를 쓰려면 `mobile/<앱>/.../app-release.apk`가 6단계에서 시험한 그 파일이어야 한다(그 뒤 다시 빌드하지 않는다).
@@ -105,7 +139,7 @@ gh release download vNEW -D target-audit/rel-NEW && (cd target-audit/rel-NEW && 
 
 ## 9. 한 줄 설치와 사이트
 
-- `install.sh`·`install.ps1`은 최신 릴리스를 스스로 찾는다. 확인: `docker run --rm ubuntu:26.04 sh -c 'apt-get update -qq && apt-get install -yqq curl >/dev/null && curl -fsSL https://glasslet.atit.app/install.sh | sh && dpkg -s glasslet-suite | grep Version'`.
+- `install.sh`·`install.ps1`은 최신 릴리스를 스스로 찾는다. 깨끗한 Ubuntu 컨테이너에서 `curl -fsSL https://glasslet.atit.app/install.sh | sh` 뒤 `dpkg -s glasslet-suite`의 Version을 본다. gofu 자체에서는 돌리지 않는다.
 - `skills/glasslet`이 바뀌었으면 `tools/install/pin-skill.sh vNEW`, 커밋.
 - 사이트 `~/work/atit-inc/glasslet-site/`: 먼저 `~/backup/glasslet-site-YYYYMMDD-NEW/`에 백업. `public/` 안의 판 번호(히어로 kicker, 설치 탭 파일 이름, 소식 카드)를 NEW로, 네 스크립트를 `public/`에 다시 복사, `npx wrangler deploy`. 배포 버전 id와 롤백 id를 기록한다.
 

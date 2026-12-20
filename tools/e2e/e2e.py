@@ -575,13 +575,14 @@ def shortcuts():
     p = start("clock", wait=4)
     keys("?")
     shot("keys-clock-help")
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("keys-clock-f6")
-    check("keys.clock-f6", "clock", "F6 opens the short tips", find("clock", "Short tips") or find("clock", "짧은 팁"))
+    # Ctrl+N before F6: the tips take the keys, and the focus wtype gives back
+    # between calls goes to the window, not to the tips (Esc would miss them).
     keys(("k", "Escape"), ("m", "ctrl", "n"))
     time.sleep(0.5)
     shot("keys-clock-ctrl-n")
-    keys(("k", "Escape"))
+    keys(("k", "Escape"), ("k", "F6"))
+    shot("keys-clock-f6")
+    check("keys.clock-f6", "clock", "F6 opens the short tips", find("clock", "Short tips") or find("clock", "짧은 팁"))
     alive("clock", p)
     stop(p)
 

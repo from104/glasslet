@@ -1240,6 +1240,7 @@ fn open_quick(app: &Shared, mode: &str) {
     {
         let mut a = app.borrow_mut();
         a.quick_mode = mode.into();
+        a.ui.set_quick_kind(mode.split(':').next().unwrap_or(mode).into());
         a.ui.set_day_open(false);
         // The side panel would cover the line (rename from its menu, agy Day #11).
         if a.ui.get_panel_mode() {
@@ -1503,6 +1504,7 @@ fn quick_done(app: &Shared, ok: bool) {
             None => {
                 let mut a = app.borrow_mut();
                 a.quick_mode = "add".into();
+                a.ui.set_quick_kind("add".into());
                 a.ui.set_quick_open(false);
                 a.ui.invoke_focus_keys();
             }
@@ -1520,6 +1522,7 @@ fn quick_done(app: &Shared, ok: bool) {
         {
             let mut a = app.borrow_mut();
             a.quick_mode = "add".into();
+            a.ui.set_quick_kind("add".into());
             a.ui.set_quick_text(SharedString::new());
             a.ui.set_quick_open(false);
         }
@@ -1539,6 +1542,7 @@ fn quick_done(app: &Shared, ok: bool) {
                     set_view(app, &v);
                 }
                 app.borrow_mut().quick_mode = "add".into();
+                app.borrow().ui.set_quick_kind("add".into());
             } else {
                 app.borrow_mut().search.clear();
                 app.borrow().ui.set_quick_text(SharedString::new());

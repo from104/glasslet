@@ -359,6 +359,8 @@ export component DayWindow inherits Window {
     in-out property <bool> quick-open;
     in-out property <string> quick-text;
     in property <bool> quick-secret;
+    // What the line is for: add, search, rename, dav-url, dav-user, dav-pw.
+    in property <string> quick-kind: "add";
     in property <bool> quick-plain: true; // the add example shows when empty
     // Cloud sync (§31.8): 0 no accounts, 1 syncing, 2 fine, 3 failed.
     in property <int> sync-state;
@@ -959,7 +961,8 @@ export component DayWindow inherits Window {
                             visible: root.quick-text == "" && root.quick-plain;
                         }
                         quick-field := TextInput {
-                            accessible-label: @tr("Quick add");
+                            // The screen reader names what the line is for now, not always "Quick add".
+                            accessible-label: root.quick-kind == "search" ? @tr("Search") : root.quick-kind != "add" && root.quick-hint != "" ? root.quick-hint : @tr("Quick add");
                             x: 36px;
                             width: parent.width - 44px;
                             height: parent.height;

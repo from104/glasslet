@@ -1302,13 +1302,27 @@ pub fn wire(app: &Shared) {
     });
     // Focus lost: pop-ups close (UX §1).
     let weak = ui.as_weak();
-    wire_os_modifiers(&ui, move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_menu_open(false);
-            ui.set_popup_open(false);
-            ui.set_glass_open(false);
-        }
-    });
+    let back = ui.as_weak();
+    wire_os_modifiers(
+        &ui,
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_menu_open(false);
+                ui.set_popup_open(false);
+                ui.set_glass_open(false);
+            }
+        },
+        // Focus back with the tips open: the keys go to them again, not
+        // nowhere (Esc missed the tips). Other fields keep their focus.
+        move || {
+            if let Some(ui) = back.upgrade()
+                && ui.get_tips_open()
+                && ui.get_confirm_id().is_empty()
+            {
+                ui.invoke_focus_keys();
+            }
+        },
+    );
     ui.window().on_close_requested({
         let up = up.clone();
         move || {

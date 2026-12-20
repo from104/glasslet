@@ -100,8 +100,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Shortcut bugs from the agy review fixed (shortcuts acting behind open dialogs and menus, held Clock Ctrl+N, Memo read-only F5)
 - [x] Release steps 1 to 6: version, docs, CI test build (505cbae), install tests (deb, rpm, Flatpak, MSI, APK)
 - [x] Release step 7: on gofu's 0.4.5 deb, 기현님 synced Day, Todo and Memo with F5 on a real account without error
-- [ ] The Day search bar's screen-reader name reads "Quick add"
-- [ ] Clock and others: after the window loses and regains focus, open tips miss Esc (since 0.4.4)
+- [x] The Day search bar's screen-reader name reads "Quick add" (fixed after 0.4.5)
+- [x] Clock: after the window loses and regains focus, open tips miss Esc (since 0.4.4, fixed after 0.4.5; the other four apps were fine)
 - [x] Release steps 8 to 9: tag and publish (2026-12-20), one-line install (clean Ubuntu container, 0.4.5), site text and key guide for 0.4.5. Skill unchanged, pin stays v0.4.3
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

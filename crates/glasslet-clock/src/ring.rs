@@ -498,7 +498,7 @@ fn show_ring(app: &Shared) {
                 }
             }
         });
-        wire_os_modifiers(&r, || {});
+        wire_os_modifiers(&r, || {}, || {});
         let _ = r.show();
         let weak = r.as_weak();
         slint::Timer::single_shot(Duration::from_millis(30), move || {

@@ -297,11 +297,18 @@ pub fn after_show<C: ComponentHandle + 'static>(ui: &C) {
 }
 
 /// Sticky keys reach Slint (UX §3) through the shell's window hook, which
-/// also tells when the window loses the keys.
-pub fn wire_os_modifiers<C: ComponentHandle>(ui: &C, on_blur: impl Fn() + 'static) {
+/// also tells when the window loses the keys (`on_blur`) and takes them
+/// back (`on_focus`).
+pub fn wire_os_modifiers<C: ComponentHandle>(
+    ui: &C,
+    on_blur: impl Fn() + 'static,
+    on_focus: impl Fn() + 'static,
+) {
     crate::platform::native::on_event(ui.window(), move |_, ev| {
-        if *ev == crate::platform::native::Event::Focused(false) {
-            on_blur();
+        match *ev {
+            crate::platform::native::Event::Focused(false) => on_blur(),
+            crate::platform::native::Event::Focused(true) => on_focus(),
+            _ => {}
         }
         false
     });

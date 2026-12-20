@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for.
+- Clock: with the short tips open, after the window lost and regained the focus, keys went nowhere and Esc did not close the tips (since 0.4.4).
+
 ## [0.4.5] 2026-12-20
 
 Changes since 0.4.4. One shortcut scheme across the five apps (F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help), and shortcuts no longer act behind an open dialog or menu. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

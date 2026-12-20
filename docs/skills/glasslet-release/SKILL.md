@@ -9,7 +9,7 @@ description: Glasslet Suite 릴리스 절차(버전 올림부터 게시·사이�
 
 ## 0. 범위와 승인
 
-- 승인 범위는 기현님이 정할 일이다(열린 결정). 0.4.4·0.4.5에서는 "릴리스 하자"를 1~9단계 승인으로 보고 진행했다. DEVELOP.md 8단계는 태그 전 승인을 따로 요구하므로, 정해지기 전에는 태그 직전에 한 번 확인한다. 사용자 데스크톱에서 앱을 띄우는 일, VM 로그인, 실제 구글 로그인은 기현님이 한다.
+- "릴리스 하자"는 1~7단계와 9단계 승인이다. 태그 직전에는 항상 기현님께 한 번 더 확인을 받는다(기현님 결정, 2026-12-20, DEVELOP.md 8단계). 사용자 데스크톱에서 앱을 띄우는 일, VM 로그인, 실제 구글 로그인은 기현님이 한다.
 - 범위: `git log --oneline vPREV..devel`. 로컬에만 있는 커밋(`git log origin/devel..devel`)은 먼저 push한다. 다른 저장소(UNIM 등)의 수정은 싣지 않는다.
 - 브랜치 쪽 변경이 devel에 없으면 `for b in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin refs/heads); do git rev-list --count devel..$b; done`로 빠진 수정이 없는지 본다.
 - 새 기능이 e2e 시나리오의 키를 바꿨으면(`tools/e2e/e2e.py`, `docs/E2E-TEST.md` 표) 함께 고친다. 0.4.5: Calc F2 제거로 시나리오를 Ctrl+,·F6으로 교체, 새 키는 `shortcuts` 시나리오.

@@ -95,6 +95,12 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Release step 7: real-account sync without error on gofu from a deb of the same code (0.4.3 version string); a real sync on the 0.4.4 deb not checked
 - [x] Release steps 8 to 9: tag and publish (2026-12-18), one-line install (clean Ubuntu container). Skill unchanged, pin stays v0.4.3
 
+## 0.4.5: one shortcut scheme (2026-12-20)
+- [x] One shortcut scheme across the five apps (docs/SHORTCUTS.md): F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help. Calc F2 and `q` removed
+- [ ] Release steps 1 to 6: version, docs, CI test build, install tests
+- [ ] Release step 7: real-account sign-in
+- [ ] Release steps 8 to 9: tag and publish, one-line install
+
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
 - [x] Android: several files at once (`SEND_MULTIPLE`, the first 10, 2026-12-13)

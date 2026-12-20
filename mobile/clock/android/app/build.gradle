@@ -11,8 +11,8 @@ android {
         applicationId "io.github.from104.glasslet.clock"
         minSdk 30
         targetSdk 36
-        versionCode 8
-        versionName "0.4.4"
+        versionCode 9
+        versionName "0.4.5"
     }
     // The Suite's release key (MOBILE-DESIGN D14, QCalc's my-release-key.jks),
     // from MY_JKS_* in the environment (build.sh reads ~/work/qcalc/.env).

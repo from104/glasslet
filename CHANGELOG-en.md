@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.5] 2026-12-20
+
+Changes since 0.4.4. One shortcut scheme across the five apps (F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+
+Checked on: TBD
+
 ### Changed
 - Shortcuts unified across the five apps (docs/SHORTCUTS.md). F5 syncs now, F6 shows the short tips. Calc, Memo and Clock moved tips from F5 to F6.
 - Calc: F2 (About) and `q` (quit) removed. About opens from the menu.

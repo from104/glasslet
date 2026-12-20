@@ -46,7 +46,7 @@ tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kw
 
 | 시나리오 | 하는 일 |
 |---|---|
-| `calc` | `12*3`, `1/3`, 기록(y), 모드 탭, 색조(p), 설정(F3), 정보(F2), 다시 켜도 결과 유지 |
+| `calc` | `12*3`, `1/3`, 기록(y), 모드 탭, 색조(p), 설정(F3, Ctrl+,), 팁(F6), 다시 켜도 결과 유지 |
 | `memo` | Ctrl+N과 입력 → .md 생성, Ctrl+E, CLI `ls`·`new`·`lock`(암호문 확인)·`show`(종료 코드 4), 목록에서 잠긴 본문 숨김 |
 | `memolock` | 메모 창 ⋮을 마우스로 → 잠그기 → 암호 두 번 → 복구 키, 파일이 암호문인지 |
 | `clock` | 시계판 F 세 번, CLI `clock face`, F1 키 목록 |

@@ -8,6 +8,12 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+## [0.4.5] 2026-12-20
+
+0.4.4 이후 변경. 다섯 앱 단축키 통일(F5 지금 동기화, F6 팁, Ctrl+, 설정, Ctrl+F 검색, Ctrl+N 새로 만들기, `?` 도움말). 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+
+확인 환경: TBD
+
 ### 변경
 - 다섯 앱 단축키 통일 (docs/SHORTCUTS.md). F5는 지금 동기화, F6은 짧은 팁. Calc·Memo·Clock의 팁 키를 F5에서 F6으로 옮김.
 - Calc: F2(정보)와 `q`(끝내기) 제거. 정보는 메뉴에서 연다.

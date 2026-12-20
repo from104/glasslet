@@ -8,6 +8,7 @@ Goals, in order: pretty, powerful, small, fast.
 - **Glasslet Suite** (`docs/SUITE-PLAN.md`): one workspace, an app per binary. What every app shares goes in `glasslet-shell` (Rust: window, config folders, time) or `glasslet-ui` (Slint parts, imported as `"@glasslet-ui/…"`), never in an app crate.
 - **QCalc is the oracle.** Port behaviour from `~/work/qcalc/src/core/calculator` and its `__tests__`. Where QCalc has a bug, fix it here, note it in ROADMAP.md and ROADMAP-en.md, and add a test.
 - **Colours come from `Look`** (`glasslet-ui/ui/base.slint`, docs/LIGHT-THEME-DESIGN.md): ink and veils are `Look.fg.with-alpha(…)`, never `#ffffff`, so light and dark both work. Check new UI in both (`GLASSLET_SYSTEM_LOOK=light|dark`).
+- **Design changes go to the design system first** (기현님, 2026-12-20): edit the claude.ai artifact https://claude.ai/artifact/HXqr7hEnSxgu5ihxb2btk7 (Design System type), then bring `docs/design-system/` and the code in line.
 - **Glass is drawn.** Use translucent fills, gradients and radial light spots. Never depend on compositor blur.
 - **Size matters.** Check `target/release/glasslet-calc` after adding a dependency or font.
 - **Renderer.** FemtoVG (OpenGL) first, because the frameless window is truly see-through (alpha) and the software renderer cannot do that (softbuffer has no alpha); software stays as the fallback. Measured: +0.67 MB.

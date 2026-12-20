@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Changes since 0.4.4. One shortcut scheme across the five apps (F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help), and shortcuts no longer act behind an open dialog or menu. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-Checked on: TBD
+Checked on: packages from the release CI test build (505cbae), installed and driven (`docs/E2E-TEST.md`, with the new `shortcuts` scenario). deb in Ubuntu containers (Korean and English, 55/55 each), rpm in Fedora containers (sway 55/55, KWin 16/16), the CI Flatpak bundle in a separate installation (0.4.5, five apps start, Calc 12×3=36, Todo N saves), the five APKs built with the release key on an Android emulator API 35 (21/21, all 0.4.5). MSI on a Windows 11 VM (install, five apps start, CLI 12×3=36, Todo N then typing saves, 13/13). The built-in Google client is in the deb, Flatpak and APKs. The shortcut fixes went through three agy review rounds (no finding in the last). On gofu, with this deb installed, 기현님 pressed F5 in Day, Todo and Memo on a real Google account: no error (2026-12-20). Not checked: Google sign-in and sync on a real phone, real GNOME and KDE sessions, the screen-reader name of the Day search bar (read as "Quick add").
 
 ### Changed
 - Shortcuts unified across the five apps (docs/SHORTCUTS.md). F5 syncs now, F6 shows the short tips. Calc, Memo and Clock moved tips from F5 to F6.

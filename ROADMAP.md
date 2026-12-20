@@ -97,8 +97,11 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 
 ## 0.4.5: 단축키 통일 (2026-12-20)
 - [x] 다섯 앱 단축키 통일(docs/SHORTCUTS.md): F5 지금 동기화, F6 팁, Ctrl+, 설정, Ctrl+F 검색, Ctrl+N 새로 만들기, `?` 도움말. Calc F2·`q` 제거
-- [ ] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험
-- [ ] 릴리스 절차 7단계: 실제 계정 로그인
+- [x] agy 교차 검증에서 나온 단축키 버그 수정(열린 창·메뉴 뒤에서 단축키 실행, Clock Ctrl+N 반복, Memo 읽기 전용 F5)
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드(505cbae), 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [x] 릴리스 절차 7단계: gofu 0.4.5 deb에서 기현님 실제 계정 Day·Todo·Memo F5 동기화 오류 없음
+- [ ] Day 검색 줄의 접근성 이름이 「빠른 추가」로 읽힘
+- [ ] Clock 등: 창이 포커스를 잃었다 돌아오면 열린 팁 창이 Esc를 못 받음(0.4.4부터)
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)

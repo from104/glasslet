@@ -97,8 +97,11 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 
 ## 0.4.5: one shortcut scheme (2026-12-20)
 - [x] One shortcut scheme across the five apps (docs/SHORTCUTS.md): F5 sync now, F6 tips, Ctrl+, settings, Ctrl+F search, Ctrl+N new, `?` help. Calc F2 and `q` removed
-- [ ] Release steps 1 to 6: version, docs, CI test build, install tests
-- [ ] Release step 7: real-account sign-in
+- [x] Shortcut bugs from the agy review fixed (shortcuts acting behind open dialogs and menus, held Clock Ctrl+N, Memo read-only F5)
+- [x] Release steps 1 to 6: version, docs, CI test build (505cbae), install tests (deb, rpm, Flatpak, MSI, APK)
+- [x] Release step 7: on gofu's 0.4.5 deb, 기현님 synced Day, Todo and Memo with F5 on a real account without error
+- [ ] The Day search bar's screen-reader name reads "Quick add"
+- [ ] Clock and others: after the window loses and regains focus, open tips miss Esc (since 0.4.4)
 - [ ] Release steps 8 to 9: tag and publish, one-line install
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

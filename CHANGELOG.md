@@ -12,7 +12,7 @@ Glasslet의 주요 변경 사항 기록.
 
 0.4.4 이후 변경. 다섯 앱 단축키 통일(F5 지금 동기화, F6 팁, Ctrl+, 설정, Ctrl+F 검색, Ctrl+N 새로 만들기, `?` 도움말)과 창·메뉴가 열린 동안 단축키가 뒤에서 실행되던 문제 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-확인 환경: TBD
+확인 환경: 릴리스 CI 시험 빌드(505cbae)의 패키지를 설치한 실기 시험(`docs/E2E-TEST.md`, 새 단축키 시나리오 `shortcuts` 포함). deb는 Ubuntu 컨테이너(한국어·영어 각각 55/55), rpm은 Fedora 컨테이너(sway 55/55, KWin 16/16), Flatpak은 CI 번들을 별도 설치(0.4.5, 다섯 앱 실행, Calc 12×3=36, Todo N 저장), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(21/21, 모두 0.4.5). MSI는 Windows 11 VM(설치, 다섯 앱 실행, CLI 12×3=36, Todo N 직후 입력 저장, 13/13). deb·Flatpak·APK에 내장 구글 클라이언트 확인. 단축키 수정은 agy 교차 검증 세 차례(마지막 차례 문제 없음). gofu에 설치한 이 deb에서 기현님이 실제 구글 계정으로 Day·Todo·Memo F5 동기화 오류 없음 확인(2026-12-20). 미확인: 실제 휴대폰의 구글 로그인과 동기화, 실제 GNOME·KDE 세션, Day 검색 줄의 접근성 이름(「빠른 추가」로 읽힘).
 
 ### 변경
 - 다섯 앱 단축키 통일 (docs/SHORTCUTS.md). F5는 지금 동기화, F6은 짧은 팁. Calc·Memo·Clock의 팁 키를 F5에서 F6으로 옮김.

@@ -194,6 +194,7 @@ pub fn sync_calendar(
     remote: &mut dyn Remote,
     link: &Link,
     cs: &mut CalState,
+    hold: &BTreeSet<String>,
     now: i64,
 ) -> Report {
     let mut rep = Report::default();
@@ -325,6 +326,10 @@ pub fn sync_calendar(
             .collect();
         let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
         for (uid, text) in local {
+            if hold.contains(&uid) {
+                again = true;
+                continue;
+            }
             let h = hash(&text);
             let st = cs.items.get(&uid).cloned();
             if st.as_ref().is_some_and(|s| s.hash == h) {
@@ -383,6 +388,10 @@ pub fn sync_calendar(
             if unreadable || unsure(&uid) {
                 continue;
             }
+            if hold.contains(&uid) {
+                again = true;
+                continue;
+            }
             let st = cs.items.get(&uid).cloned().unwrap_or_default();
             match remote.delete(&link.remote, &st.href, Some(&st.etag)) {
                 Ok(()) | Err(RemoteError::Gone) => {
@@ -414,6 +423,98 @@ pub fn sync_calendar(
     rep
 }
 
+/// Events moved here from one calendar of the account to another go as
+/// moves, before the calendars' own rounds: Google refuses a new event with
+/// an iCalUID it already has in another calendar (403), and a move keeps the
+/// one event. The state goes with the event, so the rounds below send only
+/// a changed text. Never when either side is unsure: a duplicate UID, a
+/// calendar with unreadable files, or the UID in more than one other place.
+/// A move that failed is held: neither created there nor deleted here this
+/// time, so a refused move never loses the event on the server.
+fn move_between(
+    store: &Store,
+    acc: &Account,
+    remote: &mut dyn Remote,
+    state: &mut State,
+) -> (Report, BTreeSet<String>) {
+    let mut rep = Report::default();
+    let mut hold = BTreeSet::new();
+    let unreadable = |cal: &str| {
+        store
+            .cal(cal)
+            .is_some_and(|c| store.problems.iter().any(|(f, _)| f.starts_with(&c.dir)))
+    };
+    let links: Vec<&Link> = acc
+        .calendars
+        .iter()
+        .filter(|l| !l.read_only && store.cal(&l.local).is_some() && !unreadable(&l.local))
+        .collect();
+    let has = |uid: &str, cal: &str| {
+        store
+            .items
+            .iter()
+            .any(|i| i.event.uid == uid && i.cal == cal)
+    };
+    let mut moves = Vec::new();
+    for from in &links {
+        let Some(cs) = state.cals.get(&from.remote) else {
+            continue;
+        };
+        for uid in cs.items.keys() {
+            if has(uid, &from.local) || store.is_conflict(&from.local, uid) {
+                continue;
+            }
+            let to: Vec<&&Link> = links
+                .iter()
+                .filter(|t| {
+                    t.remote != from.remote
+                        && has(uid, &t.local)
+                        && !store.is_conflict(&t.local, uid)
+                        && !state
+                            .cals
+                            .get(&t.remote)
+                            .is_some_and(|c| c.items.contains_key(uid))
+                })
+                .collect();
+            if let [to] = to[..] {
+                moves.push((from.remote.clone(), to.remote.clone(), uid.clone()));
+            }
+        }
+    }
+    for (from, to, uid) in moves {
+        let Some(st) = state
+            .cals
+            .get(&from)
+            .and_then(|c| c.items.get(&uid))
+            .cloned()
+        else {
+            continue;
+        };
+        match remote.move_to(&from, &st.href, &to, &uid) {
+            Ok(Some((href, etag))) => {
+                if let Some(c) = state.cals.get_mut(&from) {
+                    c.items.remove(&uid);
+                }
+                state.cals.entry(to).or_default().items.insert(
+                    uid,
+                    crate::account::ItemState {
+                        href,
+                        etag,
+                        hash: st.hash,
+                    },
+                );
+                rep.pushed += 1;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                rep.remote_error(&uid, &e);
+                hold.insert(uid);
+            }
+        }
+    }
+    (rep, hold)
+}
+
 /// Syncs every linked calendar of an account (new remote calendars are
 /// linked first).
 pub fn sync_account(
@@ -434,6 +535,8 @@ pub fn sync_account(
             return rep;
         }
     }
+    let (moved, hold) = move_between(store, acc, remote, state);
+    rep.add(moved);
     for link in acc.calendars.clone() {
         if store.cal(&link.local).is_none() {
             // The local calendar was removed: stop syncing it, for good.
@@ -445,7 +548,7 @@ pub fn sync_account(
             continue;
         }
         let cs = state.cals.entry(link.remote.clone()).or_default();
-        rep.add(sync_calendar(store, remote, &link, cs, now));
+        rep.add(sync_calendar(store, remote, &link, cs, &hold, now));
     }
     if rep.errors.is_empty() {
         state.last_ok = now;
@@ -900,6 +1003,132 @@ mod tests {
             Err(glasslet_day_core::store::WriteError::Usage(_))
         ));
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Google's rule over [`Multi`]: one event per iCalUID, so a new event
+    /// with an iCalUID another calendar has is refused (403); a move works,
+    /// or is refused too when `refuse_move`.
+    #[derive(Default)]
+    struct OneUid {
+        srv: Multi,
+        refuse_move: bool,
+        log: Vec<String>,
+    }
+
+    fn refused() -> RemoteError {
+        RemoteError::Net(NetError::Status(403, "forbidden".into()))
+    }
+
+    impl Remote for OneUid {
+        fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
+            self.srv.calendars()
+        }
+        fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
+            self.srv.changes(cal, token)
+        }
+        fn put(
+            &mut self,
+            cal: &str,
+            href: Option<&str>,
+            etag: Option<&str>,
+            uid: &str,
+            ics: &str,
+        ) -> Result<(String, String), RemoteError> {
+            self.log.push(format!("put {cal}"));
+            let elsewhere = self
+                .srv
+                .cals
+                .iter()
+                .any(|(c, f)| c != cal && f.items.values().any(|(_, i)| uid_of(i) == uid));
+            if href.is_none() && elsewhere {
+                return Err(refused());
+            }
+            self.srv.put(cal, href, etag, uid, ics)
+        }
+        fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
+            self.log.push(format!("delete {cal}"));
+            self.srv.delete(cal, href, etag)
+        }
+        fn move_to(
+            &mut self,
+            from: &str,
+            href: &str,
+            to: &str,
+            _uid: &str,
+        ) -> Result<Option<(String, String)>, RemoteError> {
+            self.log.push(format!("move {from} {to}"));
+            if self.refuse_move {
+                return Err(refused());
+            }
+            let f = self.srv.cals.get_mut(from).ok_or(RemoteError::Gone)?;
+            let (_, ics) = f.items.get(href).cloned().ok_or(RemoteError::Gone)?;
+            f.server_delete(href);
+            let t = self.srv.cals.get_mut(to).ok_or(RemoteError::Gone)?;
+            t.server_put(href, &ics);
+            Ok(Some((href.to_string(), t.items[href].0.clone())))
+        }
+    }
+
+    /// An event moved here to another calendar of the account goes as one
+    /// move (Google refuses a second event with its iCalUID: 2026-12-21,
+    /// 403 on every sync); a refused move loses nothing on the server.
+    #[test]
+    fn moved_to_another_calendar_is_one_move() {
+        for refuse_move in [false, true] {
+            let base =
+                std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+            let mut store = Store::load(Roots::under(&base));
+            let mut acc = account("a");
+            let mut state = State::default();
+            let mut srv = OneUid {
+                refuse_move,
+                ..OneUid::default()
+            };
+            let mut room = Fake::default();
+            room.server_put("/cal/x.ics", &ics("x@google.com", "Project"));
+            srv.srv.cals.insert("room".into(), room);
+            srv.srv.cals.insert("team".into(), Fake::default());
+            sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+            let local = |c: &str| {
+                acc.calendars
+                    .iter()
+                    .find(|l| l.remote == c)
+                    .unwrap()
+                    .local
+                    .clone()
+            };
+            let (room, team) = (local("room"), local("team"));
+            store
+                .move_to_cal(&key(&room, "x@google.com"), &team, 0)
+                .unwrap();
+            srv.log.clear();
+            let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+            let on = |srv: &OneUid, c: &str| srv.srv.cals[c].items.contains_key("/cal/x.ics");
+            if refuse_move {
+                assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+                assert_eq!(srv.log, ["move room team"], "held: no create, no delete");
+                assert!(on(&srv, "room") && !on(&srv, "team"));
+                continue;
+            }
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            // The move, then at most the moved copy's text (as it reads here).
+            assert_eq!(srv.log[0], "move room team");
+            assert!(
+                srv.log[1..].iter().all(|l| l == "put team"),
+                "{:?}",
+                srv.log
+            );
+            assert!(!on(&srv, "room") && on(&srv, "team"));
+            // Settled: nothing more to send, and the event stays in team here.
+            srv.log.clear();
+            let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert_eq!((r.pushed, r.removed_here), (0, 0));
+            assert!(srv.log.is_empty(), "{:?}", srv.log);
+            assert!(store.item(&key(&team, "x@google.com")).is_some());
+            assert!(store.item(&key(&room, "x@google.com")).is_none());
+            let _ = std::fs::remove_dir_all(base);
+        }
     }
 
     /// A state written before v2 skipped such events while its token moved

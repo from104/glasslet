@@ -759,6 +759,45 @@ impl Remote for Google<'_> {
             _ => Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
         }
     }
+
+    /// `events.move`: Google keeps an event's iCalUID for its one event, so
+    /// a new event with that iCalUID in another calendar is refused (403).
+    fn move_to(
+        &mut self,
+        from: &str,
+        href: &str,
+        to: &str,
+        uid: &str,
+    ) -> Result<Option<(String, String)>, RemoteError> {
+        let (st, v) = self.call(
+            "POST",
+            &format!(
+                "{API}/calendars/{}/events/{}/move?destination={}",
+                pct(from),
+                pct(href),
+                pct(to)
+            ),
+            None,
+            &[],
+        )?;
+        match st {
+            200..=299 => {}
+            404 | 410 => return Err(RemoteError::Gone),
+            _ => return Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
+        }
+        let id = v
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or(href)
+            .to_string();
+        let group = self.series(to, uid)?;
+        let etag = group
+            .iter()
+            .find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str()))
+            .map(|m| group_etag(&group, m))
+            .unwrap_or_default();
+        Ok(Some((id, etag)))
+    }
 }
 
 impl Google<'_> {

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. A refused move neither creates nor deletes anything that round, so the event on the server is not lost.
 - Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds.
 - Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for.
 - Clock: with the short tips open, after the window lost and regained the focus, keys went nowhere and Esc did not close the tips (since 0.4.4).

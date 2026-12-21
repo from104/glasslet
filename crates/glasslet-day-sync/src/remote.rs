@@ -86,4 +86,16 @@ pub trait Remote {
         ics: &str,
     ) -> Result<(String, String), RemoteError>;
     fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError>;
+    /// Moves an event to another calendar of the account, so it stays one
+    /// event. Returns its href and etag there; `None` where the server has
+    /// no move (the event is then created there and deleted here).
+    fn move_to(
+        &mut self,
+        _from: &str,
+        _href: &str,
+        _to: &str,
+        _uid: &str,
+    ) -> Result<Option<(String, String)>, RemoteError> {
+        Ok(None)
+    }
 }

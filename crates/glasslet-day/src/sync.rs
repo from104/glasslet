@@ -20,6 +20,9 @@ const AFTER_WRITE: i64 = 3_000;
 /// The first retry after an error; it doubles up to `MAX_WAIT`.
 const RETRY: i64 = 60_000;
 const MAX_WAIT: i64 = 30 * 60_000;
+/// How often accounts.json is looked at for a change made outside this
+/// window (`glasslet-cli day account add`, another window).
+const LOOK: i64 = 5_000;
 
 /// When to try again after `fails` failures in a row: 1, 2, 4 … 30 minutes.
 fn retry_at(now: i64, fails: u32) -> i64 {
@@ -46,6 +49,15 @@ pub struct Sync {
     /// The last error, "" when the last sync went well.
     error: String,
     last_ok: i64,
+    /// accounts.json's time when last read, and when it was last looked at.
+    seen: Option<std::time::SystemTime>,
+    looked: i64,
+}
+
+fn accounts_time(config: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(Accounts::file(config))
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 fn config_state(app: &Shared) -> (PathBuf, PathBuf, glasslet_day_core::store::Roots) {
@@ -64,8 +76,13 @@ pub fn load(app: &Shared) {
         .max()
         .unwrap_or(0);
     let mut a = app.borrow_mut();
+    // An account that was not there before syncs at once.
+    if on.len() > a.sync.accounts {
+        a.sync.next = 0;
+    }
     a.sync.accounts = on.len();
     a.sync.last_ok = a.sync.last_ok.max(last_ok);
+    a.sync.seen = accounts_time(&config);
     drop(a);
     show(app);
 }
@@ -149,6 +166,18 @@ pub fn tick(app: &Shared) {
         finished(app, m);
     }
     let now = now_ms();
+    // An account added or removed outside this window: read them again.
+    if now - app.borrow().sync.looked >= LOOK {
+        let config = app.borrow().config.clone();
+        let t = accounts_time(&config);
+        let mut a = app.borrow_mut();
+        a.sync.looked = now;
+        let changed = t != a.sync.seen;
+        drop(a);
+        if changed {
+            load(app);
+        }
+    }
     // Day's calendars use their own lock: no need to wait for them.
     let shown_changed = app.borrow_mut().settings_sync.tick(now, false);
     // A sign-in's or sign-out's end, for when Settings is closed.

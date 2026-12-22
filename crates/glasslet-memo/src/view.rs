@@ -278,17 +278,23 @@ pub fn tint_named(all: &[Tint], name: &str) -> Tint {
 }
 
 #[cfg(test)]
-#[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
+
+    /// A list of one range.
+    fn one(range: Range<usize>) -> Vec<Range<usize>> {
+        std::iter::once(range).collect()
+    }
 
     #[test]
     fn marks_escape_md() {
         assert_eq!(
-            marked_md("a*b <c>", &[2..3]),
+            marked_md("a*b <c>", &one(2..3)),
             "a\\*<font color=\"#ffd54f\">**b**</font> &lt;c&gt;"
         );
-        assert!(StyledText::from_markdown(&marked_md("# 1. *x* [y](z) `q`\n- r", &[0..3])).is_ok());
+        assert!(
+            StyledText::from_markdown(&marked_md("# 1. *x* [y](z) `q`\n- r", &one(0..3))).is_ok()
+        );
     }
 
     #[test]
@@ -300,7 +306,7 @@ mod tests {
         let t = "- [x] x\nbody";
         let (a, _) = excerpt(t, &[]);
         assert_eq!(a, 6..7);
-        assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), vec![0..2]);
+        assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), one(0..2));
     }
 
     #[test]

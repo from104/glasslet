@@ -15,8 +15,8 @@ use glasslet_todo_sync::gtasks::service as gtasks;
 use glasslet_todo_sync::service;
 use slint::SharedString;
 
+use crate::app::{Shared, now_ms};
 use crate::i18n::{t, tf};
-use crate::{Shared, now_ms};
 
 const EVERY: i64 = 3 * 60_000;
 const AFTER_WRITE: i64 = 5_000;
@@ -299,7 +299,7 @@ pub fn tick(app: &Shared) {
 
 /// sync.json as the shared panel read it; a sign-in (again) there ends a
 /// stopped sign-in here and syncs now.
-fn take_panel(a: &mut crate::App) {
+fn take_panel(a: &mut crate::app::App) {
     let c = a.settings_sync.panel.config.clone();
     take_config(&mut a.sync, &c);
     // sync.json changed (here, another app or the CLI): a sync paused for a
@@ -405,7 +405,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool, join_account: bool
     };
     // What is typed in the panel or a row is written first: the sync takes it along.
     crate::tree_ui::flush_inline(app);
-    crate::flush_detail(app);
+    crate::detail::flush_detail(app);
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let out = service::sync_all(&paths, allow_deletes, join_account);
@@ -542,7 +542,7 @@ fn finished(app: &Shared, m: Msg) {
             drop(a);
             // What the sync wrote is read now (and not sent back as a write);
             // what reading it flushes (the detail panel's text) is sent.
-            crate::reload_if_changed(app);
+            crate::beat::reload_if_changed(app);
             let st = stamps(app);
             let mut a = app.borrow_mut();
             if user_wrote || st != before {
@@ -606,7 +606,7 @@ fn finished(app: &Shared, m: Msg) {
 }
 
 /// What the Google Tasks mirror did, told.
-fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, manual: bool) {
+fn gtasks_finished(a: &mut crate::app::App, m: &glasslet_todo_sync::gtasks::Report, manual: bool) {
     if let Some(off) = &m.off {
         a.sync.gtasks = false;
         a.sync.gtasks_note.clone_from(off);

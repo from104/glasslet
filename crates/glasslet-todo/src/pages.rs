@@ -4,9 +4,10 @@ use glasslet_num::to_int;
 use glasslet_todo_core::store::{DAY_MS, TRASH_DAYS};
 use slint::{ComponentHandle, SharedString};
 
+use crate::app::{Shared, now_ms, ui_words, werr};
 use crate::i18n::{t, tf};
 use crate::view::{self, model};
-use crate::{DocRow, SettingRow, Shared, TaskRow, UiTxt, now_ms, ui_words, werr};
+use crate::{DocRow, SettingRow, TaskRow, UiTxt};
 
 /// The keys (the help page shows this table, so help and code agree).
 pub const KEYS: [(&str, &str); 32] = [
@@ -69,11 +70,11 @@ pub fn show(app: &Shared, page: &str) {
     // What the page covers is put away: typed text written, the panel
     // closed, move mode and pop-ups ended.
     crate::tree_ui::flush_inline(app);
-    if !crate::flush_detail(app) {
+    if !crate::detail::flush_detail(app) {
         return;
     }
     if app.borrow().moving.is_some() {
-        crate::end_move(app);
+        crate::order::end_move(app);
     }
     app.borrow_mut().detail = None;
     match page {
@@ -198,7 +199,7 @@ pub fn settings_rows(app: &Shared) {
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
     // then the tasks part (TODO-SYNC-DESIGN §14) and the Google Tasks mirror.
     let sy = &a.sync;
-    let (lang, now) = (crate::i18n::lang(), crate::now_ms());
+    let (lang, now) = (crate::i18n::lang(), crate::app::now_ms());
     let ss = &a.settings_sync;
     let w = |en| glasslet_settings_sync::panel::word(lang, en);
     let sync_row = |r: glasslet_settings_sync::panel::Row| {
@@ -404,14 +405,14 @@ pub fn setting(app: &Shared, id: &str) {
                         })
                         .collect()
                 };
-                crate::show_popup(app, "deflist", "", items, None);
+                crate::menus::show_popup(app, "deflist", "", items, None);
                 return;
             }
             _ => return,
         }
         a.save_settings();
     }
-    crate::words(app);
+    crate::app::words(app);
     settings_rows(app);
     view::refresh(app);
 }
@@ -526,14 +527,14 @@ pub fn trash_act(app: &Shared, act: &str, id: &str) {
             match r {
                 Ok(()) => {
                     let mut a = app.borrow_mut();
-                    let s = crate::Step {
+                    let s = crate::ops::Step {
                         undo: vec![match id.strip_prefix("list:") {
-                            Some(l) => crate::Op::ListRemove(l.into()),
-                            None => crate::Op::Delete(id.into()),
+                            Some(l) => crate::ops::Op::ListRemove(l.into()),
+                            None => crate::ops::Op::Delete(id.into()),
                         }],
                         redo: vec![match id.strip_prefix("list:") {
-                            Some(l) => crate::Op::ListRestore(l.into()),
-                            None => crate::Op::Restore(id.into()),
+                            Some(l) => crate::ops::Op::ListRestore(l.into()),
+                            None => crate::ops::Op::Restore(id.into()),
                         }],
                     };
                     a.push_step(s);

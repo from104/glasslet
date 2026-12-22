@@ -7,9 +7,11 @@ use glasslet_todo_core::tree::{Shown, column_at, cross_drop, drop_target};
 use glasslet_todo_core::{NewTask, Place, Sort, View, WriteError};
 use slint::{ComponentHandle, SharedString};
 
+use crate::TaskRow;
+use crate::app::{App, Shared, Where};
 use crate::i18n::t;
+use crate::ops::{Op, Step};
 use crate::view::{self, Built};
-use crate::{App, Op, Shared, Step, TaskRow, Where};
 
 /// A new row typed in place.
 #[derive(Clone, Debug)]
@@ -155,7 +157,7 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
             // Enter again: the next new row below the one just made.
             (Some(id), "enter") => open_below(app, &id),
             (Some(id), _) => {
-                crate::set_cursor(app, &id, false);
+                crate::pick::set_cursor(app, &id, false);
             }
             _ => {}
         }
@@ -171,7 +173,7 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
         && !text.is_empty()
         && text != old
     {
-        crate::apply(
+        crate::ops::apply(
             app,
             vec![Op::Edit(
                 id.clone(),
@@ -189,7 +191,7 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
     match how {
         "enter" => open_below(app, &id),
         "up" | "down" => {
-            crate::step_cursor(app, if how == "up" { -1 } else { 1 }, false);
+            crate::pick::step_cursor(app, if how == "up" { -1 } else { 1 }, false);
             let c = app.borrow().cursor.clone();
             if let Some(c) = c.filter(|c| *c != id) {
                 start_edit(app, &c);
@@ -378,12 +380,13 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
 }
 
 fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
-    let now = crate::now_ms();
+    let now = crate::app::now_ms();
     // A row added under a filter keeps showing there: Today gives it today,
     // Starred a star.
     let (due, star) = {
         let a = app.borrow();
-        let due = crate::default_due(&a).map(|date| glasslet_todo_core::Due { date, time: None });
+        let due = crate::quick_add::default_due(&a)
+            .map(|date| glasslet_todo_core::Due { date, time: None });
         (due, a.filter == View::Starred)
     };
     let new = NewTask {
@@ -396,7 +399,7 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     // Writes that wait go first; when the disk or lock still fails, the new
     // task waits with them, not dropped with the row (agy 2차 #9).
     if !app.borrow().pending.is_empty() {
-        crate::drain_pending(app);
+        crate::ops::drain_pending(app);
     }
     // No list yet: `None` makes the default list (open_top).
     let target = {
@@ -413,7 +416,7 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     };
     let id = match r {
         Ok(id) => id,
-        Err(e) if crate::kept_back(&e) => {
+        Err(e) if crate::ops::kept_back(&e) => {
             {
                 let mut a = app.borrow_mut();
                 a.pending.push(Op::Create {
@@ -426,11 +429,11 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
                     a.retry_at = now + 1000;
                 }
             }
-            crate::unsaved_banner(app);
+            crate::ops::unsaved_banner(app);
             return None;
         }
         Err(e) => {
-            let m = crate::werr(&e);
+            let m = crate::app::werr(&e);
             app.borrow_mut().toast(&m, 1, "");
             return None;
         }
@@ -530,7 +533,7 @@ pub fn indent(app: &Shared, ids: Vec<String>, deeper: bool) {
     if ops.is_empty() {
         return;
     }
-    crate::apply(app, ops, vec![]);
+    crate::ops::apply(app, ops, vec![]);
     view::refresh(app);
     view::keep_in_view(app);
 }
@@ -744,7 +747,7 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                 if let Some(p) = place {
                     ops.push(Op::Order(id.to_string(), p));
                 }
-                if crate::apply(app, ops, vec![]) {
+                if crate::ops::apply(app, ops, vec![]) {
                     let name = app
                         .borrow()
                         .store
@@ -754,8 +757,8 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                     app.borrow_mut()
                         .toast(&crate::i18n::tf("Moved to {}", &[&name]), 0, "undo");
                     // The keys follow it to its new list.
-                    crate::board_focus(app, &dst);
-                    crate::set_cursor(app, id, false);
+                    crate::pick::board_focus(app, &dst);
+                    crate::pick::set_cursor(app, id, false);
                     view::fill_detail(app);
                 }
                 view::refresh(app);
@@ -768,8 +771,8 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                 } else {
                     Op::Parent(id.to_string(), parent, place)
                 };
-                crate::apply(app, vec![op], vec![]);
-                crate::set_cursor(app, id, false);
+                crate::ops::apply(app, vec![op], vec![]);
+                crate::pick::set_cursor(app, id, false);
             }
             view::refresh(app);
         }

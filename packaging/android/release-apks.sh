@@ -3,8 +3,8 @@
 # The APKs are signed with the Suite's release key, which stays on this
 # machine (MOBILE-BUILD.md); CI makes the draft from the tag.
 #
-#   packaging/android/release-apks.sh v0.4.5           build, check, upload, publish
-#   packaging/android/release-apks.sh v0.4.5 --no-build  use the APKs already built
+#   packaging/android/release-apks.sh v0.4.6           build, check, upload, publish
+#   packaging/android/release-apks.sh v0.4.6 --no-build  use the APKs already built
 set -euo pipefail
 TAG=${1:?usage: release-apks.sh vX.Y.Z [--no-build]}
 VERSION=${TAG#v}

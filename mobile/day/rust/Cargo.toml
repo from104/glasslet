@@ -4,7 +4,7 @@
 # workspace, on the vendored Android Slint (vendor/slint-android).
 [package]
 name = "glasslet-day-mobile"
-version = "0.4.5"
+version = "0.4.6"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"

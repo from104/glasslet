@@ -230,7 +230,7 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::*;
+    use super::{Command, err, failed, io, run};
 
     pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
         // `security -i` reads the command from stdin, so the secret is never

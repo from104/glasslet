@@ -104,6 +104,15 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Clock: after the window loses and regains focus, open tips miss Esc (since 0.4.4, fixed after 0.4.5; the other four apps were fine)
 - [x] Release steps 8 to 9: tag and publish (2026-12-20), one-line install (clean Ubuntu container, 0.4.5), site text and key guide for 0.4.5. Skill unchanged, pin stays v0.4.3
 
+## 0.4.6: fixes after 0.4.5 (2026-12-22)
+- [x] Keyboard focus lost right after a dialog, menu or sheet opened (all five apps)
+- [x] Todo: Tab and Shift+Tab make and undo a subtask, also while Korean is being composed (container, fcitx5 hangul)
+- [x] Day: moves between Google calendars use `events.move` and keep a change made on Google meanwhile. Accounts added outside the window are seen
+- [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`
+- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [ ] Release step 7: sync on a real account, move an event between calendars
+- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
 - [x] Android: several files at once (`SEND_MULTIPLE`, the first 10, 2026-12-13)

@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-core"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "bigdecimal",
  "glasslet-num",
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-mobile"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "android_logger",
  "glasslet-calc-core",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-drive"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "glasslet-google",
  "glasslet-shell",
@@ -1470,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-google"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "getrandom 0.4.4",
  "glasslet-num",
@@ -1495,14 +1495,14 @@ dependencies = [
 
 [[package]]
 name = "glasslet-num"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "num-traits",
 ]
 
 [[package]]
 name = "glasslet-settings-sync"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "glasslet-calc-core",
  "glasslet-drive",
@@ -1515,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-shell"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "glasslet-num",
  "libc",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-ui"
-version = "0.4.5"
+version = "0.4.6"
 
 [[package]]
 name = "glob"

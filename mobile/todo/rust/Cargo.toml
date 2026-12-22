@@ -4,7 +4,7 @@
 # (vendor/slint-android). Sync is Google Tasks first (docs/MOBILE-TODO.md).
 [package]
 name = "glasslet-todo-mobile"
-version = "0.4.5"
+version = "0.4.6"
 edition = "2024"
 # As the root workspace: the desktop builds the same code.
 rust-version = "1.95"

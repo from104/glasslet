@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.6] 2026-12-22
+
+Changes since 0.4.5. Fixed: Esc and other keys lost right after a dialog opened, the 403 on moving an event between Google calendars, and accounts added outside the window not being seen. Tab makes a subtask in Todo. Code cleanup (clippy pedantic, split modules). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+
+Checked on: (filled in after the tests)
+
 ### Fixed
 - All five apps: right after the short tips, a menu, a confirmation or a sheet opened, the keyboard focus could be lost, so Esc and other keys did nothing (nearly always in Day when the tips were opened with F6 right after closing the search).
 - Todo: Tab did not make a subtask. Tab now puts the picked task under the task above and Shift+Tab returns it to the top level, also while its title is typed. With nothing picked (Esc), Tab moves between buttons as before.

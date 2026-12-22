@@ -738,9 +738,20 @@ impl Remote for Google<'_> {
         &mut self,
         from: &str,
         href: &str,
+        etag: &str,
         to: &str,
         uid: &str,
     ) -> Result<Option<(String, String)>, RemoteError> {
+        let tag_of = |group: &[Value], id: &str| {
+            group
+                .iter()
+                .find(|e| e.get("id").and_then(Value::as_str) == Some(id))
+                .map(|m| group_etag(group, m))
+                .unwrap_or_default()
+        };
+        // The move changes the ETag, so a change made there meanwhile shows
+        // only before it.
+        let agreed = tag_of(&self.series(from, uid)?, href) == etag;
         let (st, v) = self.call(
             "POST",
             &format!(
@@ -762,12 +773,11 @@ impl Remote for Google<'_> {
             .and_then(Value::as_str)
             .unwrap_or(href)
             .to_string();
-        let group = self.series(to, uid)?;
-        let etag = group
-            .iter()
-            .find(|e| e.get("id").and_then(Value::as_str) == Some(id.as_str()))
-            .map(|m| group_etag(&group, m))
-            .unwrap_or_default();
+        let etag = if agreed {
+            tag_of(&self.series(to, uid)?, &id)
+        } else {
+            String::new()
+        };
         Ok(Some((id, etag)))
     }
 }

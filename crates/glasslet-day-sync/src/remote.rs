@@ -106,8 +106,10 @@ pub trait Remote {
     /// `RemoteError::Gone` when it is not there, `Conflict` when it changed since `etag`, else when the server cannot be reached or refuses.
     fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError>;
     /// Moves an event to another calendar of the account, so it stays one
-    /// event. Returns its href and etag there; `None` where the server has
-    /// no move (the event is then created there and deleted here).
+    /// event. `etag` is the one last agreed on. Returns its href and etag
+    /// there, the etag empty when the event was no longer the agreed one (the
+    /// texts are compared then); `None` where the server has no move (the
+    /// event is then created there and deleted here).
     ///
     /// # Errors
     ///
@@ -116,6 +118,7 @@ pub trait Remote {
         &mut self,
         _from: &str,
         _href: &str,
+        _etag: &str,
         _to: &str,
         _uid: &str,
     ) -> Result<Option<(String, String)>, RemoteError> {

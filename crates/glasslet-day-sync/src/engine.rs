@@ -535,7 +535,7 @@ fn move_between(
         else {
             continue;
         };
-        match remote.move_to(&from, &st.href, &to, &uid) {
+        match remote.move_to(&from, &st.href, &st.etag, &to, &uid) {
             Ok(Some((href, etag))) => {
                 if let Some(c) = state.cals.get_mut(&from) {
                     c.items.remove(&uid);
@@ -1101,6 +1101,7 @@ mod tests {
             &mut self,
             from: &str,
             href: &str,
+            etag: &str,
             to: &str,
             _uid: &str,
         ) -> Result<Option<(String, String)>, RemoteError> {
@@ -1109,11 +1110,16 @@ mod tests {
                 return Err(refused());
             }
             let f = self.srv.cals.get_mut(from).ok_or(RemoteError::Gone)?;
-            let (_, ics) = f.items.get(href).cloned().ok_or(RemoteError::Gone)?;
+            let (tag, ics) = f.items.get(href).cloned().ok_or(RemoteError::Gone)?;
             f.server_delete(href);
             let t = self.srv.cals.get_mut(to).ok_or(RemoteError::Gone)?;
             t.server_put(href, &ics);
-            Ok(Some((href.to_string(), t.items[href].0.clone())))
+            let now = if tag == etag {
+                t.items[href].0.clone()
+            } else {
+                String::new()
+            };
+            Ok(Some((href.to_string(), now)))
         }
     }
 
@@ -1177,6 +1183,44 @@ mod tests {
             assert!(store.item(&key(&room, "x@google.com")).is_none());
             let _ = std::fs::remove_dir_all(base);
         }
+    }
+
+    /// An event changed on the server and moved here before that change came
+    /// down: the change comes with the move, and nothing is sent over it.
+    #[test]
+    fn moved_here_keeps_a_change_made_there_meanwhile() {
+        let base =
+            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
+        let mut store = Store::load(Roots::under(&base));
+        let mut acc = account("a");
+        let mut state = State::default();
+        let mut srv = OneUid::default();
+        let mut room = Fake::default();
+        room.server_put("/cal/x.ics", &ics("x@google.com", "Project"));
+        srv.srv.cals.insert("room".into(), room);
+        srv.srv.cals.insert("team".into(), Fake::default());
+        sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        let local = |c: &str| {
+            let l = acc.calendars.iter().find(|l| l.remote == c).unwrap();
+            l.local.clone()
+        };
+        let (room, team) = (local("room"), local("team"));
+        store
+            .move_to_cal(&key(&room, "x@google.com"), &team, 0)
+            .unwrap();
+        srv.srv
+            .cals
+            .get_mut("room")
+            .unwrap()
+            .server_put("/cal/x.ics", &ics("x@google.com", "Changed there"));
+        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let there = &srv.srv.cals["team"].items["/cal/x.ics"].1;
+        assert!(there.contains("Changed there"), "{there}");
+        // Here: the change, whether taken over or beside a kept copy.
+        let here = store.text_of(&key(&team, "x@google.com")).unwrap();
+        assert!(here.contains("Changed there"), "{here}");
+        let _ = std::fs::remove_dir_all(base);
     }
 
     /// A state written before v2 skipped such events while its token moved

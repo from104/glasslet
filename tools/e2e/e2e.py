@@ -6,7 +6,7 @@ compositor, a private D-Bus and AT-SPI bus, scratch GLASSLET_* folders. Keys go
 in through wtype, state comes back from the AT-SPI tree and the data files,
 and every step leaves a screenshot for a person to look at.
 
-    e2e.py OUT_DIR [app...]      calc memo clock day todo cli shortcuts tipsesc pointer clockui memolock looks
+    e2e.py OUT_DIR [app...]      calc memo clock day todo cli shortcuts tipsesc calcsize pointer clockui memolock looks
 
 Writes OUT_DIR/results.tsv (id, app, PASS|FAIL|NOTE, what, detail),
 OUT_DIR/shots/*.png and OUT_DIR/logs/*.log. Exit status 1 when a check failed.
@@ -27,7 +27,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 OUT = sys.argv[1]
-APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "tipsesc", "pointer", "clockui", "memolock", "looks"]
+APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "tipsesc", "calcsize", "pointer", "clockui", "memolock", "looks"]
 BIN = os.environ.get("GLASSLET_BIN", "/usr/bin")
 for d in ("shots", "logs"):
     os.makedirs(os.path.join(OUT, d), exist_ok=True)
@@ -631,6 +631,27 @@ def tips_esc():
         log_errors(app)
 
 
+def calc_size():
+    """Calc opens at its limit on a short screen (two thirds of 800 is under
+    the minimum, so 604), not at 680 and then shrunk: the compositor could
+    undo that, and the window stayed at either height."""
+    sizes = []
+    for _ in range(4):
+        p = start("calc")
+        t = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout or "{}")
+        stack, got = [t], None
+        while stack:
+            n = stack.pop()
+            if "calc" in (n.get("app_id") or ""):
+                got = n["rect"]["height"], n["geometry"]["height"]
+            stack += n.get("nodes", []) + n.get("floating_nodes", [])
+        sizes.append(got)
+        alive("calc", p)
+        stop(p)
+    check("calc.size", "calc", "the window opens at 604 on an 800 px screen", set(sizes) == {(604, 604)}, f"(window, drawn) {sizes}")
+    log_errors("calc")
+
+
 def cli_only():
     rc, out, err = cli("calc", "2^10")
     check("cli.calc", "cli", "cli calc 2^10 = 1024", "1024" in out, out + err)
@@ -657,7 +678,7 @@ def smoke(app):
     log_errors(app)
 
 
-SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts, "tipsesc": tips_esc}
+SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts, "tipsesc": tips_esc, "calcsize": calc_size}
 for a in APPS:
     try:
         if E.get("E2E_MODE") != "smoke":

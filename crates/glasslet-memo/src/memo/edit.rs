@@ -117,6 +117,34 @@ pub fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
     live_relines(ui);
 }
 
+/// Shows `text`, changed outside. A cursor in the text stays where it was,
+/// so what is typed next still goes in.
+pub fn take_text(ui: &MemoUi, text: &str) {
+    let old = ui.get_source();
+    let l = ui.get_edit_line();
+    let live = l >= 0 && ui.get_view_mode() == "live";
+    let at = if live {
+        md::source_line_span(&old, to_index(l)).0 + to_index(ui.get_line_cursor().max(0))
+    } else {
+        to_index(ui.invoke_cursor().max(0))
+    };
+    let typing = ui.invoke_is_focused() && (live || ui.get_source_shown());
+    ui.set_source(text.into());
+    ui.set_edit_line(-1);
+    live_relines(ui);
+    if !typing || ui.get_read_only() {
+        return;
+    }
+    let at = md::follow(&old, text, at);
+    if live {
+        let row = text[..at].matches('\n').count();
+        let c = at - md::source_line_span(text, row).0;
+        line_start(ui, to_int::<i32>(row), to_int::<i32>(c));
+    } else {
+        ui.invoke_select(to_int::<i32>(at), to_int::<i32>(at));
+    }
+}
+
 /// Put `new` (one or more lines, joined by \n) in place of source lines
 /// `at..at + count` and edit the line holding byte `cursor` of `new`.
 pub fn line_replace(

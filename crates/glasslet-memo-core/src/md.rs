@@ -512,6 +512,27 @@ pub fn source_line_span(src: &str, line: usize) -> (usize, usize) {
     (src.len(), src.len())
 }
 
+/// Where the place `at` of `old` is in `new`, its text changed by someone
+/// else: what is the same before or after the change keeps its place.
+#[must_use]
+pub fn follow(old: &str, new: &str, at: usize) -> usize {
+    let same = |a: &mut dyn Iterator<Item = (char, char)>| -> usize {
+        a.take_while(|(x, y)| x == y)
+            .map(|(x, _)| x.len_utf8())
+            .sum()
+    };
+    let at = at.min(old.len());
+    let head = same(&mut old.chars().zip(new.chars()));
+    if at <= head {
+        return at;
+    }
+    let tail = same(&mut old[head..].chars().rev().zip(new[head..].chars().rev()));
+    if old.len() - at <= tail {
+        return new.len() - (old.len() - at);
+    }
+    head
+}
+
 /// Put `new` in place of lines `at..at + count` (at may be the line after
 /// the last one), keeping the text's own line ending (`\r\n` or `\n`).
 #[must_use]
@@ -827,6 +848,18 @@ fn plain_inline(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_follows_an_outside_change() {
+        for (old, new, at, want) in [
+            ("하나", "하나\nCLI", 6, 6),
+            ("하나", "CLI\n하나", 6, 10),
+            ("a 하 b", "a 한 b", 5, 5),
+            ("one two", "one", 7, 3),
+        ] {
+            assert_eq!(follow(old, new, at), want, "{old:?} {new:?}");
+        }
+    }
 
     #[test]
     fn lines_have_their_kind() {

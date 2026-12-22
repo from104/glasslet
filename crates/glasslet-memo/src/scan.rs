@@ -2,8 +2,8 @@
 
 use crate::app::Shared;
 use crate::lock::{lock_strays, sealed_heading, win_title};
-use crate::memo::edit::sync_src_lines;
-use crate::{remind, sync, view};
+use crate::memo::edit::take_text;
+use crate::{remind, sync};
 use glasslet_memo_core::store::Change;
 use std::time::Instant;
 
@@ -77,10 +77,7 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                         ui.set_outside_change(true);
                         app.borrow_mut().wins[i].held = true;
                     } else {
-                        ui.set_source(text.clone().into());
-                        ui.set_edit_line(-1);
-                        ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
-                        sync_src_lines(&ui);
+                        take_text(&ui, &text);
                         let hide = app.borrow().prefs.lock.hide_titles;
                         ui.set_memo_title(win_title(ui.get_locked(), hide, &text).into());
                     }

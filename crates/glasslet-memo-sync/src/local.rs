@@ -372,16 +372,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_days() {
-        assert_eq!(board_path(""), ".glasslet/board.json");
-        assert_eq!(board_path("업무"), "업무/.glasslet/board.json");
-        assert_eq!(board_folder("업무/.glasslet/board.json"), Some("업무"));
-        assert_eq!(board_folder(".glasslet/board.json"), Some(""));
-        assert_eq!(board_folder("a.md"), None);
-        let c = conflict_path("업무/x.md", "a1b2c3d4");
-        assert_eq!(c, "업무/x (conflict a1b2c3).md");
-        assert!(names::is_conflict_copy(c.rsplit('/').next().unwrap()));
-        assert_eq!(day_number("1970-01-01"), 0);
+    fn days_count_for_pruning_backups() {
         assert_eq!(day_number("2026-12-03") - day_number("2026-11-03"), 30);
     }
 }

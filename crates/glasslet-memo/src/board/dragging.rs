@@ -209,6 +209,7 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
 }
 
 // The drop zone (over_anchor).
+
 #[cfg(test)]
 mod drop_tests {
     use super::over_anchor;
@@ -216,31 +217,13 @@ mod drop_tests {
     #[test]
     fn anchor_zone_is_the_title_row() {
         // Board at y 100; header row 100..148 (area top); anchor 400..700.
-        let anchor = (400, 110, 300, 28);
-        let header = (100, 148);
-        // A board memo pushed against the area's top, under the anchor: hot.
-        assert!(over_anchor((450, 148, 260), anchor, header, 1.0));
-        // A title height lower (the old zone reached 72 px below): not.
-        assert!(!over_anchor((450, 160, 260), anchor, header, 1.0));
-        assert!(!over_anchor((450, 200, 260), anchor, header, 1.0));
-        // A desktop memo whose title is on the header row: hot.
-        assert!(over_anchor((450, 90, 260), anchor, header, 1.0));
-        // Wholly above the board: not.
-        assert!(!over_anchor((450, 40, 260), anchor, header, 1.0));
-        // Beside the anchor: not.
-        assert!(!over_anchor((150, 148, 260), anchor, header, 1.0));
+        let hot = |x, y| over_anchor((x, y, 260), (400, 110, 300, 28), (100, 148), 1.0);
+        // Pushed against the area's top, or its title on the header row.
+        assert!(hot(450, 148) && hot(450, 90));
+        // A title height lower, wholly above the board, beside the anchor.
+        assert!(!hot(450, 160) && !hot(450, 40) && !hot(150, 148));
         // Scaled: the same in logical pixels.
-        assert!(over_anchor(
-            (900, 296, 520),
-            (800, 220, 600, 56),
-            (200, 296),
-            2.0
-        ));
-        assert!(!over_anchor(
-            (900, 330, 520),
-            (800, 220, 600, 56),
-            (200, 296),
-            2.0
-        ));
+        let hot = |y| over_anchor((900, y, 520), (800, 220, 600, 56), (200, 296), 2.0);
+        assert!(hot(296) && !hot(330));
     }
 }

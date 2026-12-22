@@ -1372,83 +1372,18 @@ pub fn dev_build(exe: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../glasslet-ui/word_tests.rs"]
+mod word_tests;
+
+#[cfg(test)]
 mod tests {
-    /// Every @tr in the Slint files and every t("…"), tf("…") and menu or
-    /// settings row label in the Rust files has a Korean line in
-    /// strings.tsv (UI-CHECKLIST §5).
     #[test]
     fn every_word_is_translated() {
+        let mut tables = crate::sheet::REPEATS.to_vec();
+        tables.extend(crate::menus::LOOK_WORDS);
+        let labels = ["row(\"", "entry(\"", "danger(\""];
+        let shared = ["base", "date", "glass", "pages", "shell", "time", "tips"];
         let tsv = glasslet_clock_core::i18n::all();
-        let have: std::collections::HashSet<&str> = tsv
-            .lines()
-            .filter(|l| !l.starts_with("##"))
-            .filter_map(|l| l.split('\t').next())
-            .collect();
-        let mut words: Vec<String> = Vec::new();
-        // The string right after `pat`, when `pat` starts a call.
-        let take = |text: &str, pat: &str, second: bool, out: &mut Vec<String>| {
-            let mut from = 0;
-            while let Some(i) = text[from..].find(pat) {
-                let at = from + i;
-                from = at + pat.len();
-                if at > 0
-                    && text[..at]
-                        .chars()
-                        .last()
-                        .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
-                {
-                    continue;
-                }
-                let mut rest = &text[from..];
-                if second {
-                    let Some(j) = rest.find("\", \"") else {
-                        continue;
-                    };
-                    if rest[..j].contains('"') || rest[..j].contains(')') {
-                        continue;
-                    }
-                    rest = &rest[j + 4..];
-                }
-                if let Some(end) = rest.find('"') {
-                    out.push(rest[..end].to_string());
-                }
-            }
-        };
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        for (dir, ext) in [
-            ("src", "rs"),
-            ("ui", "slint"),
-            ("../glasslet-ui/ui", "slint"),
-        ] {
-            for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
-                if e.path().extension().is_none_or(|x| x != ext) {
-                    continue;
-                }
-                let text = std::fs::read_to_string(e.path()).unwrap_or_default();
-                if ext == "slint" {
-                    take(&text, "@tr(\"", false, &mut words);
-                } else {
-                    for p in ["t(\"", "tf(\""] {
-                        take(&text, p, false, &mut words);
-                    }
-                    for p in ["row(\"", "entry(\"", "danger(\""] {
-                        take(&text, p, true, &mut words);
-                    }
-                }
-            }
-        }
-        words.extend(
-            crate::sheet::REPEATS
-                .iter()
-                .chain(crate::menus::LOOK_WORDS.iter())
-                .map(std::string::ToString::to_string),
-        );
-        let mut missing: Vec<String> = words
-            .into_iter()
-            .filter(|w| !w.is_empty() && !w.contains('\\') && !have.contains(w.as_str()))
-            .collect();
-        missing.sort();
-        missing.dedup();
-        assert!(missing.is_empty(), "no Korean for:\n{}", missing.join("\n"));
+        crate::word_tests::check(tsv, &shared, &labels, &tables);
     }
 }

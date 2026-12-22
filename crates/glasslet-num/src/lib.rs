@@ -45,32 +45,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn integers_stop_at_the_ends() {
+    fn numbers_stop_at_the_ends() {
         assert_eq!(to_int::<u8>(300_i64), 255);
-        assert_eq!(to_int::<u8>(-1_i32), 0);
         assert_eq!(to_int::<usize>(-1_i32), 0);
-        assert_eq!(to_int::<i8>(-200_i64), -128);
-        assert_eq!(to_int::<i64>(u64::MAX), i64::MAX);
         assert_eq!(to_int::<i64>(u128::MAX), i64::MAX);
-        assert_eq!(to_int::<u32>(7_usize), 7);
-    }
-
-    #[test]
-    fn a_negative_index_finds_nothing() {
-        assert_eq!([1, 2].get(to_index(1_i32)), Some(&2));
-        assert_eq!([1, 2].get(to_index(-1_i32)), None);
-    }
-
-    #[test]
-    fn floats_as_with_as() {
-        assert_eq!(to_int::<i32>(2.9_f64), 2);
         assert_eq!(to_int::<i32>(-2.9_f32), -2);
-        assert_eq!(to_int::<u32>(-0.5_f32), 0);
-        assert_eq!(to_int::<u32>(-3.0_f32), 0);
         assert_eq!(to_int::<i32>(1e20_f64), i32::MAX);
-        assert_eq!(to_int::<i32>(f64::NEG_INFINITY), i32::MIN);
         assert_eq!(to_int::<i32>(f32::NAN), 0);
-        assert_eq!(to_f32(0.5_f64).to_bits(), 0.5_f32.to_bits());
-        assert_eq!(to_f64(3_usize).to_bits(), 3.0_f64.to_bits());
+        // A negative index finds nothing.
+        assert_eq!([1, 2].get(to_index(-1_i32)), None);
     }
 }

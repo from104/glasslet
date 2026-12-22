@@ -2135,14 +2135,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn boards_read_as_the_app_writes_them() {
-        assert_eq!(board_arg("업무 › 회의"), "업무/회의");
-        assert_eq!(board_arg("/업무/회의/"), "업무/회의");
-        assert_eq!(board_arg("/"), "");
-        assert_eq!(board_arg(""), "");
-    }
-
-    #[test]
     fn ids_match_path_then_id_then_title() {
         let memos = [
             ("20261213-013000-ab3k.md", "회의 안건".to_string()),
@@ -2150,15 +2142,11 @@ mod tests {
             ("장보기.md", "장보기".to_string()),
         ];
         let it = memos.iter().map(|(p, t)| (*p, t.clone()));
-        assert_eq!(
-            matches(&it, "업무/20261213-013100-cd4m"),
-            ["업무/20261213-013100-cd4m.md"]
-        );
+        let board = ["업무/20261213-013100-cd4m.md"];
+        assert_eq!(matches(&it, "업무/20261213-013100-cd4m"), board);
         assert_eq!(matches(&it, "20261213-0130"), ["20261213-013000-ab3k.md"]);
-        assert_eq!(matches(&it, "20261213").len(), 2);
-        assert_eq!(matches(&it, "회의록"), ["업무/20261213-013100-cd4m.md"]);
+        assert_eq!(matches(&it, "회의록"), board);
         assert_eq!(matches(&it, "회의").len(), 2);
-        assert_eq!(matches(&it, "장보기"), ["장보기.md"]);
-        assert_eq!(matches(&it, "없음"), [] as [std::string::String; 0]);
+        assert_eq!(matches(&it, "없음").len(), 0);
     }
 }

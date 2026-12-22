@@ -10,6 +10,8 @@ pub use glasslet_google;
 pub use glasslet_google::http;
 pub mod remote;
 pub mod service;
+#[cfg(test)]
+mod test_util;
 
 pub use account::{Account, Accounts, Kind, State};
 pub use engine::{Report, sync_account};

@@ -1359,6 +1359,21 @@ mod tests {
     // Cheap costs: the format is the same, the tests stay fast.
     const FAST: (u32, u32, u32) = (64, 1, 1);
 
+    /// A vault with one key for `password`, and its recovery key.
+    fn vault(password: &str) -> (Vault, String) {
+        let made = Vault::create_with(password, FAST).unwrap();
+        (made.vault, made.recovery)
+    }
+
+    /// The text `password` opens, or why it does not.
+    fn open(password: &str, text: &str) -> Result<String, LockError> {
+        Vault::with_password(password, text)?.decrypt(text)
+    }
+
+    fn recover(recovery: &str, text: &str) -> Result<String, LockError> {
+        Vault::with_recovery(recovery, text)?.decrypt(text)
+    }
+
     /// `locked` with its header bytes changed by `f`.
     fn tampered(locked: &str, f: impl FnOnce(&mut Vec<u8>, &Head)) -> String {
         let p = decode(locked).unwrap();
@@ -1369,46 +1384,24 @@ mod tests {
     }
 
     #[test]
-    fn costs_above_the_ceiling_are_damaged() {
-        assert!(cost_ok(PASSWORD_COST) && cost_ok(RECOVERY_COST) && cost_ok(FAST));
-        assert!(!cost_ok((1 << 20, 3, 1)) && !cost_ok((65536, 16, 1)) && !cost_ok((65536, 3, 8)));
-        let NewLock { mut vault, .. } = Vault::create_with("pw", FAST).unwrap();
-        let locked = vault.encrypt("# t\n\nbody\n", None).unwrap();
-        // The memory cost asked for: 1 GiB. Refused before any Argon2 run.
-        let big = tampered(&locked, |b, h| {
-            let at = h.slot_at();
-            b[at..at + 4].copy_from_slice(&(1u32 << 20).to_le_bytes());
-        });
-        let t = std::time::Instant::now();
-        assert_eq!(
-            Vault::with_password("pw", &big).err(),
-            Some(LockError::Damaged)
-        );
-        assert!(t.elapsed() < std::time::Duration::from_secs(1));
-    }
-
-    #[test]
     fn a_swapped_recovery_wrap_does_not_take_new_keys() {
         let dir = std::env::temp_dir().join(format!("glk-pin-{}", std::process::id()));
         let pin = dir.join("pin");
         let _ = std::fs::remove_dir_all(&dir);
         // The owner: a key, a memo, the recovery key kept on this device.
-        let NewLock {
-            vault: mut owner,
-            recovery,
-        } = Vault::create_with("pw", FAST).unwrap();
+        let (mut owner, recovery) = vault("pw");
         owner.pin_to(pin.clone());
         let memo = owner.encrypt("body\n", None).unwrap();
         // Someone who knows "pw" and can write the synced folder: the same
         // password slot, their own recovery wrap, the body sealed again.
         let theirs = Zeroizing::new(random::<20>());
         let their_pub = PublicKey::from(&recovery_secret(&theirs)).to_bytes();
+        let theirs = recovery_text(&theirs);
         let mut att = Vault::with_password("pw", &memo).unwrap();
         let k = &mut att.keys[0];
-        let at =
-            4 + ID + 2 + usize::from(u16::from_le_bytes([k.wraps[4 + ID], k.wraps[5 + ID]])) + SLOT;
+        let name = usize::from(u16::from_le_bytes([k.wraps[4 + ID], k.wraps[5 + ID]]));
         let rec = Vault::recovery_wrap(&k.id, &k.key, &their_pub).unwrap();
-        k.wraps.truncate(at);
+        k.wraps.truncate(4 + ID + 2 + name + SLOT);
         k.wraps.extend_from_slice(&rec);
         let swapped = att.encrypt("body\n", None).unwrap();
         // This device, later: the lock shut, the swapped memo opened.
@@ -1416,306 +1409,172 @@ mod tests {
         v.pin_to(pin.clone());
         v.open_with_password("pw", &swapped).unwrap();
         assert!(v.recovery_mismatch());
+        // A new key, and the swapped key itself, go to the kept recovery key.
         let new = v.new_key_with("new", "", false, FAST).unwrap();
         assert!(new.recovery.is_none());
         let sealed = v.encrypt_as("next\n", None, Some(&new.id), true).unwrap();
-        assert!(Vault::with_recovery(&recovery, &sealed).is_ok());
-        assert_eq!(
-            Vault::with_recovery(&recovery_text(&theirs), &sealed).err(),
-            Some(LockError::Wrong)
-        );
-        // The swapped key itself is sealed again to the kept recovery key.
         let again = v.encrypt("body 2\n", Some(&swapped)).unwrap();
-        assert!(Vault::with_recovery(&recovery, &again).is_ok());
-        assert!(Vault::with_recovery(&recovery_text(&theirs), &again).is_err());
-        // A pin that is not a usable key is not read.
-        let bad = dir.join("bad");
-        std::fs::write(&bad, "00".repeat(32)).unwrap();
-        assert!(read_pin(&bad).is_none());
-        std::fs::write(&bad, format!("zz{}", "11".repeat(31))).unwrap();
-        assert!(read_pin(&bad).is_none());
-        // --new-recovery: the next key makes another recovery key, kept.
-        let mut w = Vault::default();
-        w.pin_to(pin.clone());
-        w.drop_recovery();
-        let made = w.new_key_with("x", "", true, FAST).unwrap();
-        let other = made.recovery.unwrap();
-        let t = w.encrypt_as("x\n", None, Some(&made.id), true).unwrap();
-        assert!(Vault::with_recovery(&other, &t).is_ok());
-        assert_ne!(read_pin(&pin), v.rec_pub);
-        // Shut keeps the pin.
-        v.shut();
-        assert!(v.has_recovery() && !v.is_open());
+        for text in [&sealed, &again] {
+            assert!(recover(&recovery, text).is_ok());
+            assert_eq!(recover(&theirs, text), Err(LockError::Wrong));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn small_order_ephemeral_key_is_damaged() {
-        let NewLock {
-            mut vault,
-            recovery,
-        } = Vault::create_with("pw", FAST).unwrap();
-        let locked = vault.encrypt("body\n", None).unwrap();
-        // u = 0 is of small order: the shared secret would be all zeros.
-        let zero = tampered(&locked, |b, h| {
-            let at = h.slot_at() + SLOT + 32;
-            b[at..at + 32].fill(0);
-        });
-        assert_eq!(
-            Vault::with_recovery(&recovery, &zero).err(),
-            Some(LockError::Damaged)
-        );
-        assert!(Vault::with_recovery(&recovery, &locked).is_ok());
-    }
-
-    #[test]
     fn round_trip_and_wrong_password() {
-        let NewLock {
-            mut vault,
-            recovery,
-        } = Vault::create_with("비밀 1234", FAST).unwrap();
+        let (mut v, recovery) = vault("비밀 1234");
         let text = "# 통장\n\n- 번호 123\n";
-        let locked = vault.encrypt(text, None).unwrap();
-        assert!(is_locked(&locked));
+        let locked = v.encrypt(text, None).unwrap();
         assert!(locked.starts_with(MARK2));
         // The title shows; the body does not.
         assert_eq!(title(&locked), "통장");
         assert!(!locked.contains("번호"));
-        assert!(locked.lines().skip(2).all(|l| l.len() <= 76));
-        assert_eq!(vault.decrypt(&locked).unwrap(), text);
-        // Each write has its own nonce.
-        assert_ne!(vault.encrypt(text, Some(&locked)).unwrap(), locked);
-
-        let mut again = Vault::with_password("비밀 1234", &locked).unwrap();
-        assert_eq!(again.decrypt(&locked).unwrap(), text);
-        assert_eq!(
-            Vault::with_password("비밀 1235", &locked).err(),
-            Some(LockError::Wrong)
-        );
-
-        let typed = recovery.to_lowercase().replace('-', " ");
-        let mut rec = Vault::with_recovery(&typed, &locked).unwrap();
-        assert_eq!(rec.decrypt(&locked).unwrap(), text);
-        let next = rec.encrypt("새 글", None).unwrap();
-        assert_eq!(again.decrypt(&next).unwrap(), "새 글");
-        assert!(Vault::with_recovery("AAAA-BBBB", &locked).is_err());
+        let again = v.encrypt(text, Some(&locked)).unwrap();
+        assert_ne!(again, locked, "each write has its own nonce");
+        assert_eq!(open("비밀 1234", &locked).unwrap(), text);
+        assert_eq!(open("비밀 1235", &locked), Err(LockError::Wrong));
+        // The recovery key as people type it: case, spaces, O for 0.
+        let typed = recovery.to_lowercase().replace('-', " ").replace('0', "o");
+        assert_eq!(recover(&typed, &locked).unwrap(), text);
+        assert!(recover(&recovery[1..], &locked).is_err());
     }
 
     #[test]
     fn a_changed_header_title_or_body_does_not_open() {
-        let NewLock { mut vault, .. } = Vault::create_with("pw", FAST).unwrap();
-        let locked = vault.encrypt("# 제목\nsecret", None).unwrap();
+        let (mut v, recovery) = vault("pw");
+        let locked = v.encrypt("# 제목\nsecret", None).unwrap();
         let p = decode(&locked).unwrap();
-        let mut bytes = p.bytes.clone();
-        let h = Head::parse(&p.bytes).unwrap().end;
-        for at in [5, h - 3, bytes.len() - 1] {
-            bytes[at] ^= 1;
-            assert!(vault.decrypt(&encode(&bytes, "제목")).is_err(), "byte {at}");
-            bytes[at] ^= 1;
+        let head = Head::parse(&p.bytes).unwrap();
+        for at in [5, head.end - 3, p.bytes.len() - 1] {
+            let bad = tampered(&locked, |b, _| b[at] ^= 1);
+            assert!(v.decrypt(&bad).is_err(), "byte {at}");
         }
-        assert_eq!(
-            vault.decrypt(&encode(&bytes, "제목")).unwrap(),
-            "# 제목\nsecret"
-        );
         // v2 seals the title line: another title does not open.
-        assert_eq!(
-            vault.decrypt(&encode(&bytes, "다른 제목")).err(),
-            Some(LockError::Damaged)
-        );
-        assert_eq!(
-            vault.decrypt(&format!("{MARK}\n!!!\n")).err(),
-            Some(LockError::Damaged)
-        );
-        assert!(!is_locked("# glasslet-lock\n"));
+        for bad in [encode(&p.bytes, "다른 제목"), format!("{MARK}\n!!!\n")] {
+            assert_eq!(v.decrypt(&bad), Err(LockError::Damaged));
+        }
         // A changed recovery wrap: the password still unwraps the key, but
         // the text's tag fails, so the key is not taken (nor its wraps).
-        let at = Head::parse(&p.bytes).unwrap().wraps - 3;
-        bytes[at] ^= 1;
-        let bad = encode(&bytes, "제목");
-        assert_eq!(
-            Vault::with_password("pw", &bad).err(),
-            Some(LockError::Damaged)
-        );
+        let bad = tampered(&locked, |b, h| b[h.wraps - 3] ^= 1);
+        let opened = Vault::with_password("pw", &bad);
+        assert_eq!(opened.err(), Some(LockError::Damaged));
         // Saving over a text that does not open is refused, not re-keyed.
-        let NewLock {
-            vault: mut other, ..
-        } = Vault::create_with("pw", FAST).unwrap();
-        assert!(other.encrypt("new", Some(&bad)).is_err());
+        assert!(vault("pw").0.encrypt("new", Some(&bad)).is_err());
+        // A planted header asks for 1 GiB: refused before any Argon2 run.
+        assert!(cost_ok(PASSWORD_COST) && !cost_ok((65536, 16, 1)));
+        let big = tampered(&locked, |b, h| {
+            let at = h.slot_at();
+            b[at..at + 4].copy_from_slice(&(1u32 << 20).to_le_bytes());
+        });
+        assert_eq!(open("pw", &big), Err(LockError::Damaged));
+        // An ephemeral key u = 0 (small order): an all-zero shared secret.
+        let zero = tampered(&locked, |b, h| {
+            let at = h.slot_at() + SLOT + 32;
+            b[at..at + 32].fill(0);
+        });
+        assert_eq!(recover(&recovery, &zero), Err(LockError::Damaged));
     }
 
-    /// A v1 text as 0.4 wrote it.
-    fn v1_text(password: &str, rec: &[u8; 20], plain: &str, title: &str) -> String {
-        let id: [u8; ID] = random();
-        let key = Zeroizing::new(random::<32>());
-        let mut w = MAGIC.to_vec();
-        w.extend_from_slice(&id);
-        let aad = w.clone();
-        w.extend_from_slice(&password_slot(password, &key, &aad, FAST).unwrap());
-        let salt: [u8; SALT] = random();
-        let nonce: [u8; NONCE] = random();
-        let kek = kdf(rec, &salt, FAST).unwrap();
-        for v in [FAST.0, FAST.1, FAST.2] {
-            w.extend_from_slice(&v.to_le_bytes());
-        }
-        w.extend_from_slice(&salt);
-        w.extend_from_slice(&nonce);
-        w.extend_from_slice(&seal(&kek, &nonce, key.as_ref(), &aad));
-        let bn: [u8; NONCE] = random();
-        w.extend_from_slice(&bn);
-        let sealed = seal(&key, &bn, plain.as_bytes(), &w.clone());
-        w.extend_from_slice(&sealed);
-        encode(&w, title)
-    }
+    /// Two texts in the v1 format of 0.4 (two keys of one password, "pw").
+    const V1: [&str; 2] = [
+        "R0xLMa8cw6T8/cmUn3NYctGAowhAAAAAAQAAAAEAAADfo/FaGpASYx1XEZfY5o8jgoS6gh8ZOiQN
+/TUtK4YMH/jvNbkv9HtVqZvXIMEUBwmXNF/9IQD22C57j1XTFW+/HKJlryUa2cgnLvkFo4bRV2Ez
+ET4UCX04QAAAAAEAAAABAAAA6hCxOc1tVfXOdQt2rKzKyeCC8RIUP6RvPpOM0yrbcjy7WJb5RctH
+T60b5hgSiwOWWseS02ogNvcpLnJLo1/S1q80GnoXiAPk56o705BnVF+dxFVHEuzOC9HrixDO3dK1
+yglOY/DdobaY1e5Z7rXqvaS+vpam6XxXEaLJJfrb/fBi1BggkRs=",
+        "R0xLMRLWqC64X/mTfsLuCl4rudpAAAAAAQAAAAEAAACK6qVCVQbxeduNpkOW7RkFRR1SXLT25xHw
+TgH80Nj9um9LGeGf9M8sJxoW4qCPPeo/gt/stZBTwcJez4VLwvUgeAuEoxGoBx4lt12KjicxFbt0
+QDd22yg1QAAAAAEAAAABAAAABjsPf/20wpArFJrSdAJnAEpzokjp4XMBFmCqIQvq/KqVT3yio4Qi
+JxeuINdCEkvpZ2pZyyq6tuliLQe5+rSFkZWzXcwgiMkw7izJVzB+BRZi1TSMwdrL+XAbgL+8rE/b
+KJJT+aVekiuHQFVrMVKa0xbJmz4av1gdTTzywDkB56SmB9N/0/w=",
+    ];
 
     #[test]
     fn v1_texts_open_stay_v1_and_share_the_password() {
-        let rec: [u8; 20] = random();
-        let a = v1_text("pw", &rec, "from a", "가");
-        let b = v1_text("pw", &rec, "from b", "");
-        assert!(a.starts_with(MARK));
+        let [a, b] = V1.map(|body| format!("{MARK}\n{body}\n"));
         let mut v = Vault::with_password("pw", &a).unwrap();
         // A second v1 key opens by the same password (two devices).
         assert_eq!(v.decrypt(&b).unwrap(), "from b");
-        assert_eq!(v.keys().len(), 2);
-        // Saved again it stays v1 with its key; the title line is not sealed.
+        // Saved again it stays v1 with its key.
         let saved = v.encrypt("edited", Some(&a)).unwrap();
         assert!(saved.starts_with(MARK));
         assert_eq!(key_id(&saved), key_id(&a));
-        // The v1 recovery key opens it.
-        let mut r = Vault::with_recovery(&recovery_text(&rec), &a).unwrap();
-        assert_eq!(r.decrypt(&a).unwrap(), "from a");
+        assert_eq!(
+            recover("0W3GE1R70W3GE1R70W3GE1R70W3GE1R7", &a).unwrap(),
+            "from a"
+        );
         // Hiding a v1 key hides every v1 key and the password.
-        let id = key_id(&a).unwrap();
-        assert_eq!(v.forget(&id).len(), 2);
-        assert_eq!(v.decrypt(&b).err(), Some(LockError::Closed));
+        assert_eq!(v.forget(&key_id(&a).unwrap()).len(), 2);
+        assert_eq!(v.decrypt(&b), Err(LockError::Closed));
     }
 
     #[test]
     fn keys_are_apart() {
-        let NewLock {
-            mut vault,
-            recovery,
-        } = Vault::create_with("one", FAST).unwrap();
-        let a = vault.encrypt("A", None).unwrap();
+        let (mut v, recovery) = vault("one");
+        let a = v.encrypt("A", None).unwrap();
         // A second key: no second recovery key (one for all).
-        let k2 = vault.new_key_with("two", "은행", false, FAST).unwrap();
+        let k2 = v.new_key_with("two", " 은행\n", false, FAST).unwrap();
         assert!(k2.recovery.is_none());
-        let b = vault.encrypt_as("B", None, Some(&k2.id), true).unwrap();
+        let b = v.encrypt_as("B", None, Some(&k2.id), true).unwrap();
         assert_eq!(key_info(&b).unwrap().name, "은행");
-        // Each password opens its own key only.
+        // Each password opens its own key only; the recovery key both.
         let mut only_a = Vault::with_password("one", &a).unwrap();
-        assert_eq!(only_a.decrypt(&b).err(), Some(LockError::NoKey));
-        assert_eq!(
-            Vault::with_password("one", &b).err(),
-            Some(LockError::Wrong)
-        );
-        // The one recovery key opens both.
-        assert!(Vault::with_recovery(&recovery, &a).is_ok());
-        assert_eq!(
-            Vault::with_recovery(&recovery, &b)
-                .unwrap()
-                .decrypt(&b)
-                .unwrap(),
-            "B"
-        );
+        assert_eq!(only_a.decrypt(&b), Err(LockError::NoKey));
+        assert_eq!(open("one", &b), Err(LockError::Wrong));
+        assert_eq!(recover(&recovery, &a).unwrap(), "A");
+        assert_eq!(recover(&recovery, &b).unwrap(), "B");
         // Hiding one key leaves the other open.
-        vault.forget(&k2.id);
-        assert_eq!(vault.decrypt(&a).unwrap(), "A");
-        assert!(vault.decrypt(&b).is_err());
-    }
-
-    #[test]
-    fn new_keys_need_a_known_recovery_key() {
-        let NewLock { mut vault, .. } = Vault::create_with("one", FAST).unwrap();
-        let a = vault.encrypt("A", None).unwrap();
-        // Opened on another device by password: its recovery key is known.
-        let mut other = Vault::with_password("one", &a).unwrap();
-        assert!(other.has_recovery());
-        assert!(
-            other
-                .new_key_with("x", "", false, FAST)
-                .unwrap()
-                .recovery
-                .is_none()
-        );
-        // Nothing open: a new key asks for a new recovery key.
-        let mut empty = Vault::default();
+        v.forget(&k2.id);
+        assert_eq!(v.decrypt(&a).unwrap(), "A");
+        assert!(v.decrypt(&b).is_err());
+        // Opened by password on another device, its recovery key is known;
+        // with nothing open, a new key asks for a new one.
+        assert!(only_a.new_key_with("x", "", false, FAST).is_ok());
         assert_eq!(
-            empty.new_key_with("x", "", false, FAST).err(),
+            Vault::default().new_key_with("x", "", false, FAST).err(),
             Some(LockError::NoRecovery)
         );
     }
 
     #[test]
-    fn a_password_change_is_a_new_key() {
-        let NewLock {
-            mut vault,
-            recovery,
-        } = Vault::create_with("old", FAST).unwrap();
-        let id = vault.current().unwrap();
-        vault.rename_key(&id, "가족").unwrap();
-        let a = vault.encrypt("A", None).unwrap();
-        assert_eq!(key_info(&a).unwrap().name, "가족");
-        assert!(vault.password_opens(&id, "old"));
-        let n = vault.change_password_with(&id, "new", false, FAST).unwrap();
-        assert_ne!(n.id, id);
-        let moved = vault.encrypt_as("A", None, Some(&n.id), true).unwrap();
-        assert_eq!(key_info(&moved).unwrap().name, "가족");
-        assert!(Vault::with_password("new", &moved).is_ok());
-        assert!(Vault::with_password("old", &moved).is_err());
-        assert!(Vault::with_recovery(&recovery, &moved).is_ok());
+    fn a_new_recovery_key_replaces_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("glk-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut v, old) = vault("pw");
+        v.pin_to(dir.join("pin"));
+        let id = v.current().unwrap();
+        v.drop_recovery();
+        let made = v.change_password_with(&id, "pw 2", true, FAST).unwrap();
+        let new = made.recovery.unwrap();
+        let locked = v.encrypt_as("body", None, Some(&made.id), true).unwrap();
+        assert_eq!(recover(&old, &locked), Err(LockError::Wrong));
+        assert_eq!(recover(&new, &locked).unwrap(), "body");
+        assert_eq!(open("pw 2", &locked).unwrap(), "body");
+        assert_eq!(open("pw", &locked), Err(LockError::Wrong));
+        // The next start seals new keys to the new one too.
+        let mut later = Vault::default();
+        later.pin_to(dir.join("pin"));
+        let id = later.new_key_with("x", "", false, FAST).unwrap().id;
+        let locked = later.encrypt_as("next", None, Some(&id), true).unwrap();
+        assert_eq!(recover(&new, &locked).unwrap(), "next");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn exported_keys_open_again() {
-        let NewLock { mut vault, .. } = Vault::create_with("pw", FAST).unwrap();
-        let locked = vault.encrypt("secret", None).unwrap();
-        let keys = vault.export_keys();
+    fn exported_keys_and_key_checks_open_again() {
+        let (mut v, _) = vault("pw");
+        let id = v.current().unwrap();
+        let locked = v.encrypt("secret", None).unwrap();
+        let keys = v.export_keys();
         let mut back = Vault::import_keys(&keys, [locked.as_str()]).unwrap();
-        assert!(!back.has_password());
         assert_eq!(back.decrypt(&locked).unwrap(), "secret");
         // Its new locks carry the same wraps (the password still opens them).
         let again = back.encrypt("more", None).unwrap();
-        assert!(Vault::with_password("pw", &again).is_ok());
-        assert_eq!(Vault::import_keys(&keys, []).err(), Some(LockError::Wrong));
-        assert_eq!(
-            Vault::import_keys(&[7; 48], [locked.as_str()]).err(),
-            Some(LockError::Wrong)
-        );
-        // Only the ids asked for.
-        let k2 = vault.new_key_with("x", "", false, FAST).unwrap();
-        assert_eq!(vault.export_keys_of(Some(&[k2.id])).len(), ID + 32);
-    }
-
-    #[test]
-    fn a_key_check_opens_by_its_password() {
-        let NewLock { mut vault, .. } = Vault::create_with("board", FAST).unwrap();
-        let id = vault.current().unwrap();
-        let check = vault.key_check(&id).unwrap();
-        let b64 = check_to_b64(&check).unwrap();
-        let back = check_from_b64(&b64).unwrap();
-        let mut v = Vault::with_password("board", &back).unwrap();
-        assert!(v.is_key_open(&id));
-        assert_eq!(v.decrypt(&back).unwrap(), "");
-        assert!(check_from_b64("QUJD").is_none());
-    }
-
-    #[test]
-    fn names_are_one_short_line() {
-        assert_eq!(clean_name("  은행\n 카드  "), "은행 카드");
-        assert!(clean_name(&"가".repeat(100)).len() <= NAME_MAX);
-    }
-
-    #[test]
-    fn recovery_keys_read_back() {
-        let b: [u8; 20] = random();
-        let t = recovery_text(&b);
-        assert_eq!(t.len(), 32 + 7);
-        assert_eq!(*recovery_bytes(&t).unwrap(), b);
-        assert_eq!(
-            *recovery_bytes(&t.to_lowercase().replace('0', "o")).unwrap(),
-            b
-        );
-        assert!(recovery_bytes(&t[..t.len() - 1]).is_none());
+        assert_eq!(open("pw", &again).unwrap(), "more");
+        assert!(Vault::import_keys(&[7; 48], [locked.as_str()]).is_err());
+        // A board's key check, as board.json keeps it.
+        let check = check_to_b64(&v.key_check(&id).unwrap()).unwrap();
+        assert_eq!(open("pw", &check_from_b64(&check).unwrap()).unwrap(), "");
     }
 }

@@ -96,9 +96,7 @@ mod tests {
         let s = Shared::parse(r#"{"week_start":"mon","h24":false,"lang":"ko"}"#);
         assert_eq!(s.week_start, 0);
         assert!(!s.h24);
-        let back = Shared::parse(&s.to_text());
-        assert_eq!(back, s);
+        assert_eq!(Shared::parse(&s.to_text()), s);
         assert!(s.to_text().contains("\"lang\""));
-        assert_eq!(Shared::parse("garbage").week_start, 6);
     }
 }

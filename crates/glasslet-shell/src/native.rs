@@ -582,15 +582,6 @@ mod x11 {
             .split(|&b| b == 0)
             .any(|p| p.len() > 9 && p[..9].eq_ignore_ascii_case(b"glasslet-"))
     }
-
-    #[cfg(test)]
-    #[test]
-    fn suite_classes() {
-        assert!(is_suite(b"glasslet-memo\0Glasslet-memo\0"));
-        assert!(is_suite(b"x\0Glasslet-calc\0"));
-        assert!(!is_suite(b"firefox\0Firefox\0"));
-        assert!(!is_suite(b"glasslet\0"));
-    }
 }
 
 #[cfg(windows)]

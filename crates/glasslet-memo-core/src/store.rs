@@ -1992,33 +1992,54 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp() -> PathBuf {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            // SAFETY: set once before any test takes a write lock; the locks
-            // stay out of the real state folder.
-            unsafe {
-                std::env::set_var(
-                    "GLASSLET_STATE_DIR",
-                    std::env::temp_dir()
-                        .join(format!("glasslet-memo-test-state-{}", std::process::id())),
-                );
-            };
-        });
-        let d = std::env::temp_dir().join(format!(
-            "glasslet-memo-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&d);
-        d
-    }
+    use std::fs;
 
     const FAST: (u32, u32, u32) = (64, 1, 1);
 
-    fn disk(s: &Store, p: &str) -> String {
-        std::fs::read_to_string(s.abs(p)).unwrap()
+    /// This test's data folder, gone at its end.
+    struct Tmp(PathBuf);
+
+    impl Tmp {
+        fn new() -> Tmp {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            let base = std::env::temp_dir().join(format!("glasslet-memo-{}", std::process::id()));
+            ONCE.call_once(|| {
+                // SAFETY: set once before any test takes a write lock; the
+                // locks stay out of the real state folder.
+                unsafe { std::env::set_var("GLASSLET_STATE_DIR", base.join("state")) };
+            });
+            let dir = base.join(format!("{:?}", std::thread::current().id()));
+            fs::create_dir_all(&dir).unwrap();
+            Tmp(dir)
+        }
+        fn open(&self) -> Store {
+            Store::open(&self.0).unwrap()
+        }
+        fn put(&self, rel: &str, bytes: impl AsRef<[u8]>) {
+            let p = self.0.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, bytes).unwrap();
+        }
+        fn read(&self, rel: &str) -> String {
+            fs::read_to_string(self.0.join(rel)).unwrap()
+        }
+        fn has(&self, rel: &str) -> bool {
+            self.0.join(rel).exists()
+        }
+    }
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn memo(s: &mut Store, board: &str, text: &str) -> String {
+        s.create(board, text, "Untitled", None).unwrap()
+    }
+
+    fn opens(password: &str, text: &str) -> bool {
+        lock::Vault::with_password(password, text).is_ok()
     }
 
     #[test]
@@ -2045,474 +2066,276 @@ mod tests {
 
     #[test]
     fn keys_split_merge_and_change() {
-        let dir = temp();
-        let mut store = Store::open(&dir).unwrap();
-        let first = store.create("", "# 하나\n", "", None).unwrap();
-        let second = store.create("", "# 둘\n", "", None).unwrap();
+        let d = Tmp::new();
+        let mut s = d.open();
+        let first = memo(&mut s, "", "# 하나\n");
+        let second = memo(&mut s, "", "# 둘\n");
         let made = lock::Vault::create_with("one", FAST).unwrap();
         let rec = made.recovery;
-        store.vault = made.vault;
-        let one = store.vault.current().unwrap();
-        store.lock(&first).unwrap();
-        store.lock(&second).unwrap();
-        // Split: b gets its own password; one recovery key for both.
-        let two = store
-            .vault
-            .new_key_with("two", "카드", false, FAST)
-            .unwrap()
-            .id;
-        assert_eq!(store.reseal_to(std::slice::from_ref(&second), two), (1, 0));
-        assert!(lock::Vault::with_password("one", &disk(&store, &second)).is_err());
-        assert!(lock::Vault::with_password("two", &disk(&store, &second)).is_ok());
-        assert!(lock::Vault::with_recovery(&rec, &disk(&store, &second)).is_ok());
-        let uses = store.key_uses();
-        assert_eq!(uses.len(), 2);
-        assert!(uses.iter().any(|u| u.info.name == "카드" && u.memos == 1));
-        // A new password for key one: a new key id, a's file moves to it.
-        store.trash(&first).unwrap();
-        let (newkey, done, failed) = store
-            .change_password_with(&one, "uno", false, FAST)
-            .unwrap();
+        s.vault = made.vault;
+        let one = s.vault.current().unwrap();
+        s.lock(&first).unwrap();
+        s.lock(&second).unwrap();
+        // Split: a password of its own; one recovery key for both.
+        let two = s.vault.new_key_with("two", "카드", false, FAST).unwrap().id;
+        assert_eq!(s.reseal_to(std::slice::from_ref(&second), two), (1, 0));
+        let text = d.read(&second);
+        assert!(!opens("one", &text) && opens("two", &text));
+        assert!(lock::Vault::with_recovery(&rec, &text).is_ok());
+        assert_eq!(s.key_uses().len(), 2);
+        // A new password is a new key id; a memo in the trash moves to it too.
+        s.trash(&first).unwrap();
+        let (new, done, failed) = s.change_password_with(&one, "uno", false, FAST).unwrap();
         assert_eq!((done, failed), (1, 0));
-        assert_ne!(newkey.id, one);
-        let text = &store.trash_list()[0].text;
-        assert!(lock::Vault::with_password("uno", text).is_ok());
-        assert!(lock::Vault::with_password("one", text).is_err());
-        // Merge: b back under the new key.
-        assert_eq!(
-            store.reseal_to(std::slice::from_ref(&second), newkey.id),
-            (1, 0)
-        );
-        assert!(lock::Vault::with_password("uno", &disk(&store, &second)).is_ok());
-        // Hide one key: its memos shut, the other key stays open.
-        store.vault.forget(&newkey.id);
-        assert!(store.plain(&second).is_err());
-        // The app's prompts: a password opens its own key only; the
-        // recovery key opens them all.
-        assert!(store.has_v2_key());
-        assert!(matches!(
-            store.open_by_password("x"),
-            Err(lock::LockError::Wrong)
-        ));
-        assert_eq!(store.open_by_password("uno").unwrap().id, newkey.id);
-        assert!(store.plain(&second).is_ok());
-        store.vault = lock::Vault::default();
-        assert_eq!(store.open_by_recovery(&rec).unwrap(), 1);
-        assert!(store.vault.is_key_open(&newkey.id));
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_ne!(new.id, one);
+        let text = &s.trash_list()[0].text;
+        assert!(opens("uno", text) && !opens("one", text));
+        // Merge: back under the new key.
+        assert_eq!(s.reseal_to(std::slice::from_ref(&second), new.id), (1, 0));
+        assert!(opens("uno", &d.read(&second)));
+        // Hidden, its memos are shut; its password or the recovery key opens it.
+        s.vault.forget(&new.id);
+        assert!(s.plain(&second).is_err());
+        assert_eq!(s.open_by_password("x").err(), Some(lock::LockError::Wrong));
+        assert_eq!(s.open_by_password("uno").unwrap().id, new.id);
+        assert!(s.plain(&second).is_ok());
+        s.vault = lock::Vault::default();
+        assert_eq!(s.open_by_recovery(&rec).unwrap(), 1);
+        assert!(s.vault.is_key_open(&new.id));
     }
 
     #[test]
     fn password_board() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
+        let d = Tmp::new();
+        let mut s = d.open();
         s.vault = lock::Vault::create_with("app", FAST).unwrap().vault;
         let app = s.vault.current().unwrap();
         s.new_board("", "금고", "").unwrap();
-        let plain = s.create("금고", "# 은행\n1234", "", None).unwrap();
-        let other = s.create("", "# 다른\nx", "", None).unwrap();
+        let plain = memo(&mut s, "금고", "# 은행\n1234");
+        let other = memo(&mut s, "", "# 다른\nx");
         s.lock(&other).unwrap();
         let key = s.vault.new_key_with("b", "금고", false, FAST).unwrap().id;
         assert_eq!(s.lock_board_with("금고", key).unwrap(), (1, 0));
-        // Its memos: the board key, no title line.
-        let t = disk(&s, &plain);
-        assert_eq!(lock::key_id(&t), Some(key));
-        assert_eq!(lock::title(&t), "");
-        assert_eq!(s.plain(&plain).unwrap(), "# 은행\n1234");
-        // New memos there take the board key.
         s.vault.set_current(&app);
-        let new = s.create("금고", "# 새\n5", "", None).unwrap();
-        assert_eq!(lock::key_id(&disk(&s, &new)), Some(key));
-        assert_eq!(lock::title(&disk(&s, &new)), "");
+        let new = memo(&mut s, "금고", "# 새\n5");
         // A memo of another key moves in only when resealed.
         assert!(s.move_to(&other, "금고").is_err());
         let moved = s.move_to_as(&other, "금고", true).unwrap();
-        assert_eq!(lock::key_id(&disk(&s, &moved)), Some(key));
-        assert_eq!(lock::title(&disk(&s, &moved)), "");
-        // Another start: the board is shut until its password.
-        let mut o = Store::open(&d).unwrap();
-        assert!(o.board_shut("금고"));
-        // Another key open does not let a new memo in.
-        let app_memo = s.create("", "# 앱\ny", "", None).unwrap();
+        // All of them: the board key, no title line.
+        for p in [&plain, &new, &moved] {
+            let text = d.read(p);
+            assert_eq!(lock::key_id(&text), Some(key), "{p}");
+            assert_eq!(lock::title(&text), "", "{p}");
+        }
+        // Another start: shut until its password; another open key does not
+        // let a memo in.
+        let app_memo = memo(&mut s, "", "# 앱\ny");
         s.lock_with(&app_memo, Some(app)).unwrap();
-        o.scan();
-        o.vault = lock::Vault::with_password("app", &disk(&s, &app_memo)).unwrap();
+        let mut o = d.open();
+        assert!(o.board_shut("금고"));
+        o.vault = lock::Vault::with_password("app", &d.read(&app_memo)).unwrap();
         assert!(o.create("금고", "x", "", None).is_err());
         assert!(o.move_to(&app_memo, "금고").is_err());
         assert!(o.open_board("금고", "app").is_err());
         o.open_board("금고", "b").unwrap();
-        assert!(!o.board_shut("금고"));
         assert_eq!(o.plain(&plain).unwrap(), "# 은행\n1234");
-        // A memo of another key put there from outside: shown as such.
+        // A memo of another key put there from outside stays locked when the
+        // board is unlocked.
         let mut apart = lock::Vault::create_with("x", FAST).unwrap().vault;
-        std::fs::write(d.join("금고/stray.md"), apart.encrypt("s", None).unwrap()).unwrap();
+        d.put("금고/stray.md", apart.encrypt("s", None).unwrap());
         o.scan();
-        assert_eq!(o.other_key_memos("금고"), vec!["금고/stray.md".to_string()]);
-        // Unlocking: only the board key's memos, then the flags go.
+        assert_eq!(o.other_key_memos("금고"), ["금고/stray.md"]);
         assert!(o.lock_board("금고", false).is_ok());
         assert!(!o.board_locked("금고"));
         assert!(o.get("금고/stray.md").unwrap().locked);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn titles_and_legacy_board_lock() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let a = s.create("", "# 통장\n번호 1\n", "", None).unwrap();
+        let d = Tmp::new();
+        let mut s = d.open();
         s.vault = lock::Vault::create_with("old", FAST).unwrap().vault;
+        let a = memo(&mut s, "", "# 통장\n번호 1\n");
+        let b = memo(&mut s, "", "# 카드\n번호 2\n");
         s.lock(&a).unwrap();
-        s.trash(&a).unwrap();
-        let b = s.create("", "# 카드\n번호 2\n", "", None).unwrap();
         s.lock(&b).unwrap();
-        assert_eq!(s.reseal_all(), (0, 0));
-        // Hidden titles: the title line goes; the text stays.
+        s.trash(&a).unwrap();
+        // Hidden titles: the title line goes, in the trash too; the text stays.
         s.vault.hide_titles = true;
         assert_eq!(s.reseal_all(), (2, 0));
-        assert_eq!(lock::title(&disk(&s, &b)), "");
+        assert_eq!(lock::title(&d.read(&b)), "");
         assert_eq!(s.plain(&b).unwrap(), "# 카드\n번호 2\n");
-        // Shown again: the title line comes back (the trash's stays hidden).
+        // Shown again: it comes back (the trash's stays hidden).
         s.vault.hide_titles = false;
         assert_eq!(s.reseal_all(), (1, 0));
-        assert_eq!(lock::title(&disk(&s, &b)), "카드");
-        // A locked board without a password of its own: its memos lock,
-        // new and moved ones too.
+        assert_eq!(lock::title(&d.read(&b)), "카드");
+        // A locked board without a password of its own: its memos lock, new
+        // and moved ones too.
         s.new_board("", "금고", "").unwrap();
-        let plain = s.create("", "plain", "", None).unwrap();
-        let inside = s.create("금고", "inside", "", None).unwrap();
+        let plain = memo(&mut s, "", "plain");
+        let inside = memo(&mut s, "금고", "inside");
         assert_eq!(s.lock_board("금고", true).unwrap(), 1);
-        assert!(s.get(&inside).unwrap().locked);
-        let new = s.create("금고", "new one", "", None).unwrap();
-        assert!(lock::is_locked(&disk(&s, &new)));
+        let new = memo(&mut s, "금고", "new one");
         let moved = s.move_to(&plain, "금고").unwrap();
-        assert!(s.get(&moved).unwrap().locked);
-        // The flag is in board.json; a shut lock refuses new memos there.
-        let mut other = Store::open(&d).unwrap();
-        assert!(other.board_locked("금고"));
-        assert!(other.create("금고", "x", "", None).is_err());
+        for p in [&inside, &new, &moved] {
+            assert!(lock::is_locked(&d.read(p)), "{p}");
+        }
+        // A shut lock refuses new memos there.
+        assert!(d.open().create("금고", "x", "", None).is_err());
         // A plain memo put there from outside is locked when open.
-        std::fs::write(d.join("금고/stray.md"), "stray").unwrap();
+        d.put("금고/stray.md", "stray");
         s.scan();
-        assert_eq!(s.lock_strays(), vec!["금고/stray.md".to_string()]);
+        assert_eq!(s.lock_strays(), ["금고/stray.md"]);
         assert_eq!(s.lock_board("금고", false).unwrap(), 4);
-        assert!(!s.board_locked("금고"));
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn locked_memos_seal_on_every_write() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "# 통장\n번호 1234\n", "", None).unwrap();
-        // Nothing open: no lock.
-        assert!(s.lock(&p).is_err());
-        s.vault = lock::Vault::create_with("pw", (64, 1, 1)).unwrap().vault;
+        let d = Tmp::new();
+        let mut s = d.open();
+        let p = memo(&mut s, "", "# 통장\n번호 1234\n");
+        assert!(s.lock(&p).is_err(), "nothing open: no lock");
+        s.vault = lock::Vault::create_with("pw", FAST).unwrap().vault;
         s.lock(&p).unwrap();
-        let disk = std::fs::read_to_string(s.abs(&p)).unwrap();
-        assert!(lock::is_locked(&disk) && !disk.contains("번호"));
-        assert!(s.get(&p).unwrap().locked);
-        assert_eq!(s.get(&p).unwrap().title(), "통장");
-        assert_eq!(s.plain(&p).unwrap(), "# 통장\n번호 1234\n");
+        let sealed = |text: &str| lock::is_locked(text) && !text.contains("번호");
+        assert!(sealed(&d.read(&p)));
         // A save from the window is sealed again; the name stays.
         assert!(s.write_checked(&p, "# 통장\n번호 5678\n").unwrap());
-        let disk = std::fs::read_to_string(s.abs(&p)).unwrap();
-        assert!(lock::is_locked(&disk) && !disk.contains("번호"));
+        assert!(sealed(&d.read(&p)));
         assert_eq!(s.rename_for_title(&p, "x").unwrap(), None);
-        // Another store (another start) reads it locked and cannot write it.
-        let mut other = Store::open(&d).unwrap();
+        // Another start reads it locked and cannot write it.
+        let mut other = d.open();
         assert!(other.get(&p).unwrap().locked);
         assert_eq!(other.plain(&p).err(), Some(lock::LockError::Closed));
         assert!(other.write(&p, "plain").is_err());
-        assert!(lock::is_locked(
-            &std::fs::read_to_string(other.abs(&p)).unwrap()
-        ));
+        assert!(sealed(&d.read(&p)));
         other.vault = lock::Vault::with_password("pw", other.a_locked_text().unwrap()).unwrap();
-        assert_eq!(other.plain(&p).unwrap(), "# 통장\n번호 5678\n");
         other.unlock(&p).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(other.abs(&p)).unwrap(),
-            "# 통장\n번호 5678\n"
-        );
-        assert!(!other.get(&p).unwrap().locked);
-        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(d.read(&p), "# 통장\n번호 5678\n");
     }
 
     #[test]
-    fn bytes_are_kept_exactly() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
+    fn bytes_are_kept_exactly_and_paths_stay_inside() {
+        let d = Tmp::new();
+        d.put("bin.md", [0xff, 0xfe, b'a']);
+        d.put("a가", "x"); // An odd name must not panic.
+        for other in [".git/x.md", "node_modules/x.md", "x.txt"] {
+            d.put(other, "no memo");
+        }
+        d.put("노트.MD", "x");
+        let mut s = d.open();
+        assert!(s.get("노트.MD").is_some());
+        assert_eq!(s.memos.len(), 2);
+        // Not UTF-8: shown, never written.
+        assert!(s.get("bin.md").unwrap().lossy);
+        assert!(s.write("bin.md", "x").is_err());
+        assert_eq!(fs::read(d.0.join("bin.md")).unwrap(), [0xff, 0xfe, b'a']);
         let text = "# 제목\r\n  *굵게 아님*  \n\n- [ ] 할 일\n끝에 공백   ";
-        let p = s.create("", text, "Untitled", None).unwrap();
-        // Named by an id, not by its title.
-        assert!(Path::new(&p).extension().is_some_and(|e| e == "md") && !p.contains("제목"));
-        assert_eq!(std::fs::read(d.join(&p)).unwrap(), text.as_bytes());
-        assert!(
-            s.scan().is_empty(),
-            "our own write is not an outside change"
-        );
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn rename_board_keeps_memos_and_layout() {
-        let d = temp();
-        std::fs::create_dir_all(d.join("업무/견적")).unwrap();
-        std::fs::write(d.join("업무/회의.md"), "회의").unwrap();
-        std::fs::write(d.join("업무/견적/a.md"), "a").unwrap();
-        std::fs::write(d.join("개인.md"), "x").unwrap();
-        let mut s = Store::open(&d).unwrap();
-        s.board_mut("업무").bg = "ocean".into();
-        let _ = s.update_card("업무/회의.md", |c| c.x = 77.0);
-        let to = s.rename_board("업무", "회사 일").unwrap();
-        assert_eq!(to, "회사 일");
-        assert!(d.join("회사 일/회의.md").exists() && !d.join("업무").exists());
-        assert!(s.get("회사 일/회의.md").is_some() && s.get("회사 일/견적/a.md").is_some());
-        assert!(
-            s.boards.contains(&"회사 일/견적".to_string())
-                && !s.boards.contains(&"업무".to_string())
-        );
-        assert_eq!(s.board_mut("회사 일").bg, "ocean");
-        assert_eq!(s.card("회사 일/회의.md").map(|c| c.x), Some(77.0));
-        assert!(s.scan().is_empty(), "nothing looks changed outside");
-        // A taken name gets a free one; the same name is a no-op.
-        std::fs::create_dir_all(d.join("집")).unwrap();
-        s.scan();
-        let again = s.rename_board("회사 일", "집").unwrap();
-        assert_ne!(again, "집");
-        assert_eq!(s.rename_board(&again, &again).unwrap(), again);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn folders_are_boards_and_hidden_ones_are_skipped() {
-        let d = temp();
-        std::fs::create_dir_all(d.join("업무/견적")).unwrap();
-        std::fs::create_dir_all(d.join(".git")).unwrap();
-        std::fs::create_dir_all(d.join("node_modules")).unwrap();
-        std::fs::write(d.join("업무/회의.md"), "회의").unwrap();
-        std::fs::write(d.join(".git/x.md"), "x").unwrap();
-        std::fs::write(d.join("node_modules/y.md"), "y").unwrap();
-        std::fs::write(d.join("그림.png"), "png").unwrap();
-        let s = Store::open(&d).unwrap();
-        assert_eq!(s.boards, vec!["", "업무", "업무/견적"]);
-        assert_eq!(s.memos.len(), 1);
-        assert_eq!(s.memos[0].path, "업무/회의.md");
-        assert_eq!(s.memos[0].board(), "업무");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn outside_changes_are_seen() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        std::fs::write(d.join("a.md"), "a").unwrap();
-        assert_eq!(s.scan(), vec![Change::Added("a.md".into())]);
-        std::fs::write(d.join("a.md"), "aa").unwrap();
-        assert_eq!(s.scan(), vec![Change::Changed("a.md".into())]);
-        assert_eq!(s.get("a.md").unwrap().text, "aa");
-        std::fs::remove_file(d.join("a.md")).unwrap();
-        assert_eq!(s.scan(), vec![Change::Removed("a.md".into())]);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn outside_rename_moves_the_card() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s
-            .create(
-                "",
-                "장보기 목록",
-                "Untitled",
-                Some(Card::new(7.0, 8.0, "azalea")),
-            )
-            .unwrap();
-        std::fs::create_dir_all(d.join("집")).unwrap();
-        std::fs::rename(d.join(&p), d.join("집/살 것.md")).unwrap();
-        assert_eq!(
-            s.scan(),
-            vec![Change::Renamed(p.clone(), "집/살 것.md".into())]
-        );
-        let c = s.card("집/살 것.md").unwrap();
-        assert_eq!((c.x, c.tint.as_str()), (7.0, "azalea"));
-        assert!(s.card(&p).is_none());
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn board_json_changed_outside_is_read_again() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s
-            .create("", "a", "Untitled", Some(Card::new(1.0, 1.0, "ocean")))
-            .unwrap();
-        assert!(!s.reload_changed_boards());
-        let text = std::fs::read_to_string(d.join(".glasslet/board.json"))
-            .unwrap()
-            .replace("ocean", "forest")
-            + " ";
-        std::fs::write(d.join(".glasslet/board.json"), text).unwrap();
-        assert!(s.reload_changed_boards());
-        assert_eq!(s.card(&p).unwrap().tint, "forest");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn paths_stay_inside_and_odd_names_do_not_panic() {
-        assert!(
-            is_safe("업무/회의.md")
-                && !is_safe("../x.md")
-                && !is_safe("a/../../x")
-                && !is_safe("/etc/x")
-                && !is_safe("C:x")
-                && !is_safe("a\\b")
-        );
-        let d = temp();
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("a가"), "x").unwrap();
-        std::fs::write(d.join("노트.MD"), "y").unwrap();
-        let mut s = Store::open(&d).unwrap();
-        assert_eq!(s.memos.len(), 1);
+        let p = memo(&mut s, "", text);
+        assert!(!p.contains("제목"), "named by an id");
+        assert_eq!(d.read(&p), text);
+        assert!(s.scan().is_empty(), "our own write is no outside change");
+        assert!(is_safe("업무/회의.md"));
+        for bad in ["../x.md", "a/../../x", "/etc/x", "C:x", "a\\b"] {
+            assert!(!is_safe(bad), "{bad}");
+        }
         assert!(s.purge("../../etc/passwd").is_err());
         assert!(s.restore("../x.md").is_err());
-        assert!(s.abs("../x").starts_with(&d));
-        let _ = std::fs::remove_dir_all(&d);
+        assert!(s.abs("../x").starts_with(&d.0));
     }
 
     #[test]
-    fn outside_change_is_noticed_before_a_save() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s.create("", "mine", "Untitled", None).unwrap();
-        assert!(!s.changed_on_disk(&p));
+    fn outside_changes_are_seen_and_noticed_before_a_save() {
+        let d = Tmp::new();
+        let mut s = d.open();
+        d.put("a.md", "a");
+        assert_eq!(s.scan(), [Change::Added("a.md".into())]);
         // A sync writes between two scans (different size, so no clock games).
-        std::fs::write(d.join(&p), "theirs, longer").unwrap();
-        assert!(s.changed_on_disk(&p));
-        assert_eq!(s.reload(&p).unwrap().text, "theirs, longer");
-        assert!(!s.changed_on_disk(&p));
-        s.write(&p, "mine again").unwrap();
-        assert!(!s.changed_on_disk(&p));
-        std::fs::remove_file(d.join(&p)).unwrap();
-        assert!(s.changed_on_disk(&p));
-        let _ = std::fs::remove_dir_all(&d);
+        d.put("a.md", "theirs, longer");
+        assert!(s.changed_on_disk("a.md"));
+        assert_eq!(s.scan(), [Change::Changed("a.md".into())]);
+        assert_eq!(s.get("a.md").unwrap().text, "theirs, longer");
+        s.write("a.md", "mine again").unwrap();
+        assert!(!s.changed_on_disk("a.md"));
+        fs::remove_file(d.0.join("a.md")).unwrap();
+        assert_eq!(s.scan(), [Change::Removed("a.md".into())]);
+        // A rename outside takes the card along.
+        let card = Card::new(7.0, 8.0, "azalea");
+        let p = s.create("", "장보기 목록", "", Some(card)).unwrap();
+        fs::create_dir_all(d.0.join("집")).unwrap();
+        fs::rename(d.0.join(&p), d.0.join("집/살 것.md")).unwrap();
+        assert_eq!(s.scan(), [Change::Renamed(p.clone(), "집/살 것.md".into())]);
+        assert_eq!(s.card("집/살 것.md").unwrap().x, 7.0);
+        assert!(s.card(&p).is_none());
+        // A layout changed outside is read again.
+        assert!(!s.reload_changed_boards());
+        let file = "집/.glasslet/board.json";
+        d.put(file, d.read(file).replace("azalea", "sea"));
+        assert!(s.reload_changed_boards());
+        assert_eq!(s.card("집/살 것.md").unwrap().tint, "sea");
     }
 
     #[test]
-    fn rename_follows_title_and_card() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s
-            .create("", "장보기", "Untitled", Some(Card::new(5.0, 6.0, "ocean")))
-            .unwrap();
+    fn renames_keep_memos_and_layout() {
+        let d = Tmp::new();
+        d.put("업무/회의.md", "회의");
+        d.put("업무/견적/a.md", "a");
+        d.put("집/x.md", "x");
+        let mut s = d.open();
+        s.board_mut("업무").bg = "ocean".into();
+        let _ = s.update_card("업무/회의.md", |c| c.x = 77.0);
+        assert_eq!(s.rename_board("업무", "회사 일").unwrap(), "회사 일");
+        assert!(d.has("회사 일/회의.md") && !d.has("업무"));
+        assert!(s.get("회사 일/견적/a.md").is_some());
+        assert_eq!(s.board_mut("회사 일").bg, "ocean");
+        assert_eq!(s.card("회사 일/회의.md").unwrap().x, 77.0);
+        assert!(s.scan().is_empty(), "nothing looks changed outside");
+        assert_ne!(s.rename_board("회사 일", "집").unwrap(), "집", "taken");
+        // A memo's file follows its title.
+        let card = Card::new(5.0, 6.0, "ocean");
+        let p = s.create("", "장보기", "", Some(card)).unwrap();
         s.write(&p, "# 마트 목록\n우유").unwrap();
-        let q = s.rename_for_title(&p, "Untitled").unwrap().unwrap();
+        let q = s.rename_for_title(&p, "").unwrap().unwrap();
         assert_eq!(q, "마트 목록.md");
-        assert!(d.join("마트 목록.md").exists() && !d.join("장보기.md").exists());
         assert_eq!(s.card(&q).unwrap().x, 5.0);
-        // Save as: a named copy elsewhere, the memo keeps its own file.
-        let out = d.join("out");
-        let copy = s.save_as(&q, &out, "마트: 목록", "memo").unwrap();
-        assert_eq!(copy, out.join("마트 목록.md"));
-        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "# 마트 목록\n우유");
-        assert_eq!(
-            s.save_as(&q, &out, "마트: 목록", "memo").unwrap(),
-            out.join("마트 목록 (2).md")
-        );
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn trash_and_undo() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let p = s
-            .create(
-                "",
-                "버릴 것",
-                "Untitled",
-                Some(Card::new(1.0, 2.0, "azalea")),
-            )
-            .unwrap();
+        let dir = Tmp::new();
+        let mut s = dir.open();
+        let board = s.new_board("", "업무", "").unwrap();
+        let sub = s.new_board(&board, "회의", "").unwrap();
+        let empty = s.new_board(&board, "빈 판", "").unwrap();
+        let card = Card::new(3.0, 4.0, "azalea");
+        let made = s.create("", "할 일", "", Some(card)).unwrap();
+        let p = s.move_to(&made, &board).unwrap();
+        // One memo: gone, back in its place, then purged for good.
         let t = s.trash(&p).unwrap();
-        assert!(s.get(&p).is_none() && !d.join(&p).exists());
-        assert_eq!(s.trash_list().len(), 1);
-        let back = s.untrash(&t).unwrap();
-        assert_eq!(back, p);
+        assert!(s.get(&p).is_none() && !dir.has(&p));
+        assert_eq!(s.untrash(&t).unwrap(), p);
+        assert_eq!(s.card(&p).unwrap().tint, "azalea");
+        // A board with everything in it.
+        let q = memo(&mut s, &sub, "안건");
+        let outside = memo(&mut s, "", "밖");
+        s.board_mut(&board).bg = "ocean".into();
+        s.save_board(&board).unwrap();
+        assert!(s.trash_board("").is_err(), "the data folder itself");
+        let t = s.trash_board(&board).unwrap();
+        assert!(!t.kept && !dir.has(&board));
+        assert!(s.memos.len() == 1 && s.get(&outside).is_some());
+        assert_eq!(s.trash_list().len(), 2);
+        // Undo: folders (the empty one too), colour, places and memos.
+        assert_eq!(s.untrash_board(&t).unwrap().len(), 2);
+        assert!(s.get(&p).is_some() && s.get(&q).is_some());
+        assert!(s.boards.contains(&empty));
+        assert_eq!(s.board_mut(&board).bg, "ocean");
         assert_eq!(s.card(&p).unwrap().tint, "azalea");
         assert_eq!(s.trash_list().len(), 0);
-        let t = s.trash(&p).unwrap();
-        s.purge(&t.trash_path).unwrap();
-        assert_eq!(s.trash_list().len(), 0);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn trash_board_and_undo() {
-        let dir = temp();
-        let mut store = Store::open(&dir).unwrap();
-        let board = store.new_board("", "업무", "Board").unwrap();
-        let sub = store.new_board(&board, "회의", "Board").unwrap();
-        let empty = store.new_board(&board, "빈 판", "Board").unwrap();
-        let p = store
-            .create(
-                &board,
-                "할 일",
-                "Untitled",
-                Some(Card::new(3.0, 4.0, "azalea")),
-            )
-            .unwrap();
-        let q = store.create(&sub, "안건", "Untitled", None).unwrap();
-        let outside = store.create("", "밖", "Untitled", None).unwrap();
-        store.board_mut(&board).bg = "ocean".into();
-        store.save_board(&board).unwrap();
-        assert_eq!(store.board_size(&board), (2, 2));
-        assert!(store.trash_board("").is_err(), "the data folder itself");
-        let t = store.trash_board(&board).unwrap();
-        assert!(!t.kept);
-        assert!(!dir.join(&board).exists(), "folder left");
-        assert_eq!(store.boards, vec![String::new()]);
-        assert_eq!(store.memos.len(), 1);
-        assert!(store.get(&outside).is_some());
-        assert_eq!(store.trash_list().len(), 2);
-        // Undo: folders (the empty one too), colour, places and memos.
-        assert_eq!(store.untrash_board(&t).unwrap().len(), 2);
-        assert!(store.get(&p).is_some() && store.get(&q).is_some());
-        assert!(store.boards.contains(&empty));
-        assert_eq!(store.board_mut(&board).bg, "ocean");
-        assert_eq!(store.card(&p).unwrap().tint, "azalea");
-        assert_eq!(store.trash_list().len(), 0);
         // A file the app does not list keeps its folder.
-        std::fs::write(dir.join(&sub).join("사진.png"), b"png").unwrap();
-        let t = store.trash_board(&board).unwrap();
-        assert!(t.kept);
-        assert!(dir.join(&sub).join("사진.png").exists());
-        assert!(!dir.join(&p).exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn move_between_boards() {
-        let dir = temp();
-        let mut store = Store::open(&dir).unwrap();
-        let board = store.new_board("", "업무", "Board").unwrap();
-        let moved = store
-            .create("", "회의", "Untitled", Some(Card::new(0.0, 0.0, "ocean")))
-            .unwrap();
-        let q = store.move_to(&moved, &board).unwrap();
-        assert_eq!(q, format!("업무/{moved}"));
-        assert!(store.card(&q).is_some() && store.card(&moved).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn lossy_files_are_never_written() {
-        let d = temp();
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("bin.md"), [0xff, 0xfe, b'a']).unwrap();
-        let mut s = Store::open(&d).unwrap();
-        assert!(s.get("bin.md").unwrap().lossy);
-        assert!(s.write("bin.md", "x").is_err());
-        assert_eq!(std::fs::read(d.join("bin.md")).unwrap(), [0xff, 0xfe, b'a']);
-        let _ = std::fs::remove_dir_all(&d);
+        let photo = format!("{sub}/사진.png");
+        dir.put(&photo, "png");
+        assert!(s.trash_board(&board).unwrap().kept);
+        assert!(dir.has(&photo) && !dir.has(&p));
     }
 }

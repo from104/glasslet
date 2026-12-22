@@ -4,7 +4,8 @@
 //! stars, repeat rules, reminders or due times).
 
 pub mod api;
-pub mod fake;
+#[cfg(test)]
+pub(crate) mod fake;
 pub mod gstate;
 pub mod mirror;
 pub mod pairs;

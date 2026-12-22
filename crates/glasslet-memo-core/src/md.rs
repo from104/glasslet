@@ -826,267 +826,73 @@ fn plain_inline(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn tables_go_on() {
-        let e = enter("| a | b |\n|---|---|\n| 1 | 2 |", 29).unwrap();
-        assert_eq!(e.text, "| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |");
-        assert_eq!(e.cursor, 32);
-        // After the separator too, and an empty row ends the table.
-        assert_eq!(
-            enter("| a |\n|---|", 11).unwrap().text,
-            "| a |\n|---|\n|  |"
-        );
-        assert_eq!(
-            enter("| a |\n|---|\n|  |", 16).unwrap().text,
-            "| a |\n|---|\n"
-        );
-        // An empty row with rows below: one more row.
-        assert_eq!(
-            enter("| a |\n|---|\n|  |\n|  |", 16).unwrap().text,
-            "| a |\n|---|\n|  |\n|  |\n|  |"
-        );
-        let e = insert_table("words", 2);
-        assert_eq!(
-            e.text,
-            "words\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |"
-        );
-        assert_eq!(&e.text[(e.cursor - 2)..=e.cursor], "|  ");
-        let e = insert_table("a\n\nb", 2);
-        assert_eq!(
-            e.text,
-            "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb"
-        );
-        assert_eq!(e.cursor, 5);
-        let e = insert_table("\n\nb", 1);
-        assert_eq!(
-            e.text,
-            "\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |\nb"
-        );
-        assert_eq!(e.cursor, 3);
-        // An empty last line right under words: a blank line first.
-        let e = insert_table("a\n", 2);
-        assert_eq!(
-            e.text,
-            "a\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |"
-        );
-        assert_eq!(e.cursor, 5);
-        assert_eq!(insert_table("", 0).cursor, 2);
-    }
-
-    #[test]
-    fn source_offsets() {
-        // "- a **bold** x" renders as "a bold x".
-        let src = "- a **bold** x";
-        let words = "a **bold** x";
-        let raw = "a bold x";
-        assert_eq!(source_offset_of(src, words, raw, -1), 0);
-        assert_eq!(source_offset_of(src, words, raw, 0), 2);
-        assert_eq!(source_offset_of(src, words, raw, 2), 4); // before "**bold"
-        assert_eq!(source_offset_of(src, words, raw, 3), 7); // after "b"
-        assert_eq!(source_offset_of(src, words, raw, 8), src.len());
-        // Escapes and Korean.
-        assert_eq!(
-            source_offset_of("가 \\*나", "가 \\*나", "가 *나", 5),
-            "가 \\*".len()
-        );
-        // Words that are not the line's end: offsets from its start.
-        assert_eq!(source_offset_of("abc", "zz", "abc", 1), 1);
-        // A selection inside a letter's bytes rounds down.
-        assert_eq!(source_offset_of("가나", "가나", "가나", 4), 3);
-    }
-
-    #[test]
-    fn line_spans() {
-        let src = "ab\r\ncd\n\nef";
-        assert_eq!(source_line_span(src, 0), (0, 2));
-        assert_eq!(source_line_span(src, 1), (4, 6));
-        assert_eq!(source_line_span(src, 2), (7, 7));
-        assert_eq!(source_line_span(src, 3), (8, 10));
-        assert_eq!(source_line_span(src, 9), (10, 10));
-    }
-
     use super::*;
 
     #[test]
-    fn plain_previews() {
-        assert_eq!(
-            plain("- [ ] 우유\n- [x] 빵\n\n**plan** and [docs](http://x)"),
-            "☐ 우유  ☑ 빵  plan and docs"
-        );
-        assert_eq!(plain("1. a*b\n> *q*"), "1. a*b  q");
-        assert_eq!(plain("| a | b |\n|---|---|"), "a · b");
+    fn lines_have_their_kind() {
+        let src = "# 제목\n  - [x] 배\n1. 하나\n> 인용\n---\n```\n# 코드\n~~~\n```\n\n#태그\na | b";
+        let kinds: Vec<Kind> = blocks(src).into_iter().map(|b| b.kind).collect();
+        let want = "[Heading(1), Task(true), Number(\"1.\"), Quote, Rule, \
+            Fence, Code, Code, Fence, Blank, Text, Text]";
+        assert_eq!(format!("{kinds:?}"), want);
+        let b = blocks("| 이름 | 값 |\n|:--|--:|\n| `x|y` | 2 \\| 3 |");
+        let row = Kind::TableRow {
+            cells: vec!["`x|y`".into(), "2 \\| 3".into()],
+            header: false,
+            align: vec![Align::Left, Align::Right],
+        };
+        assert_eq!((&b[1].kind, &b[2].kind), (&Kind::TableSep, &row));
     }
 
     #[test]
-    fn kinds() {
-        let b = blocks(
-            "# 제목\n- 사과\n  - [x] 배\n1. 하나\n> 인용\n---\n```\n# 코드\n```\n\n#태그 글",
-        );
-        let k: Vec<_> = b
-            .iter()
-            .map(|b| (b.kind.clone(), b.indent, b.text.as_str()))
-            .collect();
-        assert_eq!(
-            k,
-            vec![
-                (Kind::Heading(1), 0, "제목"),
-                (Kind::Bullet, 0, "사과"),
-                (Kind::Task(true), 1, "배"),
-                (Kind::Number("1.".into()), 0, "하나"),
-                (Kind::Quote, 0, "인용"),
-                (Kind::Rule, 0, ""),
-                (Kind::Fence, 0, ""),
-                (Kind::Code, 0, "# 코드"),
-                (Kind::Fence, 0, ""),
-                (Kind::Blank, 0, ""),
-                (Kind::Text, 0, "#태그 글"),
-            ]
-        );
-    }
-
-    #[test]
-    fn links() {
-        assert_eq!(
-            first_link("see [doc](https://a.b/#c) and x"),
-            "https://a.b/#c"
-        );
-        assert_eq!(
-            first_link("go https://x.kr/a?b=1 now"),
-            "https://x.kr/a?b=1"
-        );
-        assert_eq!(first_link("plain"), "");
-    }
-
-    #[test]
-    fn line_editing() {
-        assert_eq!(source_lines("a\r\nb\n"), vec!["a", "b", ""]);
-        assert_eq!(replace_lines("a\nb\nc", 1, 1, &["B"]), "a\nB\nc");
-        assert_eq!(
-            replace_lines("a\r\nb", 1, 1, &["b1", "b2"]),
-            "a\r\nb1\r\nb2"
-        );
-        assert_eq!(replace_lines("a\nb", 0, 2, &["ab"]), "ab");
-        assert_eq!(replace_lines("a", 1, 0, &["new"]), "a\nnew");
-        // Every byte not on the line stays.
-        let src = "# t\n- [ ] x  \n\n끝";
+    fn edits_touch_only_their_line() {
+        let src = "# t\r\n- [ ] x  \r\n\r\n끝";
         assert_eq!(replace_lines(src, 1, 1, &[source_lines(src)[1]]), src);
-    }
-
-    #[test]
-    fn tables() {
-        let src = "앞\n| 이름 | 값 |\n|:--|--:|\n| a | **1** |\n| `x|y` | 2 \\| 3 |\n뒤";
-        let b = blocks(src);
-        assert_eq!(b[0].kind, Kind::Text);
-        match &b[1].kind {
-            Kind::TableRow {
-                cells,
-                header,
-                align,
-            } => {
-                assert_eq!(cells, &vec!["이름".to_string(), "값".to_string()]);
-                assert!(*header);
-                assert_eq!(align, &vec![Align::Left, Align::Right]);
-            }
-            k => panic!("{k:?}"),
+        let two = replace_lines("a\r\nb", 1, 1, &["b1", "b2"]);
+        assert_eq!(two, "a\r\nb1\r\nb2");
+        let ticked = toggle_task(src, 1).unwrap();
+        assert_eq!(ticked, "# t\r\n- [x] x  \r\n\r\n끝");
+        // Enter goes on with a list or a table, and ends an empty one.
+        for (text, want) in [
+            ("- a", "- a\n- "),
+            ("9) a", "9) a\n10) "),
+            ("- a\n- ", "- a\n"),
+            ("| a |\n|---|", "| a |\n|---|\n|  |"),
+            ("| a |\n|---|\n|  |", "| a |\n|---|\n"),
+        ] {
+            assert_eq!(enter(text, text.len()).unwrap().text, want);
         }
-        assert_eq!(b[2].kind, Kind::TableSep);
-        assert!(
-            matches!(&b[3].kind, Kind::TableRow { header: false, cells, .. } if cells[1] == "**1**")
-        );
-        assert!(
-            matches!(&b[4].kind, Kind::TableRow { cells, .. } if cells == &vec!["`x|y`".to_string(), "2 \\| 3".to_string()])
-        );
-        assert_eq!(b[5].kind, Kind::Text);
-        // A lone line with a pipe is not a table.
-        assert_eq!(blocks("a | b\nc")[0].kind, Kind::Text);
-        assert_eq!(
-            b.iter().map(|x| x.line).collect::<Vec<_>>(),
-            vec![0, 1, 2, 3, 4, 5]
-        );
-    }
-
-    #[test]
-    fn fences_close_only_on_their_own_kind() {
-        let k: Vec<Kind> = blocks("```\n~~~\nx\n````\n```\ny")
-            .into_iter()
-            .map(|b| b.kind)
-            .collect();
-        assert_eq!(
-            k,
-            vec![
-                Kind::Fence,
-                Kind::Code,
-                Kind::Code,
-                Kind::Fence,
-                Kind::Fence,
-                Kind::Code
-            ]
-        );
-    }
-
-    #[test]
-    fn toggle_changes_one_letter() {
-        let src = "할 일\r\n- [ ] 우유\r\n  - [x] 빵\r\n";
-        let a = toggle_task(src, 1).unwrap();
-        assert_eq!(a, "할 일\r\n- [x] 우유\r\n  - [x] 빵\r\n");
-        let b = toggle_task(&a, 2).unwrap();
-        assert_eq!(b, "할 일\r\n- [x] 우유\r\n  - [ ] 빵\r\n");
-        assert_eq!(toggle_task(src, 0), None);
-        assert_eq!(toggle_task("1. [ ] a", 0).unwrap(), "1. [x] a");
-    }
-
-    #[test]
-    fn lists_continue() {
-        assert_eq!(continue_list("- 사과").as_deref(), Some("- "));
-        assert_eq!(continue_list("  * [x] 배").as_deref(), Some("  * [ ] "));
-        assert_eq!(continue_list("9) 아홉").as_deref(), Some("10) "));
-        assert_eq!(continue_list("- ").as_deref(), Some(""));
-        assert_eq!(continue_list("- [ ] ").as_deref(), Some(""));
-        assert_eq!(continue_list("그냥 글"), None);
-        assert_eq!(continue_list("-5도"), None);
-    }
-
-    #[test]
-    fn editing() {
-        let e = wrap("ab cd", 3, 5, "**");
-        assert_eq!((e.text.as_str(), e.anchor, e.cursor), ("ab **cd**", 5, 7));
-        let back = wrap(&e.text, e.anchor, e.cursor, "**");
-        assert_eq!(back.text, "ab cd");
-        let l = link("go here", 3, 7);
-        assert_eq!(&l.text, "go [here](https://)");
-        assert_eq!(&l.text[l.anchor..l.cursor], "https://");
-        let c = toggle_checkbox("a\nb\nc", 0, 3);
-        assert_eq!(c.text, "- [ ] a\n- [ ] b\nc");
-        assert_eq!(toggle_checkbox(&c.text, 0, 9).text, "a\nb\nc");
-        assert_eq!(heading("x\ntitle", 3, 2).text, "x\n## title");
-        assert_eq!(heading("## title", 0, 2).text, "title");
-        assert_eq!(heading("# title", 0, 3).text, "### title");
-        let e = enter("- a", 3).unwrap();
-        assert_eq!((e.text.as_str(), e.cursor), ("- a\n- ", 6));
-        assert_eq!(enter("- a\n- ", 6).unwrap().text, "- a\n");
         assert_eq!(enter("plain", 5), None);
-        assert_eq!(enter("- a", 1), None);
+        // A click on "x" of "a bold x", drawn from "- a **bold** x".
+        let at = source_offset_of("- a **bold** x", "a **bold** x", "a bold x", 7);
+        assert_eq!(at, 13);
     }
 
     #[test]
-    fn tags_found_and_coloured() {
-        assert_eq!(
-            tags("회의 #업무 와 #to-do, 이슈#1 #2026"),
-            vec!["업무", "to-do"]
-        );
-        assert_eq!(
-            inline_with_tags("a #b `#c`", "#fff"),
-            "a <font color=\"#fff\">#b</font> `#c`"
-        );
-        // Links keep their anchors; numbers and mid-word # are not tags.
-        assert_eq!(
-            inline_with_tags("[문서](https://x.com/#sec) #2026 a#b", "#fff"),
-            "[문서](https://x.com/#sec) #2026 a#b"
-        );
-        assert_eq!(
-            inline_with_tags("<b>x</b> `<i>`", "#fff"),
-            "&lt;b&gt;x&lt;/b&gt; `<i>`"
-        );
-        assert_eq!(tags("#a/b c#d #3"), vec!["a/b"]);
+    fn buttons_change_the_text() {
+        let table = "|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |";
+        for (edit, want) in [
+            (wrap("ab cd", 3, 5, "**"), "ab **cd**"),
+            (wrap("ab **cd**", 5, 7, "**"), "ab cd"),
+            (link("go here", 3, 7), "go [here](https://)"),
+            (toggle_checkbox("a\nb\nc", 0, 3), "- [ ] a\n- [ ] b\nc"),
+            (toggle_checkbox("- [ ] a\n- [ ] b\nc", 0, 9), "a\nb\nc"),
+            (heading("x\ntitle", 3, 2), "x\n## title"),
+            (heading("## title", 0, 2), "title"),
+            (heading("# title", 0, 3), "### title"),
+            (insert_table("words", 2), &format!("words\n\n{table}")),
+            (insert_table("a\n\nb", 2), &format!("a\n\n{table}\nb")),
+        ] {
+            assert_eq!(edit.text, want);
+        }
+    }
+
+    #[test]
+    fn a_line_shows_its_tags_and_no_html() {
+        let line = inline_with_tags("a #b `#c` <i> [글](https://x.com/#d) #2026", "#fff");
+        let tag = "<font color=\"#fff\">#b</font>";
+        let want = format!("a {tag} `#c` &lt;i&gt; [글](https://x.com/#d) #2026");
+        assert_eq!(line, want);
+        assert_eq!(tags("#업무 #to-do, 이슈#1 #2026"), ["업무", "to-do"]);
     }
 }

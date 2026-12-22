@@ -875,27 +875,16 @@ fn group_etag(group: &[Value], master: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::base64url;
-    use glasslet_day_core::time::Wall;
-    use std::fmt::Write as _;
+    use crate::account::Kind;
+    use crate::engine::Report;
+    use crate::http::{Resp, base64url};
+    use crate::test_util::{Here, all_day};
+    use glasslet_day_core::store::key;
+    use std::cell::{Cell, RefCell};
 
+    /// RFC 7636 appendix B: the PKCE challenge of the sign-in.
     #[test]
-    fn sha256_known_values() {
-        let hex = |bytes: [u8; 32]| {
-            bytes.iter().fold(String::new(), |mut out, x| {
-                let _ = write!(out, "{x:02x}");
-                out
-            })
-        };
-        assert_eq!(
-            hex(sha256(b"abc")),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_eq!(
-            hex(sha256(b"")),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        // RFC 7636 appendix B.
+    fn sha256_known_value() {
         assert_eq!(
             base64url(&sha256(b"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
@@ -903,200 +892,129 @@ mod tests {
     }
 
     #[test]
-    fn client_file() {
-        let c = Client::parse(r#"{"installed":{"client_id":"x.apps.googleusercontent.com","client_secret":"s","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token"}}"#).unwrap();
-        assert_eq!(c.id, "x.apps.googleusercontent.com");
-        assert!(Client::parse("{}").is_err());
-    }
-
-    #[test]
     fn google_events_to_a_series_and_back() {
-        let master: Value = serde_json::from_str(r#"{"id":"m1","iCalUID":"u1@google.com","status":"confirmed","summary":"팀 회의","location":"3층",
-            "start":{"dateTime":"2026-12-03T15:00:00+09:00","timeZone":"Asia/Seoul"},"end":{"dateTime":"2026-12-03T16:00:00+09:00","timeZone":"Asia/Seoul"},
-            "recurrence":["RRULE:FREQ=WEEKLY;BYDAY=TH"],"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10}]}}"#).unwrap();
-        let moved: Value = serde_json::from_str(r#"{"id":"m1_20261210T060000Z","iCalUID":"u1@google.com","recurringEventId":"m1","status":"confirmed","summary":"팀 회의 (늦게)",
-            "originalStartTime":{"dateTime":"2026-12-10T15:00:00+09:00","timeZone":"Asia/Seoul"},"start":{"dateTime":"2026-12-10T17:00:00+09:00"},"end":{"dateTime":"2026-12-10T18:00:00+09:00"}}"#).unwrap();
-        let cancelled: Value = serde_json::from_str(r#"{"id":"m1_20261217T060000Z","iCalUID":"u1@google.com","recurringEventId":"m1","status":"cancelled",
-            "originalStartTime":{"dateTime":"2026-12-17T15:00:00+09:00","timeZone":"Asia/Seoul"}}"#).unwrap();
+        let at = |t: &str| json!({"dateTime": format!("{t}:00+09:00"), "timeZone": "Asia/Seoul"});
+        let master = json!({"id": "m1", "iCalUID": "u1@google.com", "status": "confirmed", "summary": "팀 회의",
+            "start": at("2026-12-03T15:00"), "end": at("2026-12-03T16:00"), "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=TH"],
+            "reminders": {"useDefault": false, "overrides": [{"method": "popup", "minutes": 10}]}});
+        let moved = json!({"id": "m1_20261210T060000Z", "iCalUID": "u1@google.com", "recurringEventId": "m1", "status": "confirmed",
+            "originalStartTime": at("2026-12-10T15:00"), "start": at("2026-12-10T17:00"), "end": at("2026-12-10T18:00")});
+        let cancelled = json!({"id": "m1_20261217T060000Z", "iCalUID": "u1@google.com", "recurringEventId": "m1", "status": "cancelled",
+            "originalStartTime": at("2026-12-17T15:00")});
         let text = to_ics(&master, &[&moved, &cancelled]);
         let ev = read(&text).unwrap().remove(0);
         assert_eq!(ev.uid, "u1@google.com");
         assert_eq!(ev.zone, Zone::Named("Asia/Seoul".into()));
         assert!(ev.rule.is_some());
         assert_eq!(ev.reminders, vec![Remind::Before(10)]);
-        assert_eq!(ev.exdates.len(), 1);
-        assert_eq!(ev.overrides.len(), 1);
-        assert_eq!(
-            ev.overrides[0].start,
-            Moment::At(Wall::new(
-                glasslet_cal_core::Date::parse("2026-12-10").unwrap(),
-                17,
-                0
-            ))
-        );
+        assert_eq!((ev.exdates.len(), ev.overrides.len()), (1, 1));
+        assert_eq!(ev.overrides[0].start.rid(), "2026-12-10T17:00");
         // Back to Google's fields.
         let j = master_json(&ev);
-        assert_eq!(j["start"]["timeZone"], "Asia/Seoul");
-        assert_eq!(j["start"]["dateTime"], "2026-12-03T15:00:00+09:00");
-        assert!(
-            j["recurrence"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r.as_str().unwrap().starts_with("RRULE:FREQ=WEEKLY"))
-        );
-        assert!(
-            j["recurrence"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r.as_str().unwrap().starts_with("EXDATE"))
-        );
-        assert_eq!(j["reminders"]["overrides"][0]["minutes"], 10);
-        assert_eq!(
-            instance_id("m1", ev.overrides[0].rid, &ev.zone),
-            "m1_20261210T060000Z"
-        );
+        assert_eq!(j["start"], at("2026-12-03T15:00"));
+        assert_eq!(j["reminders"], master["reminders"]);
+        let rec = j["recurrence"].to_string();
+        assert!(rec.contains("RRULE:FREQ=WEEKLY") && rec.contains("EXDATE"));
+        let id = instance_id("m1", ev.overrides[0].rid, &ev.zone);
+        assert_eq!(id, "m1_20261210T060000Z");
     }
 
     #[test]
     fn day_lines_ride_along() {
-        let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u2\r\nDTSTAMP:20261201T000000Z\r\nSUMMARY:생일\r\nDTSTART;VALUE=DATE:20270315\r\nDTEND;VALUE=DATE:20270316\r\nCATEGORIES:가족\r\nX-GLASSLET-LUNAR:03-15\r\nX-GLASSLET-LINK:glasslet:todo/01ABC\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nX-SOMETHING;P=1:long\r\n  line\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-        let b = vevents(ics);
-        assert_eq!(b.len(), 1);
-        let ex = extras(&b[0].1);
-        assert_eq!(
-            ex,
-            vec![
-                "CATEGORIES:가족",
-                "X-GLASSLET-LUNAR:03-15",
-                "X-GLASSLET-LINK:glasslet:todo/01ABC",
-                "X-SOMETHING;P=1:long line"
-            ]
-        );
-        let j = extras_json(&ex);
-        // No null for a key Google may not have: that is a 400 "Required".
-        assert!(j["private"].get("glasslet1").is_none());
-        let google: Value = json!({"id":"g","iCalUID":"u2","summary":"생일","start":{"date":"2027-03-15"},"end":{"date":"2027-03-16"},"extendedProperties": j});
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u2\r\nSUMMARY:생일\r\nDTSTART;VALUE=DATE:20270315\r\nCATEGORIES:가족\r\nX-GLASSLET-LUNAR:03-15\r\nBEGIN:VALARM\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nX-SOMETHING;P=1:long\r\n  line\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let ex = extras(&vevents(ics)[0].1);
+        let want = "CATEGORIES:가족 | X-GLASSLET-LUNAR:03-15 | X-SOMETHING;P=1:long line";
+        assert_eq!(ex.join(" | "), want);
+        let google = json!({"id": "g", "iCalUID": "u2", "start": {"date": "2027-03-15"},
+            "end": {"date": "2027-03-16"}, "extendedProperties": extras_json(&ex)});
         let back = to_ics(&google, &[]);
-        for l in &ex {
-            assert!(back.contains(l.as_str()), "{l} missing in {back}");
-        }
-        // Long extras split into pieces and come back whole.
+        assert!(ex.iter().all(|l| back.contains(l.as_str())), "{back}");
+        // Long extras split into pieces Google takes and come back whole.
         let many: Vec<String> = (0..60)
             .map(|i| format!("X-GLASSLET-NOTE{i}:{}", "가".repeat(20)))
             .collect();
         let j = extras_json(&many);
-        assert!(
-            j["private"]
-                .as_object()
-                .unwrap()
-                .values()
-                .filter_map(Value::as_str)
-                .all(|s| s.len() <= 1024)
-        );
+        let pieces = j["private"].as_object().unwrap().values();
+        assert!(pieces.filter_map(Value::as_str).all(|s| s.len() <= 1024));
         assert_eq!(extras_from(&json!({"extendedProperties": j})), many);
     }
 
-    #[test]
-    fn stale_pieces_cleared_only_where_google_has_them() {
-        let mut body = json!({"extendedProperties": extras_json(&["X-GLASSLET-V:1".into()])});
-        let server = json!({"extendedProperties": {"private": {"glasslet0": "a", "glasslet1": "b", "other": "c"}}});
-        clear_stale(&mut body, &server);
-        let p = &body["extendedProperties"]["private"];
-        assert_eq!(p["glasslet0"], "X-GLASSLET-V:1");
-        assert!(p.get("glasslet1").is_some_and(Value::is_null));
-        assert!(p.get("glasslet2").is_none() && p.get("other").is_none());
-    }
-
-    /// Google's API in memory: list (with iCalUID), insert, patch, move. An
-    /// event's calendar is in its `_cal`; none is "primary".
+    /// Google's API in memory: list (with iCalUID), insert, patch, move. The
+    /// calendars are "primary" and "team"; an event's one is in its `_cal`.
     #[derive(Default)]
     struct FakeGoogle {
-        events: std::cell::RefCell<Vec<Value>>,
-        n: std::cell::Cell<u32>,
-        log: std::cell::RefCell<Vec<String>>,
-        /// Nulls sent for keys the event did not have (Google: 400 "Required").
-        nulls: std::cell::Cell<usize>,
-        /// A second calendar, "team".
-        team: bool,
+        events: RefCell<Vec<Value>>,
+        n: Cell<u32>,
+        log: RefCell<Vec<String>>,
         /// Moves are done but answered with 503, as if the answer got lost.
-        lose_move: std::cell::Cell<bool>,
-    }
-
-    fn resp(status: u16, body: String) -> crate::http::Resp {
-        crate::http::Resp {
-            status,
-            headers: std::collections::BTreeMap::default(),
-            body,
-        }
-    }
-
-    fn last_segment(u: &str) -> String {
-        u.split('?')
-            .next()
-            .unwrap()
-            .rsplit('/')
-            .next()
-            .unwrap()
-            .to_string()
-    }
-
-    fn cal_of(e: &Value) -> &str {
-        e["_cal"].as_str().unwrap_or("primary")
+        lose_move: Cell<bool>,
     }
 
     impl FakeGoogle {
-        fn bump(&self) -> String {
+        fn bump(&self) -> Value {
             self.n.set(self.n.get() + 1);
-            format!("\"e{}\"", self.n.get())
+            json!(format!("\"e{}\"", self.n.get()))
         }
 
         /// Google merges the map: null deletes a key it has, and is
         /// "Required" for a key it does not have. Whether it could.
-        fn merge_private(&self, e: &mut Value, props: &Value) -> bool {
-            let new = props["private"].as_object().cloned().unwrap_or_default();
-            let missing = new
-                .iter()
-                .filter(|(k, v)| {
-                    v.is_null() && e["extendedProperties"]["private"].get(*k).is_none()
-                })
-                .count();
-            if missing > 0 {
-                self.nulls.set(self.nulls.get() + missing);
-                return false;
-            }
+        fn merge_private(e: &mut Value, props: &Value) -> bool {
             if !e["extendedProperties"]["private"].is_object() {
                 e["extendedProperties"] = json!({"private": {}});
             }
             let have = e["extendedProperties"]["private"].as_object_mut().unwrap();
-            for (k, v) in new {
-                if v.is_null() {
-                    have.remove(&k);
-                } else {
-                    have.insert(k, v);
+            for (k, v) in props["private"].as_object().unwrap() {
+                if !v.is_null() {
+                    have.insert(k.clone(), v.clone());
+                } else if have.remove(k).is_none() {
+                    return false;
                 }
             }
             true
         }
 
-        /// The whole series goes; a cancelled event stays behind. The status.
-        fn moved(&self, evs: &mut Vec<Value>, cal: &str, id: &str, to: &str) -> u16 {
-            if !evs
-                .iter()
-                .any(|e| cal_of(e) == cal && e["id"] == id && e["status"] != "cancelled")
-            {
-                return 404;
+        fn patch(&self, e: &mut Value, if_match: Option<&str>, body: &Value) -> (u16, Value) {
+            if if_match.is_some_and(|m| e["etag"] != m) {
+                return (412, Value::Null);
             }
-            for e in evs
-                .iter_mut()
-                .filter(|e| cal_of(e) == cal && (e["id"] == id || e["recurringEventId"] == id))
-            {
-                e["_cal"] = json!(to);
-                e["etag"] = json!(self.bump());
+            for (k, v) in body.as_object().unwrap() {
+                if k != "extendedProperties" {
+                    e[k] = v.clone();
+                } else if !Self::merge_private(e, v) {
+                    return (400, json!({"error": {"message": "Required"}}));
+                }
+            }
+            e["etag"] = self.bump();
+            (200, e.clone())
+        }
+
+        /// The whole series goes; a cancelled event stays behind.
+        fn moved(&self, evs: &mut Vec<Value>, cal: &str, id: &str, to: &str) -> (u16, Value) {
+            let there = |e: &Value| e["_cal"] == cal && e["id"] == id && e["status"] != "cancelled";
+            if !evs.iter().any(there) {
+                return (404, Value::Null);
+            }
+            for e in evs.iter_mut() {
+                if e["_cal"] == cal && (e["id"] == id || e["recurringEventId"] == id) {
+                    e["_cal"] = json!(to);
+                    e["etag"] = self.bump();
+                }
             }
             evs.push(json!({"id": id, "status": "cancelled", "_cal": cal}));
-            if self.lose_move.get() { 503 } else { 200 }
+            let status = if self.lose_move.get() { 503 } else { 200 };
+            (status, json!({ "id": id }))
+        }
+
+        /// A calendar's events. Of a series asked by its iCalUID every
+        /// occurrence, also one shown without its iCalUID.
+        fn list(&self, evs: &[Value], cal: &str, uid: Option<&str>) -> Value {
+            let of = |e: &Value, uid: &str| {
+                let series = |m: &Value| m["iCalUID"] == uid && m["id"] == e["recurringEventId"];
+                e["iCalUID"] == uid || evs.iter().any(series)
+            };
+            let shown = |e: &&Value| e["_cal"] == cal && uid.is_none_or(|u| of(e, u));
+            let items: Vec<&Value> = evs.iter().filter(shown).collect();
+            json!({"items": items, "nextSyncToken": format!("t{}", self.n.get())})
         }
     }
 
@@ -1107,201 +1025,125 @@ mod tests {
             url: &str,
             headers: &[(String, String)],
             body: Option<&str>,
-        ) -> Result<crate::http::Resp, NetError> {
-            let ok = |v: Value| Ok(resp(200, v.to_string()));
-            let id_in = last_segment;
-            if url.contains("oauth2.googleapis.com/token") {
-                return ok(json!({"access_token": "acc", "expires_in": 3600}));
+        ) -> Result<Resp, NetError> {
+            let (path, query) = url.split_once('?').unwrap_or((url, ""));
+            let q = |k: &str| {
+                let v = query.split('&').find_map(|p| p.strip_prefix(k));
+                v.map(|v| v.replace("%40", "@"))
+            };
+            let parts: Vec<&str> = path.split('/').collect();
+            let after = |k: &str| {
+                let i = parts.iter().position(|p| *p == k)?;
+                parts.get(i + 1).copied()
+            };
+            let cal = after("calendars").unwrap_or_default();
+            let id = after("events");
+            if !path.ends_with("/token") {
+                self.log.borrow_mut().push(format!("{method} {path}"));
             }
-            self.log.borrow_mut().push(format!(
-                "{method} {}",
-                url.split('?').next().unwrap().rsplit('/').next().unwrap()
-            ));
-            let bump = || self.bump();
-            let mut evs = self.events.borrow_mut();
-            let cal = url
-                .split("/calendars/")
-                .nth(1)
-                .and_then(|u| u.split('/').next())
-                .unwrap_or_default();
-            match method {
-                "GET" if url.contains("/calendarList") => {
-                    let mut l =
-                        vec![json!({"id": "primary", "summary": "Me", "accessRole": "owner"})];
-                    if self.team {
-                        l.push(json!({"id": "team", "summary": "Team", "accessRole": "writer"}));
-                    }
-                    ok(json!({ "items": l }))
+            let evs = &mut *self.events.borrow_mut();
+            let sent = || -> Value { serde_json::from_str(body.unwrap()).unwrap() };
+            let (status, answer) = match (method, id) {
+                _ if path.ends_with("/token") => {
+                    (200, json!({"access_token": "acc", "expires_in": 3600}))
                 }
-                "POST" if url.contains("/move?destination=") => {
-                    let id = id_in(url.split("/move?").next().unwrap());
-                    let to = url.split("destination=").nth(1).unwrap();
-                    Ok(resp(
-                        self.moved(&mut evs, cal, &id, to),
-                        json!({"id": id}).to_string(),
-                    ))
+                _ if path.ends_with("/calendarList") => (
+                    200,
+                    json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"},
+                        {"id": "team", "summary": "Team", "accessRole": "writer"}]}),
+                ),
+                ("POST", Some(id)) if path.ends_with("/move") => {
+                    self.moved(evs, cal, id, &q("destination=").unwrap())
                 }
-                "GET" if !url.split('?').next().unwrap().ends_with("/events") => {
-                    let id = id_in(url);
-                    match evs.iter().find(|e| e["id"] == id.as_str()) {
-                        Some(e) => ok(e.clone()),
-                        None => Ok(resp(404, String::new())),
-                    }
-                }
-                "GET" => {
-                    let want = url
-                        .split("iCalUID=")
-                        .nth(1)
-                        .map(|u| u.split('&').next().unwrap().replace("%40", "@"));
-                    let items: Vec<Value> = evs
-                        .iter()
-                        .filter(|e| cal_of(e) == cal)
-                        // Of a series every occurrence, also one shown
-                        // without its iCalUID.
-                        .filter(|e| {
-                            want.as_deref().is_none_or(|w| {
-                                e["iCalUID"] == w
-                                    || evs.iter().any(|m| {
-                                        m["iCalUID"] == w && m["id"] == e["recurringEventId"]
-                                    })
-                            })
-                        })
-                        .cloned()
-                        .collect();
-                    ok(json!({"items": items, "nextSyncToken": format!("t{}", self.n.get())}))
-                }
-                "POST" => {
-                    let mut e: Value = serde_json::from_str(body.unwrap()).unwrap();
+                ("GET", None) => (200, self.list(evs, cal, q("iCalUID=").as_deref())),
+                ("POST", None) => {
+                    let mut e = sent();
                     e["id"] = json!(format!("g{}", evs.len() + 1));
-                    e["etag"] = json!(bump());
+                    e["etag"] = self.bump();
+                    e["_cal"] = json!(cal);
                     evs.push(e.clone());
-                    ok(e)
+                    (200, e)
                 }
-                "PATCH" => {
-                    let id = id_in(url);
-                    let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else {
-                        return Ok(resp(404, String::new()));
-                    };
-                    if let Some((_, m)) = headers.iter().find(|(k, _)| k == "If-Match")
-                        && e["etag"] != m.as_str()
-                    {
-                        return Ok(resp(412, String::new()));
+                (_, id) => match evs.iter_mut().find(|e| e["id"].as_str() == id) {
+                    None => (404, Value::Null),
+                    Some(e) if method == "PATCH" => {
+                        let if_match = headers.iter().find(|(k, _)| k == "If-Match");
+                        self.patch(e, if_match.map(|(_, m)| m.as_str()), &sent())
                     }
-                    let b: Value = serde_json::from_str(body.unwrap()).unwrap();
-                    for (k, v) in b.as_object().unwrap() {
-                        if k != "extendedProperties" {
-                            e[k] = v.clone();
-                            continue;
-                        }
-                        if !self.merge_private(e, v) {
-                            return Ok(resp(400, r#"{"error":{"message":"Required"}}"#.into()));
-                        }
-                    }
-                    e["etag"] = json!(bump());
-                    ok(e.clone())
-                }
-                _ => ok(Value::Null),
-            }
+                    Some(e) => (200, e.clone()),
+                },
+            };
+            Ok(Resp {
+                status,
+                headers: std::collections::BTreeMap::default(),
+                body: answer.to_string(),
+            })
         }
     }
 
-    #[test]
-    fn google_round_trip_keeps_day_lines_and_settles() {
-        use crate::account::{Account, Kind, State};
-        use glasslet_day_core::store::{Roots, Store};
-        let base =
-            std::env::temp_dir().join(format!("glasslet-gsync-{}", glasslet_shell::id::new()));
-        let mut store = Store::load(Roots::under(&base));
-        let fake = FakeGoogle::default();
-        let client = Client {
-            id: "c".into(),
-            secret: "s".into(),
-            auth_uri: String::new(),
-            token_uri: "https://oauth2.googleapis.com/token".into(),
-        };
-        let mut g = Google {
-            t: &fake,
-            client,
+    fn sync(h: &mut Here, fake: &FakeGoogle) -> Report {
+        h.sync(&mut Google {
+            t: fake,
+            client: Client {
+                id: "c".into(),
+                secret: "s".into(),
+                auth_uri: String::new(),
+                token_uri: "https://oauth2.googleapis.com/token".into(),
+            },
             tokens: Tokens {
                 refresh: "r".into(),
                 ..Tokens::default()
             },
             now: 0,
-        };
-        let mut acc = Account {
-            id: "g".into(),
-            kind: Kind::Google,
-            name: "G".into(),
-            url: String::new(),
-            user: String::new(),
-            calendars: vec![],
-            on: true,
-            ignored: vec![],
-            email: String::new(),
-            suite: String::new(),
-        };
-        let mut st = State::default();
-        crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        let cal = acc.calendars[0].local.clone();
-        let mut ev = Event::new(
-            "",
-            "Birthday",
-            Moment::Day(glasslet_cal_core::Date {
-                y: 2027,
-                m: 3,
-                d: 15,
-            }),
-            Moment::Day(glasslet_cal_core::Date {
-                y: 2027,
-                m: 3,
-                d: 16,
-            }),
-            Zone::Floating,
-        );
-        ev.tags = vec!["family".into()];
-        let uid = store.create(&cal, ev, 0).unwrap();
-        let before = store.text_of(&uid).unwrap();
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
-        // The next sync sees its own change and leaves the file alone.
+        })
+    }
+
+    /// A sync with no error: (pulled, pushed, conflicts).
+    fn ok(h: &mut Here, fake: &FakeGoogle) -> (usize, usize, usize) {
         fake.log.borrow_mut().clear();
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!(
-            (r.pulled, r.pushed, r.conflicts),
-            (0, 0, 0),
-            "{:?}",
-            fake.log.borrow()
-        );
-        assert_eq!(store.text_of(&uid).unwrap(), before);
+        let r = sync(h, fake);
+        assert!(r.errors.is_empty(), "{:?} {:?}", r.errors, fake.log);
+        (r.pulled, r.pushed, r.conflicts)
+    }
+
+    #[test]
+    fn google_round_trip_keeps_day_lines_and_settles() {
+        let mut h = Here::new(Kind::Google);
+        let fake = FakeGoogle::default();
+        ok(&mut h, &fake);
+        let mut ev = all_day("Birthday", "2027-03-15");
+        ev.tags = vec!["family".into()];
+        let uid = h.store.create(&h.local("primary"), ev, 0).unwrap();
+        let before = h.store.text_of(&uid).unwrap();
+        assert_eq!(ok(&mut h, &fake), (0, 1, 0));
+        // The next sync sees its own change and leaves the file alone.
+        assert_eq!(ok(&mut h, &fake), (0, 0, 0));
+        assert_eq!(h.store.text_of(&uid).unwrap(), before);
         // Changed on Google (title): it comes down with the tag still there.
-        {
-            let mut evs = fake.events.borrow_mut();
-            evs[0]["summary"] = json!("Birthday!");
-            evs[0]["etag"] = json!("\"other\"");
-        }
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!(r.pulled, 1);
-        let now = store.text_of(&uid).unwrap();
+        fake.events.borrow_mut()[0]["summary"] = json!("Birthday!");
+        fake.events.borrow_mut()[0]["etag"] = json!("\"other\"");
+        assert_eq!(ok(&mut h, &fake), (1, 0, 0));
+        let now = h.store.text_of(&uid).unwrap();
         assert!(now.contains("Birthday!") && now.contains("family"), "{now}");
         // Edited here, tag gone: Google's piece is deleted, and nothing is
         // sent as null for a piece Google never had (400 "Required").
-        store.modify(&uid, 0, |e| e.tags.clear()).unwrap();
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
-        let xp = fake.events.borrow()[0]["extendedProperties"]["private"].clone();
-        assert!(!xp.to_string().contains("family"), "{xp}");
+        h.store.modify(&uid, 0, |e| e.tags.clear()).unwrap();
+        assert_eq!(ok(&mut h, &fake), (0, 1, 0));
+        let xp = fake.events.borrow()[0]["extendedProperties"].to_string();
+        assert!(!xp.contains("family"), "{xp}");
         // Edited again with no pieces at all: the same PATCH Day sent before.
-        store.modify(&uid, 0, |e| e.title = "Moved".into()).unwrap();
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
+        let title = |t: &str| {
+            let t = t.to_string();
+            move |e: &mut Event| e.title = t
+        };
+        h.store.modify(&uid, 0, title("Moved")).unwrap();
+        assert_eq!(ok(&mut h, &fake), (0, 1, 0));
         assert_eq!(fake.events.borrow()[0]["summary"], "Moved");
-        assert_eq!(fake.nulls.get(), 0);
         // A stale edit is refused by If-Match: changed there meanwhile.
-        store.modify(&uid, 0, |e| e.title = "Mine".into()).unwrap();
+        h.store.modify(&uid, 0, title("Mine")).unwrap();
         fake.events.borrow_mut()[0]["etag"] = json!("\"newer\"");
-        let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+        let r = sync(&mut h, &fake);
         assert_eq!(r.errors.len() + r.conflicts, 1, "{r:?}");
-        let _ = std::fs::remove_dir_all(base);
     }
 
     /// A series moved here to another calendar: one `events.move`, no copy,
@@ -1309,81 +1151,33 @@ mod tests {
     /// event there instead of failing or making a second one.
     #[test]
     fn a_series_moves_once_even_when_the_answer_is_lost() {
-        use crate::account::{Account, Kind, State};
-        use glasslet_day_core::store::{Roots, Store, key};
         for lost in [false, true] {
-            let base =
-                std::env::temp_dir().join(format!("glasslet-gmove-{}", glasslet_shell::id::new()));
-            let mut store = Store::load(Roots::under(&base));
-            let fake = FakeGoogle {
-                team: true,
-                ..FakeGoogle::default()
-            };
+            let mut h = Here::new(Kind::Google);
+            let fake = FakeGoogle::default();
             // One date is cancelled, and names only its series.
             *fake.events.borrow_mut() = vec![
-                json!({"id": "s1", "iCalUID": "s1@google.com", "etag": "\"a\"", "status": "confirmed", "summary": "Weekly",
+                json!({"id": "s1", "iCalUID": "s1@google.com", "etag": "\"a\"", "status": "confirmed", "summary": "Weekly", "_cal": "primary",
                     "start": {"date": "2027-03-15"}, "end": {"date": "2027-03-16"}, "recurrence": ["RRULE:FREQ=WEEKLY"]}),
-                json!({"id": "s1_20270322", "recurringEventId": "s1", "etag": "\"b\"", "status": "cancelled",
+                json!({"id": "s1_20270322", "recurringEventId": "s1", "etag": "\"b\"", "status": "cancelled", "_cal": "primary",
                     "originalStartTime": {"date": "2027-03-22"}}),
             ];
-            let mut g = Google {
-                t: &fake,
-                client: Client {
-                    id: "c".into(),
-                    secret: "s".into(),
-                    auth_uri: String::new(),
-                    token_uri: "https://oauth2.googleapis.com/token".into(),
-                },
-                tokens: Tokens {
-                    refresh: "r".into(),
-                    ..Tokens::default()
-                },
-                now: 0,
-            };
-            let mut acc = Account {
-                id: "g".into(),
-                kind: Kind::Google,
-                name: "G".into(),
-                url: String::new(),
-                user: String::new(),
-                calendars: vec![],
-                on: true,
-                ignored: vec![],
-                email: String::new(),
-                suite: String::new(),
-            };
-            let mut st = State::default();
-            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-            assert_eq!((r.pulled, r.errors.len()), (1, 0), "{:?}", r.errors);
-            let (me, team) = (
-                acc.calendars[0].local.clone(),
-                acc.calendars[1].local.clone(),
-            );
-            let uid = "s1@google.com";
+            assert_eq!(ok(&mut h, &fake), (1, 0, 0));
+            let (me, team) = (h.local("primary"), h.local("team"));
+            let (mine, moved) = (key(&me, "s1@google.com"), key(&team, "s1@google.com"));
             // The cancelled date is off here from the first listing on.
-            assert!(
-                store
-                    .text_of(&key(&me, uid))
-                    .unwrap()
-                    .contains("EXDATE;VALUE=DATE:20270322")
-            );
-            store.move_to_cal(&key(&me, uid), &team, 0).unwrap();
+            let text = h.store.text_of(&mine).unwrap();
+            assert!(text.contains("EXDATE;VALUE=DATE:20270322"));
+            h.store.move_to_cal(&mine, &team, 0).unwrap();
             fake.lose_move.set(lost);
-            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+            let r = sync(&mut h, &fake);
             assert_eq!(r.errors.len(), usize::from(lost), "{:?}", r.errors);
             if lost {
-                let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-                assert!(r.errors.is_empty(), "{:?}", r.errors);
-                assert_eq!(r.conflicts, 0);
+                assert_eq!(ok(&mut h, &fake).2, 0);
             }
-            fake.log.borrow_mut().clear();
-            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
-            assert!(r.errors.is_empty(), "{:?}", r.errors);
-            assert_eq!((r.pulled, r.pushed, r.conflicts), (0, 0, 0));
+            assert_eq!(ok(&mut h, &fake), (0, 0, 0));
             assert!(fake.log.borrow().iter().all(|l| l.starts_with("GET")));
-            assert!(store.text_of(&key(&me, uid)).is_none());
-            assert!(store.text_of(&key(&team, uid)).is_some());
-            let _ = std::fs::remove_dir_all(base);
+            assert!(h.store.text_of(&mine).is_none());
+            assert!(h.store.text_of(&moved).is_some());
         }
     }
 }

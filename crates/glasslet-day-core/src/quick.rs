@@ -236,111 +236,39 @@ pub fn parse(text: &str, now: Civil, defaults: &Defaults) -> Quick {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::m;
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-    fn now() -> Civil {
-        Civil {
-            date: d("2026-12-03"),
-            h: 10,
-            m: 0,
-        }
-    }
-    fn def() -> Defaults {
-        Defaults {
-            date: d("2026-12-03"),
+    /// Typed on 2026-12-03 at `h` o'clock, with that day chosen.
+    fn typed(line: &str, h: u8) -> Quick {
+        let date = m("2026-12-03").date();
+        let def = Defaults {
+            date,
             time: None,
             minutes: 60,
+        };
+        parse(line, Civil { date, h, m: 0 }, &def)
+    }
+
+    #[test]
+    fn lines() {
+        let q = typed("내일 3시 회의 1시간 @업무 #주간", 10);
+        assert_eq!((&*q.title, q.cal.as_deref()), ("회의", Some("업무")));
+        assert_eq!(
+            (q.tags.join(" "), q.alts[0].rid()),
+            ("주간".into(), "2026-12-04T03:00".into())
+        );
+        for (h, line, want) in [
+            (10, "12/24~12/26 여행", "여행 24 27"),
+            (10, "금요일 3시~5시 세미나", "세미나 04T15:00 04T17:00"),
+            (10, "\"내일\" 쓰기 #글", "내일 쓰기 03 04"),
+            (10, "14:00 통화", "통화 03T14:00 03T15:00"),
+            // An hour passed today is tomorrow's.
+            (18, "3시 회의", "회의 04T15:00 04T16:00"),
+        ] {
+            let q = typed(line, h);
+            let (start, end) = (q.start.rid(), q.end.rid());
+            let got = format!("{} {} {}", q.title, &start[8..], &end[8..]);
+            assert_eq!(got, want);
         }
-    }
-    fn at(day: &str, h: u8, m: u8) -> Moment {
-        Moment::At(Wall::new(d(day), h, m))
-    }
-
-    #[test]
-    fn full_line() {
-        let q = parse("내일 3시 회의 1시간 @업무 #주간", now(), &def());
-        assert_eq!(q.title, "회의");
-        assert_eq!(q.start, at("2026-12-04", 15, 0));
-        assert_eq!(q.end, at("2026-12-04", 16, 0));
-        assert_eq!(q.cal.as_deref(), Some("업무"));
-        assert_eq!(q.tags, vec!["주간"]);
-        assert!(q.ambiguous);
-        assert_eq!(q.alts, vec![at("2026-12-04", 3, 0)]);
-    }
-
-    #[test]
-    fn shapes() {
-        let q = parse("12/24~12/26 여행", now(), &def());
-        assert_eq!(
-            (q.start, q.end),
-            (Moment::Day(d("2026-12-24")), Moment::Day(d("2026-12-27")))
-        );
-        assert_eq!(q.title, "여행");
-        let q = parse("금요일 3시~5시 세미나", now(), &def());
-        assert_eq!(
-            (q.start, q.end),
-            (at("2026-12-04", 15, 0), at("2026-12-04", 17, 0))
-        );
-        let q = parse("치과", now(), &def());
-        assert_eq!(
-            (q.start, q.end),
-            (Moment::Day(d("2026-12-03")), Moment::Day(d("2026-12-04")))
-        );
-        let q = parse(
-            "점심",
-            now(),
-            &Defaults {
-                time: Some((12, 30)),
-                ..def()
-            },
-        );
-        assert_eq!(
-            (q.start, q.end),
-            (at("2026-12-03", 12, 30), at("2026-12-03", 13, 30))
-        );
-        // A time alone goes on the chosen day.
-        let q = parse(
-            "14:00 통화",
-            now(),
-            &Defaults {
-                date: d("2026-12-10"),
-                ..def()
-            },
-        );
-        assert_eq!(q.start, at("2026-12-10", 14, 0));
-        let q = parse("\"내일\" 쓰기 #글", now(), &def());
-        assert_eq!(q.title, "내일 쓰기");
-        assert_eq!(q.start, Moment::Day(d("2026-12-03")));
-    }
-
-    #[test]
-    fn a_passed_hour_today_is_tomorrow() {
-        let q = parse(
-            "3시 회의",
-            Civil {
-                date: d("2026-12-03"),
-                h: 18,
-                m: 0,
-            },
-            &def(),
-        );
-        assert_eq!(q.start, at("2026-12-04", 15, 0));
-        let q = parse("오후 3시~5시 회의", now(), &def());
-        assert_eq!(
-            (q.start, q.end),
-            (at("2026-12-03", 15, 0), at("2026-12-03", 17, 0))
-        );
-        assert_eq!(q.title, "회의");
-    }
-
-    #[test]
-    fn minute_words() {
-        assert_eq!(minutes("10"), Some(10));
-        assert_eq!(minutes("1h"), Some(60));
-        assert_eq!(minutes("2d"), Some(2880));
-        assert_eq!(minutes("1시간"), Some(60));
-        assert_eq!(minutes("x"), None);
     }
 }

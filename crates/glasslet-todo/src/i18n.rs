@@ -67,74 +67,31 @@ pub fn tf(en: &str, args: &[&str]) -> String {
     out
 }
 
-/// The whole table, for the build script and the "every word" test.
-#[cfg(test)]
-pub fn all() -> &'static str {
-    STRINGS
-}
-
 #[cfg(test)]
 mod tests {
     /// Every word the app and its window use has its Korean.
     #[test]
     fn every_word_has_korean() {
-        let table: std::collections::HashSet<&str> = super::all()
-            .lines()
-            .filter(|l| !l.starts_with("##"))
-            .filter_map(|l| l.split('\t').next())
-            .collect();
-        let re_like = |src: &str, open: &str| -> Vec<String> {
-            src.match_indices(open)
-                .filter_map(|(i, _)| {
-                    let rest = &src[i + open.len()..];
-                    let mut out = String::new();
-                    let mut esc = false;
-                    for c in rest.chars() {
-                        if esc {
-                            out.push('\\');
-                            out.push(c);
-                            esc = false;
-                        } else if c == '\\' {
-                            esc = true;
-                        } else if c == '"' {
-                            return Some(out);
-                        } else {
-                            out.push(c);
-                        }
-                    }
-                    None
-                })
-                .collect()
-        };
-        let mut missing = Vec::new();
-        for f in ["src/main.rs", "src/view.rs", "src/pages.rs"] {
-            let src = std::fs::read_to_string(f).unwrap();
-            for k in re_like(&src, " t(\"")
-                .into_iter()
-                .chain(re_like(&src, "tf(\""))
-                .chain(re_like(&src, "(t(\""))
-            {
-                if !table.contains(k.as_str()) {
-                    missing.push(k);
-                }
-            }
-        }
-        for f in [
+        let keys = super::STRINGS.lines().filter_map(|l| l.split('\t').next());
+        let keys: std::collections::HashSet<&str> = keys.collect();
+        for file in [
+            "src/main.rs",
+            "src/view.rs",
+            "src/pages.rs",
             "ui/app.slint",
             "ui/parts.slint",
             "../glasslet-ui/ui/date.slint",
             "../glasslet-ui/ui/time.slint",
             "../glasslet-ui/ui/glass.slint",
         ] {
-            let src = std::fs::read_to_string(f).unwrap();
-            for k in re_like(&src, "@tr(\"") {
-                if !table.contains(k.as_str()) {
-                    missing.push(k);
+            let src = std::fs::read_to_string(file).unwrap();
+            for call in [" t(\"", "(t(\"", "tf(\"", "@tr(\""] {
+                for word in src.split(call).skip(1) {
+                    let mut quotes = word.match_indices('"').map(|q| q.0);
+                    let end = quotes.find(|&i| !word[..i].ends_with('\\')).unwrap();
+                    assert!(keys.contains(&word[..end]), "{file}: {}", &word[..end]);
                 }
             }
         }
-        missing.sort();
-        missing.dedup();
-        assert!(missing.is_empty(), "no Korean for: {missing:?}");
     }
 }

@@ -54,7 +54,7 @@ crates/
     src/format.rs           숫자 형식과 Prefs (QCalc 설정 JSON + "glasslet" 확장)
     src/history.rs          기록 CSV (QCalc 열 + expression)
     src/i18n/               strings.tsv(화면 문구), names.tsv(단위·통화 이름), t()/tf()
-    tests/shift_layer.rs    키보드와 시프트 층 테스트
+    tests/shift_layer.rs    키 입력 → 결과(사칙·메모리·기록 되돌리기) 테스트
   glasslet-calc/            Glasslet Calc 앱 (실행파일 glasslet-calc)
     src/main.rs             연결부: 키 id → 엔진, 엔진 상태 → 화면, 파일, 클립보드,
                             토스트, 메뉴
@@ -135,7 +135,7 @@ tools/vp/                   헤드리스 테스트에서 클릭하는 가상 마
 1. `keys.rs`에서 그 모드 표에 `k(id, label, spoken, kind, &[keys])`를 더한다(기본 층이나 시프트 층, 같은 자리).
 2. id를 `keys::press`(엔진 키)나 `main.rs`의 `press`(앱 키)에서 처리한다.
 3. 읽어 줄 이름을 `strings.tsv`에 더한다.
-4. `tests/shift_layer.rs`에 키보드 글자 테스트를 더한다.
+4. `src/keys.rs`의 `keyboard` 테스트에 키보드 글자를 더한다. 계산하는 키면 `tests/shift_layer.rs`의 표에도 결과를 더한다.
 
 ### 설정 더하기
 1. `format.rs`의 `Prefs`에 필드를 더하고, 기본값, JSON 읽기(`merge_json`)와 쓰기(`to_json`)를 넣는다. QCalc에 있는 설정은 QCalc 자리에, Glasslet만의 설정은 `"glasslet"` 아래에 둔다.

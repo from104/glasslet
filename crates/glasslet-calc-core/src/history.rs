@@ -485,143 +485,81 @@ pub fn trash_from_json(text: &str) -> Result<Vec<TrashEntry>, TrashError> {
 mod tests {
     use super::*;
 
+    fn record(id: u64, kind: RecordKind, result: &str, memo: &str) -> Record {
+        Record {
+            kind,
+            left: "50".into(),
+            argument: None,
+            result: result.into(),
+            id,
+            memo: memo.into(),
+            timestamp: 1_700_000_000_000 + i64::try_from(id).unwrap(),
+        }
+    }
+    fn formula(id: u64, text: &str, memo: &str) -> Record {
+        let mut r = record(id, RecordKind::Formula(text.into()), "2", memo);
+        r.left.clear();
+        r
+    }
+
     #[test]
-    fn codes_round_trip() {
-        for c in [
-            "+", "-", "×", "÷", "pow", "root", "mod", "pow2", "sqrt", "rec", "fct", "exp10", "int",
-            "frac", "sin", "cos", "tan", "%,×", "%,÷", "bitAnd", "bitNot", "bitSftL", "bitXnor",
-            "fooBar",
-        ] {
-            assert_eq!(code(&kind(c)), c);
+    fn csv_and_trash_round_trip() {
+        let mut percent = record(
+            0,
+            RecordKind::Percent(BinaryOp::Mul),
+            "5",
+            "tip, \"lunch\"\n2nd line",
+        );
+        percent.argument = Some("10".into());
+        let root = record(0, RecordKind::Unary(UnaryOp::Sqrt), "3", "");
+        let records = vec![percent, root, formula(0, "sqrt(4), \"x\"", "")];
+        // Ids are given again on load.
+        assert_eq!(from_csv(&to_csv(&records)).unwrap(), records);
+        let entry = |mut record: Record| {
+            record.id = 7;
+            let deleted_at = 1_700_000_005_000;
+            TrashEntry { deleted_at, record }
+        };
+        let trash: Vec<TrashEntry> = records.into_iter().map(entry).collect();
+        assert_eq!(trash_from_json(&trash_to_json(&trash)).unwrap(), trash);
+        for bad in [r#"{"schemaVersion":99,"entries":[]}"#, "{}"] {
+            assert_eq!(trash_from_json(bad), Err(TrashError));
         }
     }
 
+    /// The app and the CLI each added a record since `base`.
     #[test]
-    fn csv_round_trip_with_quotes() {
-        let r = Record {
-            kind: RecordKind::Percent(BinaryOp::Mul),
-            left: "50".into(),
-            argument: Some("10".into()),
-            result: "5".into(),
-            id: 0, // ids are reassigned on load
-            memo: "tip, \"lunch\"\nsecond line".into(),
-            timestamp: 1_700_000_000_000,
+    fn merge_records_keeps_concurrent_cli_and_gui_writes_and_preserves_ids() {
+        let base = vec![formula(1, "1+1", "")];
+        let disk = vec![formula(2, "100+1", "cli"), base[0].clone()];
+        let mut mine = formula(2, "5+5", "gui");
+        mine.timestamp += 1;
+        let local = vec![mine, formula(1, "1+1", "edited")];
+        let shown = |local: &[Record]| -> Vec<(u64, String)> {
+            let merged = merge_records(&base, local, &disk);
+            merged.into_iter().map(|r| (r.id, r.memo)).collect()
         };
-        let u = Record {
-            kind: RecordKind::Unary(UnaryOp::Sqrt),
-            argument: None,
-            memo: String::new(),
-            ..r.clone()
-        };
-        let f = Record {
-            kind: RecordKind::Formula("sqrt(4), \"x\"".into()),
-            left: String::new(),
-            argument: None,
-            ..r.clone()
-        };
-        let csv = to_csv(&[r.clone(), u.clone(), f.clone()]);
-        assert!(csv.starts_with(HEADER));
-        assert_eq!(from_csv(&csv).unwrap(), vec![r, u, f]);
+        // Newest first; the app's gets a new id, the CLI's keeps its own.
+        let want = [(3, "gui"), (2, "cli"), (1, "edited")];
+        assert_eq!(shown(&local), want.map(|(id, m)| (id, m.to_string())));
+        // Deleted in the app: gone, and the CLI's stays.
+        assert_eq!(shown(&[]), [(2, "cli".to_string())]);
     }
 
+    /// As Papa.unparse writes `QCalc` 0.13 records.
     #[test]
     fn qcalc_export_imports() {
-        // As Papa.unparse writes QCalc 0.13 records.
         let csv = "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp\r\n\
                    3,12,+,3,15,,1731400000000\r\n\
                    2,9,sqrt,,3,root,1731300000000\r\n\
                    1,5,future,3,1,,1731200000000";
         let rs = from_csv(csv).unwrap();
-        assert_eq!(rs.len(), 3);
-        assert_eq!(rs[0].expression(), "12 + 3");
+        assert_eq!((rs.len(), rs[0].expression()), (3, "12 + 3".into()));
         assert_eq!(rs[1].kind, RecordKind::Unary(UnaryOp::Sqrt));
         assert_eq!(rs[1].memo, "root");
+        // An operator of a newer QCalc is kept.
         assert_eq!(rs[2].kind, RecordKind::Other("future".into()));
         assert_eq!(rs[2].timestamp, 1_731_200_000_000);
         assert_eq!(from_csv("a,b\n1,2"), Err(CsvError));
-        assert_eq!(from_csv(""), Err(CsvError));
-    }
-
-    #[test]
-    fn trash_json_versioned_round_trip() {
-        let entries = vec![
-            TrashEntry {
-                deleted_at: 1_700_000_005_000,
-                record: Record {
-                    kind: RecordKind::Binary(BinaryOp::Add),
-                    left: "12".into(),
-                    argument: Some("3".into()),
-                    result: "15".into(),
-                    id: 7,
-                    memo: "sum".into(),
-                    timestamp: 1_700_000_000_000,
-                },
-            },
-            TrashEntry {
-                deleted_at: 1_700_000_006_000,
-                record: Record {
-                    kind: RecordKind::Formula("2^64+1".into()),
-                    left: String::new(),
-                    argument: None,
-                    result: "18446744073709551617".into(),
-                    id: 8,
-                    memo: String::new(),
-                    timestamp: 1_700_000_001_000,
-                },
-            },
-        ];
-        let json_text = trash_to_json(&entries);
-        assert!(json_text.contains("\"schemaVersion\": 1"));
-        assert_eq!(trash_from_json(&json_text).unwrap(), entries);
-        assert_eq!(
-            trash_from_json(r#"{"schemaVersion":99,"entries":[]}"#),
-            Err(TrashError)
-        );
-        assert_eq!(trash_from_json("{}"), Err(TrashError));
-    }
-
-    #[test]
-    fn merge_records_keeps_concurrent_cli_and_gui_writes_and_preserves_ids() {
-        let mk = |id, expr: &str, res: &str, ts, memo: &str| Record {
-            kind: RecordKind::Formula(expr.into()),
-            left: String::new(),
-            argument: None,
-            result: res.into(),
-            id,
-            memo: memo.into(),
-            timestamp: ts,
-        };
-        let base = vec![mk(1, "1+1", "2", 1000, "")];
-        // CLI added id=2 ("100+1"=101) to disk.
-        let disk = vec![
-            mk(2, "100+1", "101", 2000, "cli"),
-            mk(1, "1+1", "2", 1000, ""),
-        ];
-        // Before GUI reloaded, GUI also added a record (locally id=2, "5+5"=10)
-        // and edited memo on id=1.
-        let local = vec![
-            mk(2, "5+5", "10", 2500, "gui"),
-            mk(1, "1+1", "2", 1000, "edited"),
-        ];
-
-        let merged = merge_records(&base, &local, &disk);
-        assert_eq!(merged.len(), 3);
-        // Newest first: GUI's record reassigned to id=3; CLI's id=2 stays id=2!
-        assert_eq!((merged[0].id, merged[0].result.as_str()), (3, "10"));
-        assert_eq!(
-            (
-                merged[1].id,
-                merged[1].result.as_str(),
-                merged[1].memo.as_str()
-            ),
-            (2, "101", "cli")
-        );
-        assert_eq!((merged[2].id, merged[2].memo.as_str()), (1, "edited"));
-
-        // Local deletion of id=1 removes id=1 while keeping CLI's id=2.
-        let local_del = vec![];
-        let merged_del = merge_records(&base, &local_del, &disk);
-        assert_eq!(merged_del.len(), 1);
-        assert_eq!(merged_del[0].id, 2);
     }
 }

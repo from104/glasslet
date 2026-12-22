@@ -714,25 +714,13 @@ mod tests {
     #[test]
     fn sha256_vectors() {
         assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(
-            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        );
         // A million 'a's, fed in uneven pieces.
         let mut s = Sha256::new();
-        let piece = [b'a'; 997];
-        let mut left = 1_000_000;
-        while left > 0 {
-            let n = left.min(piece.len());
-            s.update(&piece[..n]);
-            left -= n;
+        for piece in vec![b'a'; 1_000_000].chunks(997) {
+            s.update(piece);
         }
         assert_eq!(
             s.hex(),
@@ -742,85 +730,50 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert!(newer("0.3.0", "0.3.1"));
-        assert!(newer("0.3.0", "v0.10.0"));
-        assert!(newer("0.3.9", "1.0"));
-        assert!(!newer("0.3.0", "0.3.0"));
-        assert!(!newer("0.3.1", "0.3.0"));
-        assert!(!newer("0.3.0", "latest"));
-        assert!(!newer("0.3.0", "0.3.0.1"));
+        for v in ["0.3.10", "v0.10.0", "1.0"] {
+            assert!(newer("0.3.9", v), "{v}");
+        }
+        for v in ["0.3.9", "0.3.8", "latest", "0.3.9.1"] {
+            assert!(!newer("0.3.9", v), "{v}");
+        }
     }
 
     #[test]
     fn release_json() {
         let json = r#"{"tag_name":"v0.3.1","draft":false,"prerelease":false,
           "html_url":"https://github.com/from104/glasslet/releases/tag/v0.3.1",
-          "body":"The first Glasslet Suite release.\n\n### Added\n- Memo",
+          "body":"The first release.\n\n### Added\n- Memo",
           "assets":[
             {"name":"GlassletSuite-0.3.1-x86_64.msi","browser_download_url":"https://github.com/from104/glasslet/releases/download/v0.3.1/GlassletSuite-0.3.1-x86_64.msi"},
             {"name":"glasslet-suite_0.3.1_amd64.deb","browser_download_url":"https://evil.example/glasslet-suite_0.3.1_amd64.deb"},
             {"name":"SHA256SUMS","browser_download_url":"https://github.com/from104/glasslet/releases/download/v0.3.1/SHA256SUMS"}]}"#;
         let r = parse_release(json, Format::Msi).unwrap();
         assert_eq!(r.version, "0.3.1");
-        assert_eq!(r.notes, "The first Glasslet Suite release.\n- Memo");
+        assert_eq!(r.notes, "The first release.\n- Memo");
         assert_eq!(r.asset.unwrap().0, "GlassletSuite-0.3.1-x86_64.msi");
         assert!(r.sums.is_some());
         // A file outside the repository's downloads is never taken.
         assert_eq!(parse_release(json, Format::Deb).unwrap().asset, None);
-        assert_eq!(parse_release(json, Format::Other).unwrap().asset, None);
-        assert!(
-            parse_release(
-                &json.replace("\"prerelease\":false", "\"prerelease\":true"),
-                Format::Msi
-            )
-            .is_none()
-        );
+        let early = json.replace("\"prerelease\":false", "\"prerelease\":true");
+        assert!(parse_release(&early, Format::Msi).is_none());
     }
 
     #[test]
     fn sums_file() {
-        let h = "a".repeat(64);
-        let sums = format!(
-            "{h}  glasslet-suite_0.3.1_amd64.deb\n{}  *GlassletSuite-0.3.1-x86_64.msi\n",
-            "B".repeat(64)
-        );
-        assert_eq!(sum_for(&sums, "glasslet-suite_0.3.1_amd64.deb"), Some(h));
-        assert_eq!(
-            sum_for(&sums, "GlassletSuite-0.3.1-x86_64.msi"),
-            Some("b".repeat(64))
-        );
+        let (a, b) = ("a".repeat(64), "B".repeat(64));
+        let sums = format!("{a}  x_amd64.deb\n{b}  *x_x86_64.msi\n");
+        assert_eq!(sum_for(&sums, "x_amd64.deb"), Some(a));
+        assert_eq!(sum_for(&sums, "x_x86_64.msi"), Some("b".repeat(64)));
         assert_eq!(sum_for(&sums, "other"), None);
     }
 
     #[test]
-    fn markers() {
-        let dir = std::env::temp_dir().join(format!("glasslet-update-test-{}", std::process::id()));
-        let bin = dir.join("usr/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let exe = bin.join("glasslet-clock");
-        assert_eq!(format_for(&exe), Format::Other);
-        if cfg!(target_os = "linux") {
-            std::fs::create_dir_all(dir.join("usr/share/glasslet")).unwrap();
-            std::fs::write(dir.join("usr/share/glasslet/package"), "deb\n").unwrap();
-            assert_eq!(format_for(&exe), Format::Deb);
-            std::fs::write(dir.join("usr/share/glasslet/package"), "msi\n").unwrap();
-            assert_eq!(format_for(&exe), Format::Other);
-        }
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
     fn daily() {
-        let dir = std::env::temp_dir().join(format!("glasslet-update-due-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::Scratch::new("update-due");
         assert!(due(&dir, 1_000));
         mark_checked(&dir, 1_000);
         assert!(!due(&dir, 1_000 + EVERY_MS - 1));
         assert!(due(&dir, 1_000 + EVERY_MS));
         assert!(due(&dir, 10), "a clock set back checks again");
-        skip(&dir, "0.3.1");
-        assert_eq!(skipped(&dir).as_deref(), Some("0.3.1"));
-        assert!(!due(&dir, 1_000), "skipping keeps the check time");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

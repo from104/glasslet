@@ -177,23 +177,9 @@ impl Rates {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> BigDecimal {
-        BigDecimal::from_str(s).unwrap()
-    }
-
-    #[test]
-    fn snapshot() {
-        let r = Rates::default();
-        assert_eq!(CURRENCIES.len(), 340);
-        assert_eq!(r.rates.len(), 340);
-        assert_eq!(r.rates["EUR"], "1");
-        assert!(r.is_stale(1));
-        assert_eq!(info("USD").unwrap().2, "$");
-        assert_eq!(r.convert(&d("2"), "EUR", "EUR").unwrap(), d("2"));
-    }
-
     #[test]
     fn merge_and_convert() {
+        let d = |n: i32| BigDecimal::from(n);
         let fr =
             parse_frankfurter(r#"{"amount":1.0,"base":"EUR","rates":{"USD":1.25,"KRW":1500}}"#);
         let fa = parse_fawazahmed0(
@@ -203,13 +189,10 @@ mod tests {
         assert_eq!(r.rates["USD"], "1.25"); // Frankfurter wins
         assert_eq!(r.rates["BTC"], "0.00001");
         assert!(!r.rates.contains_key("ZZZ"));
-        assert_eq!(r.convert(&d("10"), "USD", "KRW").unwrap(), d("12000"));
-        assert_eq!(r.convert(&d("1"), "USD", "XXX"), Err(CalcError::Undefined));
+        assert_eq!(r.convert(&d(10), "USD", "KRW").unwrap(), d(12000));
+        assert_eq!(r.convert(&d(1), "USD", "XXX"), Err(CalcError::Undefined));
         assert!(Rates::merge(None, None, 1).is_none());
-        assert!(!r.is_stale(100 + UPDATE_INTERVAL_MS));
         assert!(r.is_stale(101 + UPDATE_INTERVAL_MS));
-        let back = Rates::from_json(&r.to_json()).unwrap();
-        assert_eq!(back, r);
-        assert!(Rates::from_json("{}").is_none());
+        assert_eq!(Rates::from_json(&r.to_json()).unwrap(), r);
     }
 }

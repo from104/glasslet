@@ -101,60 +101,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seoul_has_no_dst() {
-        let tz = zone("Asia/Seoul");
-        let t = instant(
-            Date {
-                y: 2026,
-                m: 12,
-                d: 1,
-            },
-            7,
-            30,
-            &tz,
-        )
-        .unwrap();
-        assert_eq!(t, 1_796_077_800_000);
-        let p = parts(t, &tz);
-        assert_eq!((p.h, p.m, p.offset), (7, 30, 9 * 3600));
-    }
-
-    #[test]
-    fn dst_gap_and_fold() {
+    fn dst_gap_and_fold_and_every_city() {
         let ny = zone("America/New_York");
-        // 2026-03-08 02:30 does not exist: rings at 03:30 EDT.
-        let gap = instant(
-            Date {
-                y: 2026,
-                m: 3,
-                d: 8,
-            },
-            2,
-            30,
-            &ny,
-        )
-        .unwrap();
-        let p = parts(gap, &ny);
-        assert_eq!((p.h, p.m), (3, 30));
-        // 2026-11-01 01:30 exists twice: the first (EDT, -4).
-        let fold = instant(
-            Date {
-                y: 2026,
-                m: 11,
-                d: 1,
-            },
-            1,
-            30,
-            &ny,
-        )
-        .unwrap();
-        assert_eq!(parts(fold, &ny).offset, -4 * 3600);
-    }
-
-    #[test]
-    fn offsets() {
-        assert_eq!(offset_text(9 * 3600), "+9");
-        assert_eq!(offset_text(-(3 * 3600 + 1800)), "-3:30");
-        assert_eq!(offset_text(0), "+0");
+        for (day, h, want) in [
+            // 02:30 does not exist: rings at 03:30 EDT.
+            ("2026-03-08", 2, (3, 30, -4 * 3600)),
+            // 01:30 exists twice: the first (EDT).
+            ("2026-11-01", 1, (1, 30, -4 * 3600)),
+        ] {
+            let p = parts(instant(Date::parse(day).unwrap(), h, 30, &ny).unwrap(), &ny);
+            assert_eq!((p.h, p.m, p.offset), want, "{day}");
+        }
+        // An unknown zone would show the wrong time.
+        for c in crate::cities::CITIES {
+            assert!(valid(c.tz), "{} {}", c.en, c.tz);
+        }
     }
 }

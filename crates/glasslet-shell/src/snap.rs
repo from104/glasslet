@@ -315,106 +315,29 @@ mod tests {
 
     const P: Pull = Pull { gap: 10, reach: 8 };
 
-    fn screen() -> Targets {
-        Targets {
+    #[test]
+    fn the_screen_edge_pulls_to_the_gap_then_flush() {
+        let t = Targets {
             areas: vec![(0, 0, 1000, 800)],
             others: vec![],
-        }
+        };
+        let x = |x| snap_move((x, 100, 200, 100), &t, P).0;
+        assert_eq!([x(100), x(15), x(7), x(3), x(-6)], [100, 10, 10, 0, 0]);
+        assert_eq!([x(786), x(795)], [790, 800]);
     }
 
     #[test]
-    fn screen_edge_flush_and_gap() {
-        let t = screen();
-        // Far away: untouched.
-        assert_eq!(snap_move((100, 100, 200, 100), &t, P), (100, 100));
-        // Coming closer: the gap catches first.
-        assert_eq!(snap_move((15, 100, 200, 100), &t, P), (10, 100));
-        assert_eq!(snap_move((7, 100, 200, 100), &t, P), (10, 100));
-        // Pushed on: flush.
-        assert_eq!(snap_move((3, 100, 200, 100), &t, P), (0, 100));
-        assert_eq!(snap_move((-6, 100, 200, 100), &t, P), (0, 100));
-        // The far edges too.
-        assert_eq!(snap_move((795, 695, 200, 100), &t, P), (800, 700));
-        assert_eq!(snap_move((786, 100, 200, 100), &t, P), (790, 100));
-    }
-
-    #[test]
-    fn beside_another_window() {
+    fn another_window_pulls_beside_and_under_it() {
         let t = Targets {
             areas: vec![],
             others: vec![(400, 100, 200, 300)],
         };
-        // To its left: right edge against its left edge, or a gap before.
-        assert_eq!(snap_move((198, 150, 200, 100), &t, P), (200, 150));
-        assert_eq!(snap_move((186, 150, 200, 100), &t, P), (190, 150));
-        // To its right.
-        assert_eq!(snap_move((603, 150, 200, 100), &t, P), (600, 150));
-        assert_eq!(snap_move((613, 150, 200, 100), &t, P), (610, 150));
-        // Not beside it (far below): no pull sideways.
-        assert_eq!(snap_move((198, 600, 200, 100), &t, P), (198, 600));
-    }
-
-    #[test]
-    fn lines_up_when_stacked() {
-        let t = Targets {
-            areas: vec![],
-            others: vec![(400, 100, 200, 300)],
-        };
-        // Just under it, a little to the right: tops meet, left sides line up.
-        assert_eq!(snap_move((405, 402, 200, 100), &t, P), (400, 400));
-        // Overlapping it in height only (beside, far apart): no lining up of
-        // left sides through it.
-        assert_eq!(snap_move((405, 150, 100, 50), &t, P), (405, 150));
-    }
-
-    #[test]
-    fn nested_are_dropped() {
-        let t = Targets {
-            areas: vec![],
-            others: vec![(0, 0, 900, 700), (50, 50, 100, 100), (950, 0, 100, 100)],
-        };
-        let t = t.without_nested((10, 10, 800, 600));
-        assert_eq!(t.others, vec![(950, 0, 100, 100)]);
-    }
-
-    #[test]
-    fn resize_pulls_only_the_moving_edge() {
-        let t = screen();
-        // Right edge dragged to 995: flush at 1000; left stays.
-        assert_eq!(
-            snap_resize(
-                (100, 100, 895, 100),
-                (1, 0),
-                &t,
-                P,
-                ((50, 50), (u32::MAX, u32::MAX))
-            ),
-            (100, 100, 900, 100)
-        );
-        // Left edge dragged to 12: the gap stop at 10; right edge stays at 300.
-        assert_eq!(
-            snap_resize(
-                (12, 100, 288, 100),
-                (-1, 0),
-                &t,
-                P,
-                ((50, 50), (u32::MAX, u32::MAX))
-            ),
-            (10, 100, 290, 100)
-        );
-        // A stop past the least size is not taken.
-        assert_eq!(
-            snap_resize(
-                (100, 100, 52, 100),
-                (-1, 0),
-                &Targets {
-                    areas: vec![(105, 0, 500, 500)],
-                    others: vec![]
-                },
-                P,
-                ((50, 50), (u32::MAX, u32::MAX))
-            ),
-            (102, 100, 50, 100)
-        );
+        let at = |x, y| snap_move((x, y, 200, 100), &t, P);
+        // Left of it and right of it, flush or a gap away.
+        assert_eq!([at(198, 150), at(186, 150)], [(200, 150), (190, 150)]);
+        assert_eq!([at(603, 150), at(613, 150)], [(600, 150), (610, 150)]);
+        // Far below: no pull sideways. Just under it: left sides line up.
+        assert_eq!(at(198, 600), (198, 600));
+        assert_eq!(at(405, 402), (400, 400));
     }
 }

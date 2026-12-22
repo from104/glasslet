@@ -12,6 +12,8 @@ pub mod import;
 pub mod quick;
 pub mod reminders;
 pub mod store;
+#[cfg(test)]
+mod test_util;
 pub mod time;
 pub mod todo;
 

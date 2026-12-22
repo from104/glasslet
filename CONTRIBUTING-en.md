@@ -36,7 +36,7 @@ Glasslet is built for people with disabilities who use screen readers, switches 
 
 - Every interactive element has `accessible-role` and `accessible-label` (and `accessible-action-default` when it can be pressed). Keys speak their function (`spoken` in `keys.rs`), not their glyph.
 - Results that change by themselves are live regions: the completed result and the toasts use `accessible-live-region`.
-- Every feature works from the keyboard, and one key is better than a combination. Do not break existing shortcuts; add tests in `tests/shift_layer.rs`.
+- Every feature works from the keyboard, and one key is better than a combination. Do not break existing shortcuts; add tests (Calc keyboard text: `crates/glasslet-calc-core/src/keys.rs`).
 - Dialogs take the keyboard focus when they open and give it back when they close; `Esc` closes them.
 - Motion follows Settings → Screen transitions: animations use the window's `fade`/`motion` values, so turning it off stops them.
 - Check contrast on every tint, including High contrast.

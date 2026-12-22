@@ -111,17 +111,11 @@ pub fn take(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("glasslet-instance-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        d
-    }
+    use crate::scratch::Scratch;
 
     #[test]
     fn second_lock_is_busy_and_freed_on_drop() {
-        let d = scratch("lock");
+        let d = Scratch::new("instance-lock");
         assert!(!running(&d));
         let held = acquire(&d).expect("free").expect("file");
         // flock is per open file description: a second open in the same
@@ -130,20 +124,16 @@ mod tests {
         assert!(running(&d));
         drop(held);
         assert!(!running(&d));
-        assert!(acquire(&d).is_ok());
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn inbox_keeps_order_and_empties() {
-        let d = scratch("inbox");
-        for i in 0..5 {
-            send(&d, &format!("{{\"cmd\":\"n{i}\"}}")).unwrap();
+        let d = Scratch::new("inbox");
+        let sent: Vec<String> = (0..5).map(|i| format!("{{\"cmd\":\"n{i}\"}}")).collect();
+        for s in &sent {
+            send(&d, s).unwrap();
         }
-        let got = take(&d);
-        assert_eq!(got.len(), 5);
-        assert!(got[0].contains("n0") && got[4].contains("n4"));
-        assert_eq!(take(&d), [] as [std::string::String; 0]);
-        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(take(&d), sent);
+        assert_eq!(take(&d).len(), 0);
     }
 }

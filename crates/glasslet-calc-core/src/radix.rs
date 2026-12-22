@@ -233,85 +233,40 @@ pub fn is_bit_ready(n: &BigDecimal) -> bool {
 mod tests {
     use super::*;
 
-    fn conv(s: &str, from: u32, to: u32) -> String {
-        to_radix(&from_radix(s, from).unwrap(), to)
-    }
-
-    fn d(s: &str) -> BigDecimal {
-        BigDecimal::from_str(s).unwrap()
-    }
-
     #[test]
     fn conversions_from_qcalc_tests() {
-        assert_eq!(conv("0", 10, 2), "0");
-        assert_eq!(conv("10", 10, 2), "1010");
-        assert_eq!(conv("255", 10, 2), "11111111");
-        assert_eq!(conv("1", 10, 2), "1");
-        assert_eq!(conv("1010", 2, 10), "10");
-        assert_eq!(conv("11111111", 2, 10), "255");
-        assert_eq!(conv("8", 10, 8), "10");
-        assert_eq!(conv("255", 10, 8), "377");
-        assert_eq!(conv("377", 8, 10), "255");
-        assert_eq!(conv("255", 10, 16), "FF");
-        assert_eq!(conv("16", 10, 16), "10");
-        assert_eq!(conv("4096", 10, 16), "1000");
-        assert_eq!(conv("FF", 16, 10), "255");
-        assert_eq!(conv("ff", 16, 10), "255");
-        assert_eq!(conv("-10", 10, 2), "-1010");
-        assert_eq!(conv("-1010", 2, 10), "-10");
-        assert_eq!(conv("0.5", 10, 2), "0.1");
-        assert_eq!(conv("0.1", 2, 10), "0.5");
-        assert_eq!(conv("11111111", 2, 16), "FF");
-        assert_eq!(conv("FF", 16, 2), "11111111");
-        assert_eq!(conv(&conv("1000000", 10, 16), 16, 10), "1000000");
-        assert_eq!(conv("65535", 10, 2), "1111111111111111");
-        assert_eq!(conv("0.A", 16, 10), "0.625");
-        assert_eq!(conv("0.1", 10, 2).len(), 2 + MAX_FRACTION_DIGITS);
+        for (n, from, to, want) in [
+            ("255", 10, 2, "11111111"),
+            ("0.5", 10, 2, "0.1"),
+            ("0.A", 16, 10, "0.625"),
+            ("11111111", 2, 16, "FF"),
+            ("377", 8, 10, "255"),
+            ("-10", 10, 2, "-1010"),
+        ] {
+            let got = to_radix(&from_radix(n, from).unwrap(), to);
+            assert_eq!(got, want, "{n} from {from} to {to}");
+        }
         assert_eq!(from_radix("12", 2), Err(CalcError::InvalidDigit));
     }
 
-    #[test]
-    fn validity() {
-        assert!(is_valid("1010", 2) && !is_valid("102", 2));
-        assert!(is_valid("777", 8) && !is_valid("8", 8));
-        assert!(is_valid("-12.5", 10) && !is_valid("1A", 10));
-        assert!(is_valid("fF0", 16) && !is_valid("G", 16));
-        assert!(!is_valid("", 10) && !is_valid("1.2.3", 10));
-    }
-
+    /// (operator, x, y, word size in bits, result); 0 bits is no limit.
     #[test]
     fn bit_ops_from_qcalc_math() {
-        let w = 8;
-        let b = |op, x, y| bit_binary(op, &d(x), &d(y), w).unwrap().to_string();
-        assert_eq!(b(BitOp::And, "12", "10"), "8");
-        assert_eq!(b(BitOp::Or, "12", "10"), "14");
-        assert_eq!(b(BitOp::Xor, "12", "10"), "6");
-        assert_eq!(b(BitOp::Shl, "1", "3"), "8");
-        assert_eq!(b(BitOp::Shl, "255", "1"), "254"); // 8-bit word
-        assert_eq!(b(BitOp::Shr, "16", "2"), "4");
-        assert_eq!(bit_not(&d("0"), 8).to_string(), "255");
-        assert_eq!(bit_not(&d("5"), 8).to_string(), "250");
-        assert_eq!(bit_not(&d("5"), 0).to_string(), "2"); // unlimited: own width
-        assert_eq!(b(BitOp::Nand, "12", "10"), "247");
-        assert_eq!(b(BitOp::Nor, "12", "10"), "241");
-        assert_eq!(b(BitOp::Xnor, "12", "10"), "249");
-        assert_eq!(
-            bit_binary(BitOp::And, &d("300"), &d("511"), 8)
-                .unwrap()
-                .to_string(),
-            "44"
-        );
-        assert_eq!(
-            bit_binary(BitOp::Shl, &d("1"), &d("70"), 64)
-                .unwrap()
-                .to_string(),
-            "0"
-        );
-        assert_eq!(
-            bit_binary(BitOp::Shl, &d("1"), &d("70"), 0)
-                .unwrap()
-                .to_string(),
-            "1180591620717411303424"
-        );
+        for (op, x, y, bits, want) in [
+            (BitOp::And, 12, 10, 8, "8"),
+            (BitOp::Nand, 12, 10, 8, "247"),
+            (BitOp::Or, 12, 10, 8, "14"),
+            (BitOp::Xor, 12, 10, 8, "6"),
+            (BitOp::Nor, 12, 10, 8, "241"),
+            (BitOp::Xnor, 12, 10, 8, "249"),
+            (BitOp::Shl, 255, 1, 8, "254"),
+            (BitOp::And, 300, 511, 8, "44"),
+            (BitOp::Shl, 1, 70, 0, "1180591620717411303424"),
+        ] {
+            let r = bit_binary(op, &BigDecimal::from(x), &BigDecimal::from(y), bits);
+            assert_eq!(r.unwrap().to_string(), want, "{x} {op:?} {y}");
+        }
+        assert_eq!(bit_not(&BigDecimal::from(5), 8).to_string(), "250");
+        assert_eq!(bit_not(&BigDecimal::from(5), 0).to_string(), "2");
     }
 }

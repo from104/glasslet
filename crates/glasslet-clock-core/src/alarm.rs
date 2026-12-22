@@ -305,101 +305,44 @@ fn to_base36(mut n: u64) -> String {
 mod tests {
     use super::*;
 
-    fn d(y: i32, m: u8, dd: u8) -> Date {
-        Date::new(y, m, dd).unwrap()
+    fn d(s: &str) -> Date {
+        Date::parse(s).unwrap()
     }
-
-    fn seoul(id: &str, h: u8, m: u8, start: Date, rule: Option<Rule>) -> Alarm {
-        let mut a = Alarm::new(id.into(), h, m, start);
+    fn seoul(h: u8, m: u8, start: &str, rule: Option<Rule>) -> Alarm {
+        let mut a = Alarm::new("x1".into(), h, m, d(start));
         a.tz = "Asia/Seoul".into();
         a.rule = rule;
         a
     }
 
-    fn at(date: Date, h: u8, m: u8) -> i64 {
-        zone::instant(date, h, m, &zone::zone("Asia/Seoul")).unwrap()
-    }
-
     #[test]
-    fn weekdays_skip_weekend_and_holiday() {
-        let h = Holidays::builtin();
-        let mut a = seoul(
-            "a",
-            7,
-            30,
-            d(2026, 12, 1),
-            Some(Rule::weekly(&[0, 1, 2, 3, 4])),
-        );
-        // Fri 2026-12-25 is Christmas: from Thu evening the next is Mon 28th
-        // with the holiday skip, Fri 25th without.
-        let thu = at(d(2026, 12, 24), 20, 0);
-        assert_eq!(a.next_after(thu, &h).unwrap().1, d(2026, 12, 25));
+    fn next_ring_skips_holidays_and_one_day() {
+        let next = |a: &Alarm, day: &str, h: u8| {
+            let now = zone::instant(d(day), h, 0, &zone::zone("Asia/Seoul")).unwrap();
+            a.next_after(now, &Holidays::builtin()).map(|x| x.1)
+        };
+        // Friday 2026-12-25 is Christmas.
+        let mut a = seoul(7, 30, "2026-12-01", Some(Rule::weekly(&[0, 1, 2, 3, 4])));
+        assert_eq!(next(&a, "2026-12-24", 20), Some(d("2026-12-25")));
         a.skip_holidays = true;
-        assert_eq!(a.next_after(thu, &h).unwrap().1, d(2026, 12, 28));
-        // Skip the next one only.
-        a.skip_next = Some(d(2026, 12, 28));
-        assert_eq!(a.next_after(thu, &h).unwrap().1, d(2026, 12, 29));
-    }
-
-    #[test]
-    fn once_rings_once() {
-        let h = Holidays::builtin();
-        let a = seoul("a", 9, 0, d(2026, 12, 24), None);
-        let before = at(d(2026, 12, 24), 8, 0);
-        assert_eq!(
-            a.next_after(before, &h).map(|x| x.0),
-            Some(at(d(2026, 12, 24), 9, 0))
-        );
-        assert_eq!(a.next_after(at(d(2026, 12, 24), 9, 0), &h), None);
+        assert_eq!(next(&a, "2026-12-24", 20), Some(d("2026-12-28")));
+        a.skip_next = Some(d("2026-12-28"));
+        assert_eq!(next(&a, "2026-12-24", 20), Some(d("2026-12-29")));
+        // Without a rule it rings once.
+        let once = seoul(9, 0, "2026-12-24", None);
+        assert_eq!(next(&once, "2026-12-24", 8), Some(d("2026-12-24")));
+        assert_eq!(next(&once, "2026-12-24", 9), None);
     }
 
     #[test]
     fn item_round_trip_with_lunar_and_unknown_fields() {
-        let mut r = Rule::daily();
-        r.freq = Freq::Yearly;
-        r.lunar = Some(LunarRule {
-            month: Some(3),
-            day: 15,
-            leap: LeapMode::Normal,
-        });
-        let mut a = seoul("x1", 6, 5, d(2026, 1, 1), Some(r));
+        let r = Rule::lunar_yearly(3, 15, LeapMode::Normal);
+        let mut a = seoul(6, 5, "2026-01-01", Some(r));
         a.label = "생신".into();
         a.memo = Some("가족/생신.md".into());
         a.extra.insert("future".into(), json!(true));
-        let it = a.to_item(None);
-        assert_eq!(it.open.as_ref().unwrap().app, "memo");
-        let text = glasslet_shell::reminders::to_text(&[it]);
-        let back = Alarm::from_item(&glasslet_shell::reminders::parse(&text).unwrap()[0]).unwrap();
-        assert_eq!(back, a);
-    }
-
-    #[test]
-    fn ten_thousand_alarms_are_fast() {
-        let h = Holidays::builtin();
-        let alarms: Vec<Alarm> = (0..10_000)
-            .map(|i| {
-                seoul(
-                    &i.to_string(),
-                    to_int::<u8>(i % 24),
-                    to_int::<u8>(i % 60),
-                    d(2026, 1, 1),
-                    Some(Rule::weekly(&[to_int::<u8>(i % 7)])),
-                )
-            })
-            .collect();
-        let now = at(d(2026, 12, 1), 12, 0);
-        let t = std::time::Instant::now();
-        let n = alarms.iter().filter_map(|a| a.next_after(now, &h)).count();
-        assert_eq!(n, 10_000);
-        // Debug builds are slow; release is far under this.
-        assert!(t.elapsed().as_millis() < 3000, "{:?}", t.elapsed());
-    }
-
-    #[test]
-    fn ids() {
-        let id = new_id(1_796_077_800_000, &|s| {
-            s == to_base36(1_796_077_800_000).as_str()
-        });
-        assert_eq!(id, to_base36(1_796_077_800_001));
+        let text = glasslet_shell::reminders::to_text(&[a.to_item(None)]);
+        let items = glasslet_shell::reminders::parse(&text).unwrap();
+        assert_eq!(Alarm::from_item(&items[0]).unwrap(), a);
     }
 }

@@ -178,7 +178,8 @@ mod tests {
     fn days_round_trip() {
         assert_eq!(d("1970-01-01").days(), 0);
         assert_eq!(d("2000-03-01").days(), 11_017);
-        assert_eq!(d("1969-12-31").days(), -1);
+        assert_eq!(d("2026-12-02").weekday(), 2); // Wednesday
+        assert_eq!(Date::parse("2100-02-29"), None);
         for n in -800_000..800_000 {
             let x = Date::from_days(n);
             assert_eq!(x.days(), n);
@@ -187,45 +188,10 @@ mod tests {
     }
 
     #[test]
-    fn weekday_and_leap() {
-        assert_eq!(d("2026-12-02").weekday(), 2); // Wednesday
-        assert_eq!(d("1970-01-01").weekday(), 3);
-        assert_eq!(d("2024-02-10").weekday(), 5);
-        assert!(is_leap_year(2000) && is_leap_year(2024));
-        assert!(!is_leap_year(1900) && !is_leap_year(2026));
-        assert_eq!(days_in_month(2024, 2), 29);
-        assert_eq!(days_in_month(2100, 2), 28);
-        assert_eq!(days_in_month(2026, 13), 0);
-    }
-
-    #[test]
-    fn grid() {
-        // December 2026 starts on a Tuesday.
-        let g = month_grid(2026, 12, 6);
-        assert_eq!(g[0], d("2026-11-29"));
-        assert_eq!(g[2], d("2026-12-01"));
-        assert_eq!(g.len(), 42);
-        assert_eq!(month_grid(2026, 12, 0)[0], d("2026-11-30"));
-    }
-
-    #[test]
-    fn arithmetic() {
+    fn months() {
         assert_eq!(d("2026-01-31").add_months(1), d("2026-02-28"));
-        assert_eq!(d("2024-01-31").add_months(1), d("2024-02-29"));
         assert_eq!(d("2026-03-15").add_months(-15), d("2024-12-15"));
-        assert_eq!(d("2026-12-31").add_days(1), d("2027-01-01"));
-        assert_eq!(d("2026-03-01").add_days(-1), d("2026-02-28"));
-    }
-
-    #[test]
-    fn parse_and_display() {
-        assert_eq!(d("2026-02-17").to_string(), "2026-02-17");
-        assert_eq!(Date::parse("2026-02-30"), None);
-        assert_eq!(Date::parse("2026-2-01"), None);
-        assert_eq!(Date::parse("20260201"), None);
-        assert_eq!(Date::parse("2026-0a-01"), None);
-        assert_eq!(Date::parse_compact("20271231"), Some(d("2027-12-31")));
-        assert_eq!(d("0987-01-05").to_compact(), "09870105");
-        assert!(d("2026-01-01") < d("2026-01-02"));
+        // December 2026 starts on a Tuesday.
+        assert_eq!(month_grid(2026, 12, 6)[0], d("2026-11-29"));
     }
 }

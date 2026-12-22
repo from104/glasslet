@@ -128,33 +128,18 @@ mod tests {
 
     #[test]
     fn a_save_keeps_what_another_program_changed() {
-        let base = json!({"lang": "ko", "tint": "forest", "alpha": 0.9}).to_string();
-        let here = json!({"lang": "ko", "tint": "azalea", "alpha": 0.9}).to_string();
-        let there = json!({"lang": "en", "tint": "forest", "alpha": 0.9}).to_string();
-        let m: Value = serde_json::from_str(&merge_text(&base, &here, &there)).unwrap();
-        assert_eq!(m, json!({"lang": "en", "tint": "azalea", "alpha": 0.9}));
-    }
-
-    #[test]
-    fn the_file_round_trips_outside_changes() {
         let dir = std::env::temp_dir().join(format!("glasslet-local-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("settings.json"),
-            r#"{"lang":"ko","tint":"forest"}"#,
-        )
-        .unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{"lang":"ko","tint":"forest"}"#).unwrap();
         let mut f = SettingsFile::new(&dir);
         assert_eq!(f.changed(), None);
-        // The sync writes the language (a later time on the file).
-        std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(
-            dir.join("settings.json"),
-            r#"{"lang":"en","tint":"forest"}"#,
-        )
-        .unwrap();
-        let _ = filetime_bump(&dir.join("settings.json"));
+        // The sync writes the language, at a later time on the file (some
+        // file systems keep whole seconds).
+        std::fs::write(&path, r#"{"lang":"en","tint":"forest"}"#).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::now() + Duration::from_secs(2))
+            .unwrap();
         // The app saves its tint before it noticed.
         f.save(r#"{"lang":"ko","tint":"ocean"}"#.into());
         later::flush();
@@ -164,18 +149,8 @@ mod tests {
         let out = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v, json!({"lang": "en", "tint": "azalea"}));
-        assert_eq!(
-            f.changed().as_deref(),
-            Some(out.as_str()),
-            "the app reads it again"
-        );
+        assert_eq!(f.changed(), Some(out), "the app reads it again");
         assert_eq!(f.changed(), None);
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// Some file systems keep whole seconds: move the time on for sure.
-    fn filetime_bump(p: &Path) -> std::io::Result<()> {
-        let f = std::fs::File::options().write(true).open(p)?;
-        f.set_modified(SystemTime::now() + Duration::from_secs(2))
     }
 }

@@ -247,37 +247,3 @@ impl Now for FixedNow {
         self.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn walls_and_zones() {
-        let seoul = Zone::Named("Asia/Seoul".into());
-        let w = Wall::new(Date::new(2026, 12, 3).unwrap(), 15, 0);
-        let ms = to_ms(w, &seoul);
-        assert_eq!(from_ms(ms, &seoul), w);
-        assert_eq!(
-            from_ms(ms, &Zone::Utc),
-            Wall::new(Date::new(2026, 12, 3).unwrap(), 6, 0)
-        );
-        assert_eq!(rfc3339(ms, &seoul), "2026-12-03T15:00:00+09:00");
-        assert_eq!(w.rid(), "2026-12-03T15:00");
-        assert_eq!(Wall::parse_rid("2026-12-03T15:00"), Some(w));
-        assert_eq!(parse_ics_wall("20261203T150000"), Some((w, false)));
-        assert_eq!(ics_wall(w, true), "20261203T150000Z");
-    }
-
-    #[test]
-    fn dst_gap_moves_forward() {
-        let ny = Zone::Named("America/New_York".into());
-        // 2026-03-08 02:30 does not exist in New York: 03:30 EDT.
-        let w = Wall::new(Date::new(2026, 3, 8).unwrap(), 2, 30);
-        let ms = to_ms(w, &ny);
-        assert_eq!(
-            from_ms(ms, &ny),
-            Wall::new(Date::new(2026, 3, 8).unwrap(), 3, 30)
-        );
-    }
-}

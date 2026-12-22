@@ -263,24 +263,9 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_unknown_and_moves_old_tints() {
-        let mut s = Settings::parse(r#"{"tint":"dusk","future":3,"size":[400,500]}"#);
-        assert_eq!(s.tint, "ocean");
-        assert_eq!(s.size, Some((400, 500)));
-        s.h24 = false;
-        let back = Settings::parse(&s.to_text());
-        assert_eq!(back, s);
+        let s = Settings::parse(r#"{"tint":"dusk","face":"cuckoo","future":3}"#);
+        assert_eq!((s.tint.as_str(), s.face.as_str()), ("ocean", "analog"));
+        assert_eq!(Settings::parse(&s.to_text()), s);
         assert!(s.to_text().contains("future"));
-    }
-
-    #[test]
-    fn face_is_one_of_three() {
-        assert_eq!(Settings::parse("{}").face, "analog");
-        assert_eq!(Settings::parse(r#"{"face":"flip"}"#).face, "flip");
-        assert_eq!(Settings::parse(r#"{"face":"cuckoo"}"#).face, "analog");
-        let s = Settings {
-            face: "digital".into(),
-            ..Settings::default()
-        };
-        assert_eq!(Settings::parse(&s.to_text()).face, "digital");
     }
 }

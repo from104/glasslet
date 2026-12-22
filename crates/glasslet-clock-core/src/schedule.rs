@@ -115,16 +115,11 @@ mod tests {
     use glasslet_cal_core::Date;
     use glasslet_cal_core::rule::Rule;
 
-    fn at(y: i32, m: u8, d: u8, h: u8, mi: u8) -> i64 {
-        zone::instant(
-            Date::new(y, m, d).unwrap(),
-            h,
-            mi,
-            &zone::zone("Asia/Seoul"),
-        )
-        .unwrap()
+    /// A time in December 2026 in Seoul.
+    fn at(day: u8, h: u8, m: u8) -> i64 {
+        let day = Date::new(2026, 12, day).unwrap();
+        zone::instant(day, h, m, &zone::zone("Asia/Seoul")).unwrap()
     }
-
     fn daily(id: &str, h: u8, m: u8) -> Alarm {
         let mut a = Alarm::new(id.into(), h, m, Date::new(2026, 1, 1).unwrap());
         a.tz = "Asia/Seoul".into();
@@ -133,56 +128,36 @@ mod tests {
     }
 
     #[test]
-    fn rings_on_time_and_moves_on() {
+    fn rings_on_time_late_or_is_missed_once() {
         let h = Holidays::builtin();
-        let alarms = vec![daily("a", 7, 30), daily("b", 9, 0)];
-        let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
-        assert_eq!(s.first().unwrap().1, "a");
-        let fires = s.due(at(2026, 12, 1, 7, 30), 600_000, &h, |id| {
-            alarms.iter().find(|a| a.id == id)
-        });
-        assert_eq!(
-            fires,
-            vec![Fire::Ring {
-                id: "a".into(),
-                at: at(2026, 12, 1, 7, 30),
-                late: 0
-            }]
-        );
-        assert_eq!(s.first().unwrap().1, "b");
-        assert_eq!(s.of("a"), Some(at(2026, 12, 2, 7, 30)));
-    }
-
-    #[test]
-    fn late_within_window_rings_beyond_is_missed_once() {
-        let h = Holidays::builtin();
-        let alarms = vec![daily("a", 7, 30)];
-        let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
-        let f = s.due(at(2026, 12, 1, 7, 37), 600_000, &h, |id| {
-            alarms.iter().find(|a| a.id == id)
-        });
-        assert!(matches!(f[0], Fire::Ring { late: 420_000, .. }));
-        // Asleep for three days: one "missed", the last one.
-        let mut s = Schedule::build(&alarms, &h, at(2026, 12, 1, 6, 0));
-        let f = s.due(at(2026, 12, 4, 12, 0), 600_000, &h, |id| {
-            alarms.iter().find(|a| a.id == id)
-        });
-        assert_eq!(
-            f,
-            vec![Fire::Missed {
-                id: "a".into(),
-                at: at(2026, 12, 4, 7, 30)
-            }]
-        );
-        assert_eq!(s.of("a"), Some(at(2026, 12, 5, 7, 30)));
-    }
-
-    #[test]
-    fn off_alarms_never_ring() {
-        let h = Holidays::builtin();
-        let mut a = daily("a", 7, 30);
-        a.on = false;
-        let s = Schedule::build(&[a], &h, at(2026, 12, 1, 6, 0));
-        assert!(s.first().is_none());
+        let mut off = daily("off", 7, 0);
+        off.on = false;
+        let alarms = [daily("a", 7, 30), daily("b", 9, 0), off];
+        let ring = |at, late| Fire::Ring {
+            id: "a".into(),
+            at,
+            late,
+        };
+        let missed = |id: &str, at| Fire::Missed { id: id.into(), at };
+        for (now, want, next) in [
+            (at(1, 7, 30), vec![ring(at(1, 7, 30), 0)], at(2, 7, 30)),
+            (
+                at(1, 7, 37),
+                vec![ring(at(1, 7, 30), 420_000)],
+                at(2, 7, 30),
+            ),
+            // Asleep for three days: one "missed" each, the last one.
+            (
+                at(4, 12, 0),
+                vec![missed("a", at(4, 7, 30)), missed("b", at(4, 9, 0))],
+                at(5, 7, 30),
+            ),
+        ] {
+            let mut s = Schedule::build(&alarms, &h, at(1, 6, 0));
+            assert_eq!(s.first().unwrap().1, "a");
+            let fires = s.due(now, 600_000, &h, |id| alarms.iter().find(|a| a.id == id));
+            assert_eq!(fires, want);
+            assert_eq!((s.of("a"), s.of("off")), (Some(next), None));
+        }
     }
 }

@@ -45,6 +45,13 @@ slint-build = "1.19"
 ureq = { version = "3.6", default-features = false }
 winresource = "0.1"
 
+# Password derivation takes about 2 s unoptimised: most of a test run.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = "fat"

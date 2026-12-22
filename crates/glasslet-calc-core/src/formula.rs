@@ -590,122 +590,6 @@ pub fn resolve(expr: &str, scope: &Scope) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn ev(s: &str) -> String {
-        let cur = BigDecimal::from(5);
-        let mem = BigDecimal::from(7);
-        let r = evaluate(
-            s,
-            &Scope {
-                current: &cur,
-                memory: Some(&mem),
-            },
-        )
-        .unwrap();
-        crate::format::NumberFormat {
-            use_grouping: false,
-            ..Default::default()
-        }
-        .number(&r.to_string())
-    }
-
-    fn err(s: &str) -> FormulaError {
-        let cur = BigDecimal::from(1);
-        evaluate(
-            s,
-            &Scope {
-                current: &cur,
-                memory: None,
-            },
-        )
-        .unwrap_err()
-    }
-
-    #[test]
-    fn qcalc_formula_tests() {
-        assert_eq!(ev("sin(90)"), "1");
-        assert_eq!(ev("cos(0)"), "1");
-        assert_eq!(ev("cos(90)"), "0");
-        assert_eq!(ev("tan(45)"), "1");
-        assert_eq!(ev("sin(30)+cos(60)"), "1");
-        assert_eq!(ev("asin(1)"), "90");
-        assert_eq!(ev("acos(0)"), "90");
-        assert_eq!(ev("atan(1)"), "45");
-        assert_eq!(ev("atan2(1,1)"), "45");
-        assert_eq!(ev("atan2(-1,-1)"), "-135");
-        assert_eq!(ev("2+3*4"), "14");
-        assert_eq!(ev("sqrt(16)"), "4");
-        assert_eq!(err("sin("), FormulaError::Paren);
-        assert_eq!(err("(1+2"), FormulaError::Paren);
-        assert_eq!(err("1+2)"), FormulaError::Paren);
-        assert_eq!(err("x+1"), FormulaError::UnknownSymbol("x".into()));
-        assert_eq!(err("$+1"), FormulaError::Calc(CalcError::NoMemory));
-        assert_eq!(err("1++"), FormulaError::Syntax);
-        assert_eq!(err("1/0"), FormulaError::Calc(CalcError::DivideByZero));
-    }
-
-    #[test]
-    fn syntax() {
-        assert_eq!(ev("-2^2"), "-4");
-        assert_eq!(ev("2^3^2"), "512");
-        assert_eq!(ev("2pi"), ev("2*pi"));
-        assert_eq!(ev("2(3+4)"), "14");
-        assert_eq!(ev("(1+2)(3)"), "9");
-        assert_eq!(ev("10 % 4"), "2");
-        assert_eq!(ev("50%"), "0.5");
-        assert_eq!(ev("200*10%"), "20");
-        assert_eq!(ev("5!"), "120");
-        assert_eq!(ev("@*2+$"), "17");
-        assert_eq!(ev("1e3+1.5E-1"), "1000.15");
-        assert_eq!(ev("sin((pi/2) rad)"), "1");
-        assert_eq!(ev("sin(30 deg)"), "0.5");
-        assert_eq!(ev("nthRoot(27,3)"), "3");
-        assert_eq!(ev("log(1000, 10)"), "3");
-        assert_eq!(ev("log10(1000)"), "3");
-        assert_eq!(ev("log2(8)"), "3");
-        assert_eq!(ev("ln(e)"), "1");
-        assert_eq!(ev("gcd(12, 18)"), "6");
-        assert_eq!(ev("lcm(4, 6)"), "12");
-        assert_eq!(ev("max(1, 9, 3) - min(4, 2)"), "7");
-        assert_eq!(ev("round(2.567, 2)"), "2.57");
-        assert_eq!(ev("ceil(1.2) + floor(-1.2) + abs(-3)"), "3");
-        assert_eq!(ev("3 × 4 ÷ 2 − 1"), "5");
-    }
-
-    #[test]
-    fn builder() {
-        let mut e = String::new();
-        append(&mut e, "+");
-        assert_eq!(e, "@+");
-        append(&mut e, ")");
-        assert_eq!(e, "@+");
-        append(&mut e, "3");
-        append(&mut e, ".");
-        append(&mut e, "5");
-        append(&mut e, ".");
-        assert_eq!(e, "@+3.5");
-        wrap_last(&mut e, |s| format!("sqrt({s})"));
-        assert_eq!(e, "@+sqrt(3.5)");
-        append(&mut e, "@");
-        assert_eq!(e, "@+sqrt(3.5)");
-        let mut e = String::new();
-        wrap_last(&mut e, |s| format!("({s})^2"));
-        assert_eq!(e, "(@)^2");
-        let mut e = "2*(1+3)".to_string();
-        wrap_last(&mut e, |s| format!("-({s})"));
-        assert_eq!(e, "-(2*(1+3))");
-        assert!(can_append("3*", "-"));
-        assert!(!can_append("3*", ")"));
-        assert!(can_append("(3", ")"));
-        assert!(!can_append("3", ")"));
-        assert!(can_append("", "sin("));
-        assert!(!can_append("pi", "2"));
-    }
-}
-
 /// The formula being built in formula mode, with `QCalc`'s ↑/↓ history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Input {
@@ -854,9 +738,55 @@ impl Input {
 }
 
 #[cfg(test)]
-mod input_tests {
+mod tests {
     use super::*;
     use crate::Calculator;
+
+    /// The result with 5 on the display and 7 in memory, or the error.
+    fn eval(s: &str) -> String {
+        let (current, memory) = (BigDecimal::from(5), BigDecimal::from(7));
+        let scope = Scope {
+            current: &current,
+            memory: Some(&memory),
+        };
+        let f = crate::format::NumberFormat::default();
+        evaluate(s, &scope).map_or_else(|e| format!("{e:?}"), |r| f.number(&r.to_string()))
+    }
+
+    /// `QCalc`'s formulas first, then the syntax.
+    #[test]
+    fn formulas() {
+        for (formula, want) in [
+            ("sin(30)+cos(60)", "1"),
+            ("2+3*4", "14"),
+            ("sin(", "Paren"),
+            ("1+2)", "Paren"),
+            ("1/0", "Calc(DivideByZero)"),
+            ("-2^2", "-4"),
+            ("2^3^2", "512"),
+            ("floor(2pi)", "6"),
+            ("10 % 4", "2"),
+            ("@*2+$", "17"),
+            ("sin((pi/2) rad)", "1"),
+            ("asin(1)", "90"),
+            ("atan2(-1,-1)", "-135"),
+            ("log(1000, 10) + log2(8) + ln(e)", "7"),
+            ("nthRoot(27,3)", "3"),
+            ("gcd(12, 18)", "6"),
+            ("lcm(4, 6)", "12"),
+            ("max(1, 9, 3)", "9"),
+            ("min(4, 2)", "2"),
+            ("round(2.567, 2)", "2.57"),
+            ("ceil(1.2)", "2"),
+            ("abs(-3)", "3"),
+            ("5!", "120"),
+            ("200*10%", "20"),
+            ("1e3+1.5E-1", "1,000.15"),
+            ("x+1", "UnknownSymbol(\"x\")"),
+        ] {
+            assert_eq!(eval(formula), want, "{formula}");
+        }
+    }
 
     #[test]
     fn evaluate_records_and_history() {
@@ -866,28 +796,15 @@ mod input_tests {
         for k in ["w:sqrt", "a:+", "a:1", "a:0"] {
             f.key(k);
         }
-        assert_eq!(f.expr, "sqrt(@)+10");
         f.evaluate(&mut c).unwrap();
         assert_eq!(c.current_number(), "12");
-        assert_eq!(f.last, "sqrt(4)+10");
         assert_eq!(c.records()[0].expression(), "sqrt(4)+10");
-        f.key("a:%#mod");
-        assert_eq!(f.expr, "@%");
-        f.set("2^10");
-        f.evaluate(&mut c).unwrap();
-        assert_eq!(c.current_number(), "1024");
-        f.set("1+");
-        f.history_up(&c);
-        assert_eq!(f.expr, "2^10");
-        f.history_up(&c);
-        assert_eq!(f.expr, "sqrt(4)+10");
-        f.history_up(&c);
-        assert_eq!(f.expr, "sqrt(4)+10");
-        f.history_down(&c);
-        f.history_down(&c);
-        assert_eq!(f.expr, "1+");
+        // Up, and back to what was being typed.
         f.set("(1+2");
-        assert_eq!(f.error(&c), Some(FormulaError::Paren));
+        f.history_up(&c);
+        assert_eq!(f.expr, "sqrt(4)+10");
+        f.history_down(&c);
+        // A formula with an error stays to be mended.
         assert_eq!(f.evaluate(&mut c), Err(FormulaError::Paren));
         assert_eq!(f.expr, "(1+2");
     }

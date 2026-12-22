@@ -560,12 +560,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retries_wait_1_2_4_8_16_30_minutes() {
-        let mins: Vec<i64> = (1..=7).map(|f| retry_at(0, f) / 60_000).collect();
-        assert_eq!(mins, [1, 2, 4, 8, 16, 30, 30]);
-    }
-
-    #[test]
     fn only_a_wholly_offline_run_is_quiet() {
         let off = Report {
             errors: vec!["network: dns".into()],

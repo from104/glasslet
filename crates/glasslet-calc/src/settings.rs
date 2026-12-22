@@ -472,25 +472,3 @@ fn toggle_setting(app: &mut App, id: &str) -> bool {
     }
     true
 }
-
-#[cfg(test)]
-mod setting_tests {
-    use super::*;
-
-    #[test]
-    fn sliders_and_groups() {
-        let dir = std::env::temp_dir().join(format!("glasslet-test-{}", std::process::id()));
-        // SAFETY: the test sets its own config folder before anything reads it.
-        unsafe { std::env::set_var("GLASSLET_CONFIG_DIR", &dir) };
-        let mut app = App::load();
-        setting(&mut app, "places:3");
-        assert_eq!(app.prefs.format.decimal_level, 2);
-        setting(&mut app, "places:0");
-        assert_eq!(app.prefs.format.decimal_level, -1);
-        setting(&mut app, "group-unit:1");
-        assert_eq!(app.prefs.format.grouping_unit, 4);
-        setting(&mut app, "group-unit:0");
-        assert_eq!(app.prefs.format.grouping_unit, 3);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-}

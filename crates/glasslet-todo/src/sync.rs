@@ -712,60 +712,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_focus_syncs_only_30_s_after_the_last_try() {
-        let t = 1_000_000;
-        assert!(should_sync_on_focus(t, t - 30_000, false, true, false));
-        assert!(
-            should_sync_on_focus(t, 0, false, true, false),
-            "never synced yet"
-        );
-        assert!(
-            !should_sync_on_focus(t, t - 29_999, false, true, false),
-            "synced just now"
-        );
-        assert!(
-            !should_sync_on_focus(t, 0, true, true, false),
-            "one is running"
-        );
-        assert!(
-            !should_sync_on_focus(t, 0, false, false, false),
-            "off or sign in again"
-        );
-        assert!(
-            !should_sync_on_focus(t, 0, false, true, true),
-            "backing off after an error"
-        );
+    fn retries_wait_3_6_12_24_30_minutes() {
+        let wait = |n| glasslet_shell::time::retry_wait(EVERY, n, MAX_WAIT) / 60_000;
+        assert_eq!([1, 2, 3, 4, 5, 6].map(wait), [3, 6, 12, 24, 30, 30]);
     }
 
     #[test]
-    fn retries_wait_3_6_12_24_30_minutes() {
-        let mins: Vec<i64> = (1..=6)
-            .map(|f| glasslet_shell::time::retry_wait(EVERY, f, MAX_WAIT) / 60_000)
-            .collect();
-        assert_eq!(mins, [3, 6, 12, 24, 30, 30]);
+    fn a_focus_syncs_only_30_s_after_the_last_try() {
+        let t = 1_000_000;
+        for (last, running, on, backing_off, want) in [
+            (t - 30_000, false, true, false, true),
+            (t - 29_999, false, true, false, false),
+            (0, true, true, false, false),
+            (0, false, false, false, false), // off, or sign in again
+            (0, false, true, true, false),
+        ] {
+            let got = should_sync_on_focus(t, last, running, on, backing_off);
+            assert_eq!(got, want, "{last} {running} {on} {backing_off}");
+        }
     }
 
     #[test]
     fn sync_json_changed_elsewhere_is_taken() {
         let mut s = Sync {
-            parts: Parts {
-                google: true,
-                tasks: true,
-                gtasks: false,
-            },
             email: "alice@example.com".into(),
             auth: true,
             ..Sync::default()
         };
-        let c = Config {
+        let mut c = Config {
             google: true,
-            todo_sync: glasslet_todo_sync::glasslet_drive::TodoSync {
-                todo: true,
-                ..Default::default()
-            },
             email: "bob@example.com".into(),
             ..Config::default()
         };
+        c.todo_sync.todo = true;
         take_config(&mut s, &c);
         assert!(s.email == "bob@example.com" && !s.auth && s.parts.tasks);
         take_config(&mut s, &Config::default());

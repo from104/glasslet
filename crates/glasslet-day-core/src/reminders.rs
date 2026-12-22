@@ -240,157 +240,88 @@ pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Change, Scope};
-    use crate::time::{Wall, to_ms};
-    use glasslet_cal_core::Date;
-    use std::path::PathBuf;
+    use crate::store::Scope;
+    use crate::test_util::{Scratch, event, m, new_start, new_title};
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
+    fn local(s: &str) -> i64 {
+        m(s).ms(&Zone::Floating)
     }
-    fn tmp() -> PathBuf {
-        let p =
-            std::env::temp_dir().join(format!("glasslet-day-rem-{}", glasslet_shell::id::new()));
-        fs::create_dir_all(&p).unwrap();
-        p
-    }
-    fn local(day: &str, h: u8, m: u8) -> i64 {
-        to_ms(Wall::new(d(day), h, m), &Zone::Floating)
-    }
-    fn timed(day: &str, h: u8) -> Event {
-        let mut e = Event::new(
-            "",
-            "회의",
-            Moment::At(Wall::new(d(day), h, 0)),
-            Moment::At(Wall::new(d(day), h + 1, 0)),
-            Zone::Floating,
-        );
+    /// An event with a reminder 10 minutes before.
+    fn meeting(start: &str, end: &str, daily: bool) -> Event {
+        let mut e = event("회의", start, end, Zone::Floating);
         e.reminders = vec![Remind::Before(10)];
+        e.rule = daily.then(glasslet_cal_core::rule::Rule::daily);
         e
     }
-    fn file(roots: &Roots) -> Vec<Item> {
-        reminders::read(&roots.reminders, "day").unwrap_or_default()
+    fn file(t: &Scratch) -> Vec<Item> {
+        reminders::read(&t.roots.reminders, "day").unwrap_or_default()
     }
 
     #[test]
     fn next_and_past_items() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        let mut ev = timed("2026-12-03", 15);
-        ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
-        let t0 = local("2026-12-03", 9, 0);
-        let uid = s.create(&cal, ev, t0).unwrap();
-        let f = file(&roots);
+        let mut t = Scratch::new();
+        let ev = meeting("2026-12-03T15:00", "2026-12-03T16:00", true);
+        let uid = t.s.create(&t.cal, ev, local("2026-12-03T09:00")).unwrap();
+        let f = file(&t);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].id, format!("{uid}@2026-12-03T15:00#-10m"));
-        assert_eq!(f[0].at_ms(), Some(local("2026-12-03", 14, 50)));
-        assert_eq!(
-            f[0].open.as_ref().unwrap().id,
-            format!("{uid}@2026-12-03T15:00")
-        );
-        assert!(f[0].rrule.is_none());
+        assert_eq!(f[0].at_ms(), Some(local("2026-12-03T14:50")));
         // After it rang (Clock calls sync): the past one stays, the next is added.
-        let t1 = local("2026-12-03", 14, 55);
-        assert!(sync(&roots, t1).unwrap());
-        let f = file(&roots);
+        assert!(sync(&t.roots, local("2026-12-03T14:55")).unwrap());
+        let f = file(&t);
         assert_eq!(f.len(), 2);
         assert_eq!(f[1].id, format!("{uid}@2026-12-04T15:00#-10m"));
         // A dismissed one does not come back after another write: the past
         // item keeps the same id and time, so Clock's ack still matches.
-        let key = reminders::ack_key("day", &f[0].id, &f[0].at);
-        s.reload();
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                location: Some("3층".into()),
-                ..Change::default()
-            },
-            local("2026-12-03", 15, 30),
-        )
-        .unwrap();
-        let g = file(&roots);
-        assert_eq!(reminders::ack_key("day", &g[0].id, &g[0].at), key);
+        let ack = |i: &Item| reminders::ack_key("day", &i.id, &i.at);
+        let ch = new_title("회의 (3층)");
+        t.s.reload();
+        t.s.edit(&uid, Scope::All, &ch, local("2026-12-03T15:30"))
+            .unwrap();
+        assert_eq!(ack(&file(&t)[0]), ack(&f[0]));
         // 24 hours later it is gone.
-        sync(&roots, local("2026-12-04", 15, 0)).unwrap();
-        assert!(file(&roots).iter().all(|i| i.id != f[0].id));
-        let _ = fs::remove_dir_all(base);
+        sync(&t.roots, local("2026-12-04T15:00")).unwrap();
+        assert!(file(&t).iter().all(|i| i.id != f[0].id));
     }
 
     #[test]
     fn a_phone_queues_the_next_occurrences_of_a_repeating_event() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        let mut ev = timed("2026-12-03", 15);
-        ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
-        let uid = s.create(&cal, ev, local("2026-12-03", 9, 0)).unwrap();
-        s.create(&cal, timed("2026-12-04", 10), local("2026-12-03", 9, 0))
-            .unwrap();
-        let now = local("2026-12-03", 9, 0);
-        // Clock's list has one of the daily event; a phone's has the next ones.
-        assert_eq!(items(&s, now, &[]).len(), 2);
-        let q = upcoming(&s, now, 4, 64);
-        let daily: Vec<_> = q.iter().filter(|i| i.id.starts_with(&uid)).collect();
-        assert_eq!(daily.len(), 4);
-        assert_eq!(daily[1].id, format!("{uid}@2026-12-04T15:00#-10m"));
-        assert_eq!(q.len(), 5);
-        assert!(q.windows(2).all(|w| w[0].at_ms() <= w[1].at_ms()));
-        // Ids are per occurrence, the cap holds, and only times after `after`.
-        let mut ids: Vec<_> = q.iter().map(|i| i.id.clone()).collect();
-        ids.dedup();
-        assert_eq!(ids.len(), 5);
-        assert_eq!(upcoming(&s, now, 4, 3).len(), 3);
-        let later = local("2026-12-03", 14, 50);
-        assert!(
-            upcoming(&s, later, 4, 64)
-                .iter()
-                .all(|i| i.at_ms().unwrap() > later)
-        );
-        let _ = fs::remove_dir_all(base);
+        let mut t = Scratch::new();
+        let now = local("2026-12-03T09:00");
+        let daily = meeting("2026-12-03T15:00", "2026-12-03T16:00", true);
+        let once = meeting("2026-12-04T10:00", "2026-12-04T11:00", false);
+        let uid = t.s.create(&t.cal, daily, now).unwrap();
+        let other = t.s.create(&t.cal, once, now).unwrap();
+        let ids = |after: &str, cap: usize| -> Vec<String> {
+            let q = upcoming(&t.s, local(after), 4, cap);
+            q.into_iter().map(|i| i.id).collect()
+        };
+        let day = |d: u8| format!("{uid}@2026-12-{d:02}T15:00#-10m");
+        let once = format!("{other}#-10m");
+        let all = [day(3), once, day(4), day(5), day(6)];
+        assert_eq!(ids("2026-12-03T09:00", 64), all);
+        // Only times after the given one.
+        assert_eq!(ids("2026-12-03T14:50", 3), all[1..4]);
     }
 
     #[test]
-    fn a_reminder_made_after_its_time_is_not_written() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 14, 55))
+    fn a_moved_event_drops_its_past_item() {
+        let mut t = Scratch::new();
+        let ev = meeting("2026-12-03T15:00", "2026-12-03T16:00", false);
+        let uid = t.s.create(&t.cal, ev, local("2026-12-03T09:00")).unwrap();
+        sync(&t.roots, local("2026-12-03T14:55")).unwrap();
+        assert_eq!(file(&t).len(), 1);
+        let ch = new_start("2026-12-03T16:00");
+        t.s.edit(&uid, Scope::All, &ch, local("2026-12-03T14:56"))
             .unwrap();
-        assert_eq!(file(&roots).len(), 0);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn moved_or_removed_occurrence_drops_its_past_item() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        let uid = s
-            .create(&cal, timed("2026-12-03", 15), local("2026-12-03", 9, 0))
-            .unwrap();
-        sync(&roots, local("2026-12-03", 14, 55)).unwrap();
-        assert_eq!(file(&roots).len(), 1);
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                start: Some(Moment::At(Wall::new(d("2026-12-03"), 16, 0))),
-                ..Change::default()
-            },
-            local("2026-12-03", 14, 56),
-        )
-        .unwrap();
-        let f = file(&roots);
+        let f = file(&t);
         assert_eq!(f.len(), 1);
-        assert_eq!(f[0].at_ms(), Some(local("2026-12-03", 15, 50)));
+        assert_eq!(f[0].at_ms(), Some(local("2026-12-03T15:50")));
         // Unchanged data: the file is not written again.
-        assert!(!sync(&roots, local("2026-12-03", 14, 57)).unwrap());
-        let _ = fs::remove_dir_all(base);
+        assert!(!sync(&t.roots, local("2026-12-03T14:57")).unwrap());
+        // A reminder made after its time is not written.
+        let late = meeting("2026-12-03T15:00", "2026-12-03T16:00", false);
+        t.s.create(&t.cal, late, local("2026-12-03T14:58")).unwrap();
+        assert_eq!(file(&t), f);
     }
 }

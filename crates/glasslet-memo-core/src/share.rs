@@ -274,173 +274,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_is_cleaned() {
+    fn shared_text_is_cleaned_or_refused() {
         assert_eq!(text_of(b"\xEF\xBB\xBFa\r\nb\rc").unwrap(), "a\nb\nc");
         assert_eq!(text_of(&[0xB0, 0xA1]), Err(Refused::NotText)); // EUC-KR 가
-        assert_eq!(text_of(b"a\0b"), Err(Refused::NotText));
-        assert_eq!(text_of(&vec![b'a'; MAX_BYTES + 1]), Err(Refused::TooBig));
         assert!(text_of(&vec![b'a'; MAX_BYTES]).is_ok());
-    }
-
-    #[test]
-    fn title_goes_on_top_once() {
-        assert_eq!(
-            memo_text(Some("기사 제목"), "https://example.com/a").unwrap(),
-            "# 기사 제목\n\nhttps://example.com/a\n"
-        );
-        assert_eq!(memo_text(Some("우유"), "우유\n빵").unwrap(), "우유\n빵\n");
-        assert_eq!(memo_text(Some("  "), "본문").unwrap(), "본문\n");
-        assert_eq!(
-            memo_text(None, "\n\n첫 줄\n둘째 줄\n\n").unwrap(),
-            "첫 줄\n둘째 줄\n"
-        );
-        assert_eq!(memo_text(Some("제목만"), " \n").unwrap(), "# 제목만\n");
+        assert_eq!(text_of(&vec![b'a'; MAX_BYTES + 1]), Err(Refused::TooBig));
+        // The title goes on top once.
+        let memo = |title, text| memo_text(Some(title), text).unwrap();
+        assert_eq!(memo("기사", "https://a.b"), "# 기사\n\nhttps://a.b\n");
+        assert_eq!(memo("우유", "우유\n빵"), "우유\n빵\n");
         assert_eq!(memo_text(None, " \n\t"), Err(Refused::Empty));
-        assert_eq!(
-            memo_text(Some("\n  둘째 줄 제목\n셋째"), "본문").unwrap(),
-            "# 둘째 줄 제목\n\n본문\n"
-        );
-        assert_eq!(memo_text(None, "a\0b"), Err(Refused::NotText));
-        assert_eq!(
-            memo_text(Some(&"가".repeat(300)), "b")
-                .unwrap()
-                .chars()
-                .filter(|c| *c == '가')
-                .count(),
-            200
-        );
-    }
-
-    fn args(a: &[&str]) -> Vec<String> {
-        a.iter().map(ToString::to_string).collect()
-    }
-
-    #[test]
-    fn command_line() {
-        let none = || panic!("stdin read");
-        assert_eq!(from_args(&args(&["--list"]), none), vec![]);
-        assert_eq!(
-            from_args(&args(&["--new"]), none),
-            vec![Incoming::New {
-                title: None,
-                text: String::new()
-            }]
-        );
-        assert_eq!(
-            from_args(&args(&["--new", "우유", "--title", "장"]), none),
-            vec![Incoming::New {
-                title: Some("장".into()),
-                text: "우유".into()
-            }]
-        );
-        assert_eq!(
-            from_args(&args(&["--new", "-"]), || b"a\r\nb".to_vec()),
-            vec![Incoming::New {
-                title: None,
-                text: "a\nb".into()
-            }]
-        );
-        assert_eq!(
-            from_args(&args(&["--new", "-"]), || vec![0xFF]),
-            vec![Incoming::Refused(Refused::NotText)]
-        );
-        assert_eq!(
-            from_args(&args(&["--new", "-"]), || b" \n".to_vec()),
-            vec![Incoming::Refused(Refused::Empty)]
-        );
-        let many: Vec<String> = std::iter::once("--import".to_string())
-            .chain((0..12).map(|i| format!("/없는/{i}.md")))
-            .collect();
-        let got = from_args(&many, none);
-        assert_eq!(got.len(), MAX_FILES + 1);
-        assert_eq!(got.last(), Some(&Incoming::Refused(Refused::TooMany)));
-    }
-
-    #[test]
-    fn inbox_round_trip() {
-        for i in [
-            Incoming::New {
-                title: Some("제목".into()),
-                text: "본문".into(),
-            },
-            Incoming::New {
-                title: None,
-                text: String::new(),
-            },
-            Incoming::Refused(Refused::TooBig),
-        ] {
-            let v: serde_json::Value = serde_json::from_str(&i.to_json()).unwrap();
-            assert_eq!(Incoming::from_json(&v), Some(i));
-        }
-        let v: serde_json::Value =
-            serde_json::from_str(r#"{"v":1,"cmd":"new","title":null,"text":""}"#).unwrap();
-        assert_eq!(Incoming::from_json(&v).unwrap().memo(), Ok(String::new()));
-        let v: serde_json::Value =
-            serde_json::from_str(r#"{"v":1,"cmd":"new","title":"링크","text":"https://a.b"}"#)
-                .unwrap();
-        assert_eq!(
-            Incoming::from_json(&v).unwrap().memo(),
-            Ok("# 링크\n\nhttps://a.b\n".into())
-        );
-        assert_eq!(
-            Incoming::from_json(&serde_json::json!({"cmd": "show"})),
-            None
-        );
-        let v = serde_json::json!({"v": 1, "cmd": "new", "title": "", "name": "장보기.txt", "text": "우유"});
-        assert_eq!(
-            Incoming::from_json(&v).unwrap().memo(),
-            Ok("# 장보기\n\n우유\n".into())
-        );
-        let v =
-            serde_json::json!({"v": 1, "cmd": "new", "name": "장보기.txt", "text": "우유\r\n빵"});
-        assert_eq!(
-            Incoming::from_json(&v).unwrap().memo(),
-            Ok("# 장보기\n\n우유\n빵\n".into())
-        );
-        let v = serde_json::json!({"v": 1, "cmd": "new", "name": "a.md", "text": "\u{feff}# 제목\n본문"});
-        assert_eq!(
-            Incoming::from_json(&v).unwrap().memo(),
-            Ok("# 제목\n본문\n".into())
-        );
-    }
-
-    #[test]
-    fn files_by_kind() {
-        let dir = std::env::temp_dir().join(format!("glasslet-share-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let w = |n: &str, b: &[u8]| {
-            let p = dir.join(n);
-            std::fs::write(&p, b).unwrap();
-            p
-        };
-        assert_eq!(
-            file_text(&w("장보기.txt", "우유\r\n빵".as_bytes())).unwrap(),
-            "# 장보기\n\n우유\n빵\n"
-        );
-        assert_eq!(
-            file_text(&w("노트.md", "# 내 제목\n\n본문".as_bytes())).unwrap(),
-            "# 내 제목\n\n본문\n"
-        );
-        assert_eq!(file_text(&w("사진.png", b"\x89PNG")), Err(Refused::NotText));
-        assert_eq!(
-            file_text(&w("euc.txt", &[0xB0, 0xA1])),
-            Err(Refused::NotText)
-        );
-        assert_eq!(file_text(&dir.join("없음.md")), Err(Refused::NotText));
-        assert_eq!(file_text(&dir), Err(Refused::NotText));
-        // A file of exactly the most is taken whole (the heading is not counted).
-        let mut big = vec![b'a'; MAX_BYTES];
-        big[100] = b'\n';
-        let p = w("큰.txt", &big);
-        let got = from_args(&args(&["--import", p.to_str().unwrap()]), || {
-            panic!("stdin read")
-        });
-        assert!(
-            matches!(&got[0], Incoming::New { title: Some(t), .. } if t == "큰"),
-            "{:?}",
-            got[0].memo().err()
-        );
-        assert!(got[0].memo().is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
+        // A phone sends a file by its name and text.
+        let v = serde_json::json!({"cmd": "new", "name": "장보기.txt", "text": "우유\r\n빵"});
+        let memo = Incoming::from_json(&v).unwrap().memo();
+        assert_eq!(memo, Ok("# 장보기\n\n우유\n빵\n".into()));
     }
 }

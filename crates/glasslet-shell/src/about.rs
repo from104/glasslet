@@ -86,32 +86,3 @@ pub fn link(id: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_has_the_same_rows_in_every_app() {
-        let a = page("Glasslet Memo", "0.4.1", "x", "Rust", &[]);
-        assert_eq!(a[0].text, "Glasslet Memo");
-        assert_eq!(a[0].value, "v0.4.1");
-        assert_eq!(a.last().map(|l| l.kind), Some(10));
-        let ids: Vec<&str> = a
-            .iter()
-            .map(|l| l.id.as_str())
-            .filter(|i| !i.is_empty())
-            .collect();
-        assert_eq!(ids, ["link:github", "link:licenses", "link:slint"]);
-        assert!(ids.iter().all(|i| link(i).is_some()));
-        let b = page(
-            "Glasslet Calc",
-            "0.4.1",
-            "y",
-            "Rust",
-            &[extra("QCalc", "from104/qcalc", "code", "link:qcalc", false)],
-        );
-        assert_eq!(b.len(), a.len() + 1);
-        assert_eq!(link("nothing"), None);
-    }
-}

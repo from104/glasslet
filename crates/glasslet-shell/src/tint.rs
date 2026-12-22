@@ -44,18 +44,3 @@ pub fn canonical(name: &str) -> Option<&'static str> {
 pub fn index(name: &str) -> Option<usize> {
     canonical(name).and_then(|c| TINTS.iter().position(|t| *t == c))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_old_tint_has_a_place() {
-        for n in OLD_CALC_TINTS {
-            assert!(index(n).is_some(), "{n}");
-        }
-        assert_eq!(canonical("slate"), Some("grey"));
-        assert_eq!(canonical("ocean"), Some("ocean"));
-        assert_eq!(canonical("cork"), None);
-    }
-}

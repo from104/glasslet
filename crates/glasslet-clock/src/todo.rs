@@ -75,21 +75,17 @@ pub fn retry(roots: &Roots, pending: &mut Vec<(String, i64)>, now: i64) -> bool 
 mod tests {
     use super::*;
     use glasslet_clock_core::cal::Date;
+    use glasslet_shell::paths::DirLock;
     use glasslet_shell::reminders::{self, Ack};
-    use glasslet_todo_core::{Due, NewTask, Remind};
+    use glasslet_todo_core::{Due, NewTask, Remind, acks};
 
-    struct Tmp(std::path::PathBuf);
-    impl Drop for Tmp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn setup(name: &str) -> (Tmp, Roots, String, i64) {
-        let p =
-            std::env::temp_dir().join(format!("glasslet-clock-todo-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        let roots = Roots::under(&p);
+    /// One task due 2030-01-10 15:00, reminded 10 minutes before: the
+    /// folder, the time now, its open occurrence and its reminder's key.
+    fn setup(name: &str) -> (Roots, i64, String, String) {
+        let name = format!("glasslet-clock-todo-{name}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        let roots = Roots::under(&dir);
         let now = glasslet_shell::time::now_ms();
         let new = NewTask {
             title: "보고서".into(),
@@ -98,87 +94,75 @@ mod tests {
             ..NewTask::default()
         };
         let id = Store::load(roots.clone()).create(None, new, now).unwrap();
-        (Tmp(p), roots, id, now)
+        let occ = format!("{id}@2030-01-10T15:00");
+        let at = "2030-01-10T14:50:00+09:00";
+        let key = reminders::ack_key("todo", &format!("{occ}#-10m"), at);
+        (roots, now, occ, key)
     }
 
-    fn reminder_ids(roots: &Roots) -> Vec<String> {
-        reminders::read(&roots.reminders, "todo")
-            .unwrap_or_default()
-            .into_iter()
-            .map(|i| i.id)
-            .collect()
+    /// Whether the occurrence's task is done, and how many reminders wait.
+    fn state(roots: &Roots, occ: &str) -> (bool, usize) {
+        let id = occ.split('@').next().unwrap();
+        let done = Store::load(roots.clone()).get(id).unwrap().done;
+        let list = reminders::read(&roots.reminders, "todo");
+        (done, list.map_or(0, |l| l.len()))
     }
 
     #[test]
     fn done_from_a_ringing_finishes_the_occurrence_and_records_the_key() {
-        let (_t, roots, id, now) = setup("done");
-        let occ = format!("{id}@2030-01-10T15:00");
-        assert_eq!(reminder_ids(&roots), vec![format!("{occ}#-10m")]);
-        let key = reminders::ack_key("todo", &format!("{occ}#-10m"), "2030-01-10T14:50:00+09:00");
+        let (roots, now, occ, key) = setup("done");
         // Another occurrence: nothing happens.
-        assert!(!done(&roots, &format!("{id}@2030-01-11T15:00"), None, now).unwrap());
+        let other = occ.replace("01-10", "01-11");
+        assert!(!done(&roots, &other, None, now).unwrap());
+        assert_eq!(state(&roots, &occ), (false, 1));
         assert!(done(&roots, &occ, Some(&key), now).unwrap());
-        let s = Store::load(roots.clone());
-        assert!(s.get(&id).unwrap().done);
-        assert!(glasslet_todo_core::acks::recorded(&roots).contains_key(&key));
-        // The finished task's reminder is gone; a second sync changes nothing.
-        assert_eq!(reminder_ids(&roots), [] as [std::string::String; 0]);
-        assert!(!sync(&roots, now, true).unwrap());
+        assert_eq!(state(&roots, &occ), (true, 0));
+        assert!(acks::recorded(&roots).contains_key(&key));
+        assert!(!sync(&roots, now, true).unwrap(), "nothing more to do");
+        let _ = std::fs::remove_dir_all(roots.todo.parent().unwrap());
     }
 
     #[test]
     fn a_timer_done_on_a_busy_lock_is_tried_again() {
-        let (_t, roots, id, now) = setup("retry");
-        let occ = format!("{id}@2030-01-10T15:00");
-        let lock = glasslet_shell::paths::DirLock::try_acquire_for(
-            &roots.state,
-            Duration::from_millis(100),
-        )
-        .unwrap()
-        .unwrap();
-        let t0 = std::time::Instant::now();
+        let (roots, now, occ, _) = setup("retry");
+        let wait = Duration::from_millis(100);
+        let lock = || {
+            DirLock::try_acquire_for(&roots.state, wait)
+                .unwrap()
+                .unwrap()
+        };
+        let held = lock();
         assert_eq!(done(&roots, &occ, None, now), Err(WriteError::Busy));
-        assert!(t0.elapsed() < Duration::from_millis(1500), "the short wait");
         let mut pending = vec![(occ.clone(), now)];
         assert!(!retry(&roots, &mut pending, now + 1000));
         assert_eq!(pending.len(), 1);
-        drop(lock);
+        drop(held);
         assert!(retry(&roots, &mut pending, now + 2000));
-        assert_eq!(pending, [] as [(std::string::String, i64); 0]);
-        assert!(Store::load(roots.clone()).get(&id).unwrap().done);
+        assert_eq!(pending.len(), 0);
+        assert!(state(&roots, &occ).0);
         // Past ten minutes a busy one is given up.
         let mut old = vec![(occ, now)];
-        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(
-            &roots.state,
-            Duration::from_millis(100),
-        )
-        .unwrap()
-        .unwrap();
+        let _held = lock();
         assert!(!retry(&roots, &mut old, now + RETRY_MS + 1));
-        assert_eq!(old, [] as [(std::string::String, i64); 0]);
+        assert_eq!(old.len(), 0);
+        let _ = std::fs::remove_dir_all(roots.todo.parent().unwrap());
     }
 
     #[test]
     fn an_ack_written_without_the_done_is_applied_once() {
-        let (t, roots, id, now) = setup("acks");
-        let occ = format!("{id}@2030-01-10T15:00");
-        let key = reminders::ack_key("todo", &format!("{occ}#-10m"), "2030-01-10T14:50:00+09:00");
-        // Clock's device id and acks, as Clock keeps them (<state>/clock).
-        let dev = reminders::device_id(&t.0.join("state/clock"));
-        reminders::save_acks(
-            &roots.reminders,
-            &dev,
-            &[Ack {
-                key: key.clone(),
-                state: "done".into(),
-                when: now,
-                until: None,
-            }],
-        )
-        .unwrap();
+        let (roots, now, occ, key) = setup("acks");
+        let ack = Ack {
+            key: key.clone(),
+            state: "done".into(),
+            when: now,
+            until: None,
+        };
+        // Clock's device id, as Clock keeps it (<state>/clock).
+        let dev = reminders::device_id(&roots.state.with_file_name("clock"));
+        reminders::save_acks(&roots.reminders, &dev, &[ack]).unwrap();
         sync(&roots, now, true).unwrap();
-        assert!(Store::load(roots.clone()).get(&id).unwrap().done);
-        assert!(glasslet_todo_core::acks::recorded(&roots).contains_key(&key));
-        assert_eq!(reminder_ids(&roots), [] as [std::string::String; 0]);
+        assert_eq!(state(&roots, &occ), (true, 0));
+        assert!(acks::recorded(&roots).contains_key(&key));
+        let _ = std::fs::remove_dir_all(roots.todo.parent().unwrap());
     }
 }

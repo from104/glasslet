@@ -293,132 +293,91 @@ impl Pairs {
 mod tests {
     use super::*;
 
-    fn p(l: &str, g: &str) -> Pair {
-        Pair {
-            l: l.into(),
-            g: g.into(),
-            m: 0,
-        }
+    fn lists(all: &[(&str, &str)]) -> Pairs {
+        let mut p = Pairs::default();
+        let own = all.iter().map(|(l, g)| ((*l).into(), (*g).into()));
+        p.lists.extend(own);
+        p
+    }
+
+    fn task(l: &str, g: &str, m: u64) -> Pair {
+        let (l, g) = (l.into(), g.into());
+        Pair { l, g, m }
+    }
+
+    /// The merge, the same from either side and when repeated.
+    #[track_caller]
+    fn merged(a: &Pairs, b: &Pairs) -> Pairs {
+        let m = a.merge(b, 7);
+        assert_eq!(m, b.merge(a, 7));
+        assert_eq!(m, m.merge(a, 8).merge(b, 9));
+        assert_eq!(Pairs::parse(&m.to_text()).unwrap(), m);
+        m
     }
 
     #[test]
     fn merge_is_a_union_that_keeps_the_smaller_twin_and_drops_the_other() {
-        let mut a = Pairs::default();
-        a.lists.insert("L1".into(), "T1".into());
-        a.tasks.insert("x".into(), p("T1", "g2"));
-        a.tasks.insert("y".into(), p("T1", "g5"));
+        let mut a = lists(&[("L1", "T1")]);
+        a.tasks.insert("x".into(), task("T1", "g2", 0));
+        a.tasks.insert("y".into(), task("T1", "g5", 0));
         a.dropped.insert("g9".into(), 100);
-        let mut b = Pairs::default();
-        b.lists.insert("L1".into(), "T0".into());
-        b.tasks.insert("x".into(), p("T1", "g1"));
-        b.tasks.insert("z".into(), p("T1", "g9"));
-        let m = a.merge(&b, 7);
-        assert_eq!(m, b.merge(&a, 7));
-        assert_eq!(m, m.merge(&a, 8).merge(&b, 9));
+        let mut b = lists(&[("L1", "T0")]);
+        b.tasks.insert("x".into(), task("T1", "g1", 0));
+        b.tasks.insert("z".into(), task("T1", "g9", 0));
+        let m = merged(&a, &b);
         assert_eq!(m.lists["L1"], "T0");
         assert!(m.dropped_lists.contains_key("T1"));
-        assert_eq!(m.tasks["x"].g, "g1");
+        assert_eq!([&m.tasks["x"].g, &m.tasks["y"].g], ["g1", "g5"]);
         assert!(m.dropped.contains_key("g2"));
-        assert!(
-            !m.tasks.contains_key("z"),
-            "a dropped item never comes back"
-        );
-        assert_eq!(m.tasks["y"].g, "g5");
-        let back = Pairs::parse(&m.to_text()).unwrap();
-        assert_eq!(back, m);
+        assert!(!m.tasks.contains_key("z"), "dropped: never back");
     }
 
     #[test]
     fn the_later_move_wins_and_unknown_keys_stay() {
         let mut a = Pairs::default();
-        a.tasks.insert(
-            "x".into(),
-            Pair {
-                l: "T2".into(),
-                g: "g1".into(),
-                m: 1,
-            },
-        );
+        a.tasks.insert("x".into(), task("T2", "g1", 1));
         a.extra.insert("future".into(), json!(1));
         let mut b = Pairs::default();
-        b.tasks.insert("x".into(), p("T1", "g1"));
+        b.tasks.insert("x".into(), task("T1", "g1", 0));
+        assert_eq!(b.merge(&a, 7).tasks["x"].l, "T2");
         let m = a.merge(&b, 7);
         assert_eq!(m.tasks["x"].l, "T2");
-        assert_eq!(b.merge(&a, 7).tasks["x"].l, "T2");
-        assert_eq!(
-            Pairs::parse(&m.to_text()).unwrap().extra["future"],
-            json!(1)
-        );
+        let read = Pairs::parse(&m.to_text()).unwrap();
+        assert_eq!(read.extra["future"], json!(1));
         assert!(Pairs::parse(r#"{"v":2}"#).is_err());
     }
 
     #[test]
     fn one_google_list_stays_with_one_glasslet_list() {
-        let mut a = Pairs::default();
-        a.lists.insert("w1".into(), "T1".into());
-        a.lists.insert("x".into(), "T2".into());
-        let mut b = Pairs::default();
-        b.lists.insert("w0".into(), "T1".into());
-        b.lists.insert(DEFAULT_LIST.into(), "T2".into());
-        let m = a.merge(&b, 7);
-        assert_eq!(m, b.merge(&a, 7));
-        assert_eq!(m, m.merge(&a, 8).merge(&b, 9));
-        assert_eq!(m.lists.len(), 2, "{:?}", m.lists);
-        assert_eq!(m.lists["w0"], "T1");
-        assert_eq!(m.lists[DEFAULT_LIST], "T2");
+        let a = lists(&[("w1", "T1"), ("x", "T2")]);
+        let b = lists(&[("w0", "T1"), (DEFAULT_LIST, "T2")]);
+        let m = merged(&a, &b);
+        assert_eq!(m.lists, b.lists);
         assert!(m.dropped_lists.is_empty(), "the Google lists stay");
         // The losing list got a Google list of its own: its old pair (still
         // in a stale copy) never comes back, nor drops the new one.
-        let mut c = Pairs::default();
-        c.lists.insert("w0".into(), "T1".into());
-        c.lists.insert("w1".into(), "T9".into());
-        let mut stale = Pairs::default();
-        stale.lists.insert("w0".into(), "T1".into());
-        stale.lists.insert("w1".into(), "T1".into());
-        let m = c.merge(&stale, 7);
-        assert_eq!(m, stale.merge(&c, 7));
-        assert_eq!(
-            (m.lists["w0"].as_str(), m.lists["w1"].as_str()),
-            ("T1", "T9")
-        );
+        let c = lists(&[("w0", "T1"), ("w1", "T9")]);
+        let stale = lists(&[("w0", "T1"), ("w1", "T1")]);
+        let m = merged(&c, &stale);
+        assert_eq!(m.lists, c.lists);
         assert!(m.dropped_lists.is_empty(), "{:?}", m.dropped_lists);
     }
 
     #[test]
     fn a_twin_s_home_travels_and_goes_with_the_twin() {
-        let mut pairs_a = Pairs::default();
-        pairs_a.lists.insert("w0".into(), "T1".into());
-        pairs_a.dropped_lists.insert("T2".into(), 5);
-        pairs_a.twin_to.insert("T2".into(), "T1".into());
-        let mut pairs_b = Pairs::default();
-        pairs_b.lists.insert("w1".into(), "T2".into());
-        let merged = pairs_a.merge(&pairs_b, 7);
-        assert_eq!(merged, pairs_b.merge(&pairs_a, 7));
-        assert_eq!(merged.twin_to["T2"], "T1");
-        assert!(
-            !merged.lists.contains_key("w1"),
-            "the twin's old pair never comes back"
-        );
-        assert_eq!(Pairs::parse(&merged.to_text()).unwrap(), merged);
+        let mut a = lists(&[("w0", "T1")]);
+        a.dropped_lists.insert("T2".into(), 5);
+        a.twin_to.insert("T2".into(), "T1".into());
+        let mut m = merged(&a, &lists(&[("w1", "T2")]));
+        assert_eq!(m.twin_to["T2"], "T1");
+        assert_eq!(m.lists, a.lists, "the twin's old pair never comes back");
+        // Records go after thirty days.
+        m.drop_item("g1", 5);
+        m.tidy(5 + KEEP_MS + 1);
+        assert!(m.dropped_lists.is_empty() && m.twin_to.is_empty() && m.dropped.is_empty());
         // A stale copy pairs the keeper with the twin (agy fold #4): the twin never wins.
-        let mut pairs_c = Pairs::default();
-        pairs_c.lists.insert("w0".into(), "T0".into());
-        let mut pairs_d = Pairs::default();
-        pairs_d.lists.insert("w0".into(), "T1".into());
-        pairs_d.dropped_lists.insert("T0".into(), 5);
-        let m2 = pairs_c.merge(&pairs_d, 7);
-        assert_eq!(m2.lists["w0"], "T1");
-        assert_eq!(m2, pairs_d.merge(&pairs_c, 7));
-        let mut t = merged.clone();
-        t.tidy(5 + KEEP_MS + 1);
-        assert!(t.dropped_lists.is_empty() && t.twin_to.is_empty());
-    }
-
-    #[test]
-    fn records_expire_after_thirty_days() {
-        let mut a = Pairs::default();
-        a.drop_item("g1", 0);
-        a.tidy(KEEP_MS + 1);
-        assert!(a.dropped.is_empty());
+        let mut b = lists(&[("w0", "T1")]);
+        b.dropped_lists.insert("T0".into(), 5);
+        assert_eq!(merged(&lists(&[("w0", "T0")]), &b).lists, b.lists);
     }
 }

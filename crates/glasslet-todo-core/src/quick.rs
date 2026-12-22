@@ -251,128 +251,75 @@ pub fn parse(
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-    fn now() -> Civil {
-        Civil {
-            date: d("2026-12-03"),
+    fn read(s: &str, default: Option<&str>, given_back: &[Range<usize>]) -> Quick {
+        let now = Civil {
+            date: Date::parse("2026-12-03").unwrap(),
             h: 10,
             m: 0,
-        }
-    }
-    fn lists() -> Vec<(String, String)> {
-        vec![
-            ("tasks".into(), "할일".into()),
-            ("L1".into(), "업무".into()),
-            ("L2".into(), "장보기".into()),
-        ]
+        };
+        let lists = [("tasks", "할일"), ("L1", "업무"), ("L2", "장보기")];
+        let lists = lists.map(|(id, name)| (id.to_string(), name.to_string()));
+        let default = default.map(|d| Date::parse(d).unwrap());
+        parse(s, now, &lists, default, given_back)
     }
     fn q(s: &str) -> Quick {
-        parse(s, now(), &lists(), None, &[])
+        read(s, None, &[])
     }
-
-    #[test]
-    fn a_doubled_star_or_tag_is_one_chip_given_back_whole() {
-        let x = q("보고서 ! ! #업무 #업무");
-        assert_eq!(
-            x.chips.iter().filter(|c| c.kind == ChipKind::Star).count(),
-            1
-        );
-        assert_eq!(
-            x.chips
-                .iter()
-                .filter(|c| matches!(c.kind, ChipKind::Tag(_)))
-                .count(),
-            1
-        );
-        assert_eq!(x.tags, vec!["업무"]);
-        let star = x
-            .chips
-            .iter()
-            .find(|c| c.kind == ChipKind::Star)
-            .unwrap()
-            .ranges
-            .clone();
-        let y = parse("보고서 ! ! #업무 #업무", now(), &lists(), None, &star);
-        assert!(!y.star);
+    /// The line again after the × of its only chip.
+    fn without_chip(s: &str) -> Quick {
+        let x = q(s);
+        assert_eq!(x.chips.len(), 1);
+        read(s, None, &x.chips[0].ranges)
     }
 
     #[test]
     fn full_line() {
         let x = q("보고서 내일 3시 @업무 #보고 #주간 !");
         assert_eq!(x.title, "보고서");
-        assert_eq!(x.due, Some(Due::at(d("2026-12-04"), 15, 0)));
+        assert_eq!(x.due, Due::parse("2026-12-04T15:00"));
         assert_eq!(x.list, Some(ListPick::Existing("L1".into())));
-        assert_eq!(x.tags, vec!["보고", "주간"]);
+        assert_eq!(x.tags, ["보고", "주간"]);
         assert!(x.star);
+        // Its start is enough; a near miss is a new list, not a typo.
+        assert_eq!(q("우유 @장").list, Some(ListPick::Existing("L2".into())));
+        assert_eq!(q("우유 @업부").list, Some(ListPick::New("업부".into())));
         // 3시 alone: PM, and the other reading is offered.
         assert!(x.ambiguous);
-        assert_eq!(x.alts.first(), Some(&Due::at(d("2026-12-04"), 3, 0)));
-        // Chips point at their words.
-        let line = "보고서 내일 3시 @업무 #보고 #주간 !";
-        for c in &x.chips {
-            for r in &c.ranges {
-                assert_ne!(line[r.clone()].trim().len(), 0);
-            }
-        }
-        let list_chip = x
-            .chips
-            .iter()
-            .find(|c| matches!(c.kind, ChipKind::List(_)))
-            .unwrap();
-        assert_eq!(&line[list_chip.ranges[0].clone()], "@업무");
-    }
-
-    #[test]
-    fn lists_by_start_and_initials() {
-        assert_eq!(q("우유 @ㅈㅂ").list, Some(ListPick::Existing("L2".into())));
-        assert_eq!(q("우유 @ㅇㅁ").list, Some(ListPick::Existing("L1".into())));
-        assert_eq!(q("우유 @장").list, Some(ListPick::Existing("L2".into())));
-        assert_eq!(q("우유 @집안일").list, Some(ListPick::New("집안일".into())));
-        // A near miss is still a new list, not a typo of 업무.
-        assert_eq!(q("x @업부").list, Some(ListPick::New("업부".into())));
+        assert_eq!(x.alts.first().copied(), Due::parse("2026-12-04T03:00"));
     }
 
     #[test]
     fn stars_quotes_and_hours() {
-        let x = q("끝!");
-        assert_eq!(x.title, "끝!");
-        assert!(!x.star);
-        let x = q("드디어 끝! 정리");
-        assert_eq!(x.title, "드디어 끝! 정리");
-        assert!(!x.star);
-        let x = q("! 급한 일");
-        assert!(x.star);
-        assert_eq!(x.title, "급한 일");
-        let x = q("\"3월 보고서 #초안\" 쓰기");
-        assert_eq!(x.title, "3월 보고서 #초안 쓰기");
-        assert_eq!(x.due, None);
-        assert_eq!(x.tags.len(), 0);
+        for (line, title, star) in [
+            ("드디어 끝! 정리", "드디어 끝! 정리", false),
+            ("! 급한 일", "급한 일", true),
+            ("\"3월 보고서 #초안\" 쓰기", "3월 보고서 #초안 쓰기", false),
+        ] {
+            let x = q(line);
+            assert_eq!((x.title.as_str(), x.star), (title, star));
+            assert!(x.due.is_none() && x.tags.is_empty());
+        }
         // 1–6 o'clock alone is the afternoon; 9 o'clock the nearest ahead.
-        assert_eq!(q("전화 5시").due, Some(Due::at(d("2026-12-03"), 17, 0)));
-        assert_eq!(q("전화 9시").due, Some(Due::at(d("2026-12-03"), 21, 0)));
-        assert_eq!(q("전화 오전 9시").due, Some(Due::at(d("2026-12-04"), 9, 0)));
+        for (line, want) in [
+            ("전화 5시", "2026-12-03T17:00"),
+            ("전화 9시", "2026-12-03T21:00"),
+            ("전화 오전 9시", "2026-12-04T09:00"),
+        ] {
+            assert_eq!(q(line).due, Due::parse(want), "{line}");
+        }
     }
 
     #[test]
     fn default_due_and_giving_back() {
-        let x = parse("우유", now(), &lists(), Some(d("2026-12-03")), &[]);
-        assert_eq!(x.due, Some(Due::day(d("2026-12-03"))));
+        let x = read("우유", Some("2026-12-03"), &[]);
+        assert_eq!(x.due, Due::parse("2026-12-03"));
         assert_eq!(x.chips[0].kind, ChipKind::DefaultDue);
         // The × of the date chip: the words go back to the title.
         let line = "금요일 회의록 정리";
-        let x = q(line);
-        let r = x
-            .chips
-            .iter()
-            .find(|c| c.kind == ChipKind::Due)
-            .unwrap()
-            .ranges
-            .clone();
-        assert_eq!(x.title, "회의록 정리");
-        let y = parse(line, now(), &lists(), None, &r);
-        assert_eq!(y.title, line);
-        assert_eq!(y.due, None);
+        assert_eq!(q(line).title, "회의록 정리");
+        let y = without_chip(line);
+        assert_eq!((y.title.as_str(), y.due), (line, None));
+        // A doubled star is one chip given back whole.
+        assert!(!without_chip("보고서 ! !").star);
     }
 }

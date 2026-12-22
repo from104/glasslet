@@ -151,27 +151,18 @@ mod tests {
 
     #[test]
     fn the_phone_list_is_built_again_when_its_soonest_is_due() {
-        let t = std::time::SystemTime::UNIX_EPOCH;
+        let file = Some(std::time::SystemTime::UNIX_EPOCH);
+        let seen = Some((file, 1_000, Some(5_000)));
         assert!(reminders_stale(None, None, 0, false), "never built");
-        let seen = Some((Some(t), 1_000, Some(5_000)));
-        assert!(!reminders_stale(seen, Some(t), 4_999, false));
-        assert!(
-            reminders_stale(seen, Some(t), 5_000, false),
-            "the soonest is due"
-        );
-        assert!(
-            reminders_stale(seen, None, 2_000, false),
-            "the file changed"
-        );
-        assert!(reminders_stale(seen, Some(t), 2_000, true), "forced");
-        assert!(
-            reminders_stale(
-                Some((Some(t), 1_000, None)),
-                Some(t),
-                1_000 + 3_600_000,
-                false
-            ),
-            "an hour"
-        );
+        assert!(!reminders_stale(seen, file, 4_999, false));
+        assert!(reminders_stale(seen, file, 5_000, false), "one is due");
+        assert!(reminders_stale(seen, None, 2_000, false), "file changed");
+        let hour = 1_000 + 3_600_000;
+        assert!(reminders_stale(
+            Some((file, 1_000, None)),
+            file,
+            hour,
+            false
+        ));
     }
 }

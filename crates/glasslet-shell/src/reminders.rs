@@ -507,11 +507,8 @@ mod tests {
     #[test]
     fn a_started_app_does_not_hold_the_callers_pipes() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
+        let test = std::env::current_exe().unwrap();
+        let dir = test.parent().unwrap();
         let name = format!("stdio-probe-{}", std::process::id());
         let exe = dir.join(format!("glasslet-{name}"));
         let out = dir.join(format!("glasslet-{name}.out"));
@@ -519,17 +516,12 @@ mod tests {
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Another test thread's fork can still hold the new file open for
         // writing a moment (ETXTBSY); try again then.
-        let mut st = app_command(&name).status();
-        for _ in 0..50 {
-            match &st {
-                Err(e) if e.raw_os_error() == Some(26) => {
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                    st = app_command(&name).status();
-                }
-                _ => break,
+        let st = loop {
+            match app_command(&name).status() {
+                Err(e) if e.raw_os_error() == Some(26) => std::thread::yield_now(),
+                st => break st.unwrap(),
             }
-        }
-        let st = st.unwrap();
+        };
         let seen = std::fs::read_to_string(&out).unwrap_or_default();
         let _ = std::fs::remove_file(&exe);
         let _ = std::fs::remove_file(&out);
@@ -538,6 +530,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::scratch::Scratch;
 
     #[test]
     fn version_and_round_trip_keep_unknown_fields() {
@@ -552,66 +545,46 @@ mod tests {
 
     #[test]
     fn times() {
-        assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(parse_rfc3339("1970-01-01T09:00:00+09:00"), Some(0));
-        assert_eq!(
-            parse_rfc3339("2026-12-01T13:50:00.5+09:00"),
-            Some(1_796_100_600_500)
-        );
-        assert_eq!(
-            rfc3339(1_796_100_600_000, 9 * 3600),
-            "2026-12-01T13:50:00+09:00"
-        );
+        for (text, ms) in [
+            ("1970-01-01T09:00:00+09:00", Some(0)),
+            ("2026-12-01T13:50:00.5+09:00", Some(1_796_100_600_500)),
+            ("2026-13-01T00:00:00Z", None),
+            ("nonsense", None),
+        ] {
+            assert_eq!(parse_rfc3339(text), ms, "{text}");
+        }
         assert_eq!(rfc3339(0, -5 * 3600 - 1800), "1969-12-31T18:30:00-05:30");
-        assert_eq!(parse_rfc3339("2026-13-01T00:00:00Z"), None);
-        assert_eq!(parse_rfc3339("nonsense"), None);
     }
 
     #[test]
     fn open_targets_are_checked() {
         let ok = |app: &str, id: &str| {
-            valid_open(&Open {
-                app: app.into(),
-                id: id.into(),
-            })
+            let (app, id) = (app.into(), id.into());
+            valid_open(&Open { app, id })
         };
         assert!(ok("memo", "업무/회의 메모.md"));
         assert!(!ok("bash", "x"));
-        assert!(!ok("memo", "../etc/passwd"));
-        assert!(!ok("memo", "/etc/passwd"));
-        assert!(!ok("memo", "C:\\x"));
-        assert!(!ok("memo", "a\nb"));
-        assert!(!ok("memo", ""));
+        for id in ["../etc/passwd", "/etc/passwd", "C:\\x", "a\nb", ""] {
+            assert!(!ok("memo", id), "{id}");
+        }
     }
 
     #[test]
     fn acks_round_trip_and_clean() {
         let now = 100 * 86_400_000;
+        let ack = |id, state: &str, when, until| Ack {
+            key: ack_key("memo", id, "t1"),
+            state: state.into(),
+            when,
+            until,
+        };
         let mut acks = vec![
-            Ack {
-                key: ack_key("memo", "a", "t1"),
-                state: "done".into(),
-                when: now,
-                until: None,
-            },
-            Ack {
-                key: ack_key("memo", "b", "t1"),
-                state: "snoozed".into(),
-                when: now,
-                until: Some(now + 5),
-            },
-            Ack {
-                key: ack_key("memo", "c", "t1"),
-                state: "done".into(),
-                when: now - ACK_KEEP_MS - 1,
-                until: None,
-            },
+            ack("a", "done", now, None),
+            ack("b", "snoozed", now, Some(now + 5)),
+            ack("c", "done", now - ACK_KEEP_MS - 1, None),
         ];
         assert_eq!(parse_acks(&acks_text(&acks)).len(), 3);
-        let live: std::collections::HashSet<String> = ["memo:a@t1", "memo:c@t1"]
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect();
+        let live = ["memo:a@t1", "memo:c@t1"].map(String::from).into();
         clean_acks(&mut acks, &live, now);
         assert_eq!(acks.len(), 1, "b is gone (cancelled snooze), c is old");
         assert_eq!(acks[0].key, "memo:a@t1");
@@ -619,31 +592,20 @@ mod tests {
 
     #[test]
     fn bad_file_is_kept_aside() {
-        let d = std::env::temp_dir().join(format!("glasslet-rem-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        let d = Scratch::new("rem");
         std::fs::write(file(&d, "memo"), "{oops").unwrap();
         assert!(matches!(read(&d, "memo"), Err(LoadError::Bad(_))));
-        assert!(
-            file(&d, "memo").exists(),
-            "a reader leaves another app's file alone"
-        );
+        assert!(file(&d, "memo").exists(), "a reader leaves the file alone");
         assert!(matches!(load(&d, "memo"), Err(LoadError::Bad(_))));
         assert!(!file(&d, "memo").exists());
         assert_eq!(load(&d, "memo"), Ok(Vec::new()));
-        save(
-            &d,
-            "memo",
-            &[Item {
-                id: "x".into(),
-                at: "2026-01-01T00:00:00Z".into(),
-                ..Default::default()
-            }],
-        )
-        .unwrap();
+        let item = Item {
+            id: "x".into(),
+            at: "2026-01-01T00:00:00Z".into(),
+            ..Item::default()
+        };
+        save(&d, "memo", &[item]).unwrap();
         assert_eq!(load(&d, "memo").unwrap().len(), 1);
-        let id = device_id(&d);
-        assert_eq!(id, device_id(&d));
-        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(device_id(&d), device_id(&d));
     }
 }

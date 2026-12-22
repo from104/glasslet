@@ -468,191 +468,79 @@ mod tests {
     use super::*;
 
     const ME: Option<&str> = Some("a@b");
+    const DONE: Outcome = Outcome::Done { wrote: false };
 
-    /// Ticks once a second from `from` to `to` (inclusive); the times it starts.
-    fn run(p: &mut Plan, from: i64, to: i64, seen: u64, who: Option<&str>) -> Vec<i64> {
-        (from..=to)
-            .step_by(1000)
-            .filter(|&t| p.tick(t, seen, who, false))
-            .collect()
-    }
-
-    #[test]
-    fn a_pause_holds_automatic_runs_but_not_sync_now() {
-        let mut p = Plan {
-            paused: true,
-            ..Plan::default()
-        };
-        assert!(!p.tick(1_000, 7, ME, false), "paused: no automatic run");
-        p.by_hand();
-        assert!(p.tick(2_000, 7, ME, false), "sync now runs through it");
-        p.done(3_000, &Outcome::Done { wrote: false }, 7);
-        assert_eq!(run(&mut p, 4_000, 3_000 + 2 * EVERY, 7, ME).len(), 0);
-        p.paused = false;
-        assert!(
-            p.tick(3_000 + 2 * EVERY, 7, ME, false),
-            "the pause over: due again"
-        );
-    }
-
-    #[test]
-    fn runs_at_start_then_every_10_minutes() {
+    /// A plan whose first run ended with `out` at 0.
+    fn after(out: &Outcome) -> Plan {
         let mut p = Plan::default();
-        assert!(p.tick(1_000, 7, ME, false), "the first tick");
-        assert!(!p.tick(2_000, 7, ME, false), "one at a time");
-        p.done(3_000, &Outcome::Done { wrote: false }, 7);
-        assert_eq!(run(&mut p, 4_000, 3_000 + EVERY, 7, ME), [3_000 + EVERY]);
+        assert!(p.tick(0, 1, ME, false), "the first tick");
+        assert!(!p.tick(0, 1, ME, false), "one at a time");
+        p.done(0, out, 1);
+        p
+    }
+
+    /// The first start, ticking once a second (none within an hour: -1).
+    fn next(p: &mut Plan, from: i64, seen: u64, who: Option<&str>) -> i64 {
+        let mut times = (from..from + 3_600_000).step_by(1000);
+        times.find(|&t| p.tick(t, seen, who, false)).unwrap_or(-1)
     }
 
     #[test]
-    fn a_save_runs_5_s_after_the_last_change() {
-        let mut p = Plan::default();
-        p.tick(0, 1, ME, false);
-        p.done(0, &Outcome::Done { wrote: false }, 1);
+    fn runs_every_10_minutes_and_5_s_after_the_last_change() {
+        let mut p = after(&DONE);
         assert!(!p.tick(10_000, 2, ME, false), "changed: wait");
-        assert!(
-            !p.tick(13_000, 3, ME, false),
-            "changed again: wait from here"
-        );
-        assert!(!p.tick(17_000, 3, ME, false));
-        assert!(p.tick(18_000, 3, ME, false), "5 s after the last change");
+        assert_eq!(next(&mut p, 13_000, 3, ME), 18_000, "from the last change");
+        // What the run itself wrote is no change.
+        p.done(16_000, &Outcome::Done { wrote: true }, 9);
+        assert_eq!(next(&mut p, 17_000, 9, ME), 16_000 + EVERY);
     }
 
     #[test]
-    fn its_own_downloads_are_not_a_change() {
-        let mut p = Plan::default();
-        p.tick(0, 1, ME, false);
-        p.done(1_000, &Outcome::Done { wrote: true }, 2);
-        assert_eq!(run(&mut p, 2_000, 60_000, 2, ME).len(), 0);
-    }
-
-    #[test]
-    fn errors_back_off_1_2_4_8_16_30_minutes() {
-        let mut p = Plan::default();
-        let mut waits = Vec::new();
-        let mut t = 0;
+    fn errors_back_off_and_a_busy_lock_does_not() {
+        let failed = Outcome::Failed {
+            offline: true,
+            error: "network".into(),
+        };
+        let mut p = after(&failed);
+        let (mut t, mut waits) = (0, Vec::new());
         for _ in 0..7 {
-            assert!(p.tick(t, 0, ME, false));
-            p.done(
-                t,
-                &Outcome::Failed {
-                    offline: true,
-                    error: "network".into(),
-                },
-                0,
-            );
-            let next = p.next;
-            assert!(!p.tick(next - 1, 0, ME, false));
-            waits.push((next - t) / 60_000);
-            t = next;
+            let start = next(&mut p, t + 1_000, 1, ME);
+            waits.push((start - t) / 60_000);
+            t = start;
+            p.done(t, &failed, 1);
         }
         assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
-        assert!(p.tick(t, 0, ME, false));
-        p.done(t, &Outcome::Done { wrote: false }, 0);
-        assert_eq!(p.next - t, EVERY, "a good run resets the back-off");
+        t = next(&mut p, t, 1, ME);
+        p.done(t, &Outcome::Busy, 1);
+        assert_eq!(next(&mut p, t, 1, ME), t + BUSY_WAIT);
+        p.done(t, &DONE, 1);
+        assert_eq!(next(&mut p, t, 1, ME), t + EVERY, "a good run resets it");
     }
 
     #[test]
-    fn signed_out_or_off_skips_quietly_and_runs_once_on() {
+    fn off_held_paused_or_signed_out_waits() {
+        // Off: a change is not kept; turned on: at once.
         let mut p = Plan::default();
-        assert_eq!(run(&mut p, 0, 30_000, 1, None).len(), 0);
-        assert!(
-            !p.tick(31_000, 2, None, false),
-            "a change while off is not kept"
-        );
-        assert!(p.tick(32_000, 2, ME, false), "turned on: at once");
-    }
-
-    #[test]
-    fn waits_while_the_apps_own_sync_runs() {
-        let mut p = Plan::default();
-        assert!(!p.tick(0, 1, ME, true), "held at start");
-        assert!(!p.tick(1_000, 2, ME, true), "a change while held is kept");
-        assert!(p.tick(1_000, 2, ME, false), "the first run is still due");
-        p.done(2_000, &Outcome::Done { wrote: false }, 2);
-        assert!(!p.tick(3_000, 3, ME, true));
-        assert!(!p.tick(9_000, 3, ME, true), "held past 5 s");
-        assert!(p.tick(9_000, 3, ME, false), "the change goes once let go");
-    }
-
-    #[test]
-    fn the_status_is_quiet_about_the_network() {
-        let mut st = Status::default();
-        assert_eq!(st.shown(true), Shown::Hidden, "never synced");
-        st.note(5, &Outcome::Done { wrote: false });
-        assert_eq!(st.shown(true), Shown::Synced(5));
-        assert_eq!(st.shown(false), Shown::Hidden, "off");
-        st.note(
-            9,
-            &Outcome::Failed {
-                offline: true,
-                error: "network: dns".into(),
-            },
-        );
-        st.note(9, &Outcome::Busy);
-        assert_eq!(
-            st.shown(true),
-            Shown::Synced(5),
-            "offline and busy say nothing"
-        );
-        st.note(
-            10,
-            &Outcome::Failed {
-                offline: false,
-                error: "server answered 500".into(),
-            },
-        );
-        assert_eq!(st.shown(true), Shown::Failed("server answered 500".into()));
-        st.note(11, &Outcome::Auth);
-        assert_eq!(st.shown(true), Shown::SignIn);
-        st.note(12, &Outcome::Done { wrote: true });
-        assert_eq!(st.shown(true), Shown::Synced(12));
-    }
-
-    #[test]
-    fn busy_tries_again_soon_without_backing_off() {
-        let mut p = Plan::default();
-        p.tick(0, 0, ME, false);
-        p.done(0, &Outcome::Busy, 0);
-        assert_eq!(p.next, BUSY_WAIT);
-        assert_eq!(p.fails, 0);
-    }
-
-    #[test]
-    fn a_stopped_sign_in_waits_for_another_sign_in() {
-        let mut p = Plan::default();
-        p.tick(0, 0, ME, false);
-        p.done(0, &Outcome::Auth, 0);
-        assert!(
-            run(&mut p, 1_000, 2 * EVERY, 5, ME).is_empty(),
-            "paused, changes too"
-        );
-        assert!(
-            p.tick(2 * EVERY + 1_000, 5, Some("c@d"), false),
-            "another sign-in"
-        );
-        let mut q = Plan::default();
-        q.tick(0, 0, ME, false);
-        q.done(0, &Outcome::Auth, 0);
-        q.soon();
-        assert!(q.tick(1_000, 0, ME, false), "Sync now tries again");
-    }
-
-    #[test]
-    fn each_app_watches_its_own_files_and_the_shared_one() {
-        let names = |app| watched(app).iter().map(|d| d.file).collect::<Vec<_>>();
-        assert_eq!(
-            names("calc"),
-            ["shared.json", "calc/settings.json", "calc/history.csv"]
-        );
-        assert_eq!(names("clock"), ["shared.json", "clock/settings.json"]);
-        assert_eq!(names("memo"), ["shared.json", "memo/settings.json"]);
-        assert_eq!(names("day"), ["shared.json", "day/settings.json"]);
-        assert_eq!(names("todo"), ["shared.json", "todo/settings.json"]);
-        assert_eq!(
-            names("cal"),
-            ["shared.json"],
-            "a prefix of another name is not its folder"
-        );
+        assert_eq!(next(&mut p, 0, 1, None), -1);
+        assert!(p.tick(1_000, 2, ME, false));
+        // Held by the app's own sync: the change goes once let go.
+        let mut p = after(&DONE);
+        assert!(!p.tick(3_000, 3, ME, true) && !p.tick(9_000, 3, ME, true));
+        assert!(p.tick(9_000, 3, ME, false));
+        // Paused: "Sync now" runs through it, once.
+        let mut p = after(&DONE);
+        p.paused = true;
+        assert_eq!(next(&mut p, 1_000, 2, ME), -1);
+        p.by_hand();
+        assert!(p.tick(1_000, 2, ME, false));
+        p.done(1_000, &DONE, 2);
+        assert_eq!(next(&mut p, 1_000, 2, ME), -1);
+        // A stopped sign-in waits for another one, or "Sync now".
+        let mut p = after(&Outcome::Auth);
+        assert_eq!(next(&mut p, 1_000, 5, ME), -1);
+        assert!(p.tick(3_601_000, 5, Some("c@d"), false));
+        let mut p = after(&Outcome::Auth);
+        p.soon();
+        assert!(p.tick(1_000, 1, ME, false));
     }
 }

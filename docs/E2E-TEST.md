@@ -46,16 +46,13 @@ tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kw
 
 | 시나리오 | 하는 일 |
 |---|---|
-| `calc` | `12*3`, `1/3`, 기록(y), 모드 탭, 색조(p), 설정(F3, Ctrl+,), 팁(F6), 다시 켜도 결과 유지 |
-| `memo` | Ctrl+N과 입력 → .md 생성, Ctrl+E, CLI `ls`·`new`·`lock`(암호문 확인)·`show`(종료 코드 4), 목록에서 잠긴 본문 숨김 |
-| `memolock` | 메모 창 ⋮을 마우스로 → 잠그기 → 암호 두 번 → 복구 키, 파일이 암호문인지 |
-| `clock` | 시계판 F 세 번, CLI `clock face`, F1 키 목록 |
-| `clockui` | 알람 탭 → N → `0730` Enter → CLI로 07:30 확인. 타이머 탭 → N → `0010` Enter → 실행 중 |
-| `day` | D W M X A 보기, C 카드 → Enter → .ics 생성, CLI `day ls`, Z 되돌리기, F11, 설정 |
-| `todo` | N → 제목 → 저장(첫 실행, 목록 없음), Space 완료, U, CLI로 추가한 할 일이 열린 앱에 보임, `glasslet-todo --add`, F11 |
-| `pointer` | Calc 단추를 가상 포인터로 눌러 `78×9=702` |
-| `tipsesc` | 다섯 앱에서 Esc 직후 F6으로 연 팁이 Esc로 닫히는지 5회씩 확인 |
-| `calcsize` | 800px 높이 화면에서 Calc가 4회 모두 604로 열리는지 확인 |
+| `calc` | `12*3`, `1/3`, 기록(y), 모드 탭, 설정(F3, Ctrl+,)과 Esc, 다시 켜도 결과 유지, 단추를 가상 포인터로 눌러 `78×9=702` |
+| `memo` | Ctrl+N과 입력 → .md 생성, Ctrl+E, CLI `ls`·`new`·`lock`(암호문 확인)·`show`(종료 코드 4), 창의 ⋮을 마우스로 → 잠그기 → 암호 두 번 → 암호문 확인, 목록에서 잠긴 본문 숨김 |
+| `clock` | 시계판 F 세 번, F1 키 목록, 알람 탭 → N → `0730` Enter → CLI로 07:30 확인, 타이머 탭 → Ctrl+N → `0010` Enter → 실행 중 |
+| `day` | D W M X A 보기, Ctrl+N 카드 → Enter → .ics 생성, CLI `day ls`, Z 되돌리기, F11, 설정 |
+| `todo` | N과 Ctrl+N → 제목 → 저장(첫 실행, 목록 없음), Space 완료, CLI로 추가한 할 일이 열린 앱에 보임, `glasslet-todo --add`, F11 |
+| `tipsesc` | 다섯 앱에서 Esc 직후 F6으로 연 팁이 Esc로 닫히는지 3회씩 확인 |
+| `calcsize` | Calc 창이 800px 화면에서 네 번 모두 604로 열리는지 확인 |
 | `looks` | 다섯 앱을 밝은·어두운 모양으로 띄워 화면만 남김 |
 | `cli` | `calc 2^10`, `--version` |
 

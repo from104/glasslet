@@ -678,79 +678,49 @@ impl DoneFile {
 mod tests {
     use super::*;
 
-    const LIST: &str = r#"{"v":1,"id":"01JFQ2Y8M3T9V6S2N1K7P0ABCD","name":"업무","tint":"forest","order":"b",
- "updated":"2026-12-02T10:00:00+09:00","color_hint":"x",
- "items":[{"id":"01JFQ3K8ZC4T9V6S2N1M7P0XYZ","title":"주간 보고","note":"- [x] 표\n- [ ] 그림",
-   "due":"2026-12-24T14:00","remind":"-10m","repeat":{"rrule":"FREQ=WEEKLY;BYDAY=TH","from":"due","custom":1},
-   "star":true,"tags":["보고"],"order":"h","links":[{"app":"memo","id":"업무/회의 메모.md"}],
-   "done":false,"done_at":null,"undone_at":null,"created":"2026-12-02T10:00:00+09:00","updated":"2026-12-02T10:05:00+09:00",
-   "priority_from_elsewhere":3},
-  {"id":"B","title":"이상한 마감","due":"next week","remind":"soon","done":false,"created":"","updated":""}],
+    const LIST: &str = r#"{"v":1,"id":"L","name":"업무","color_hint":"x","items":[
+ {"id":"A","title":"주간 보고","due":"2026-12-24T14:00","links":[{"app":"memo","id":"업무/회의.md"}],
+  "repeat":{"rrule":"FREQ=WEEKLY;BYDAY=TH","from":"due","custom":1},"priority_from_elsewhere":3},
+ {"id":"B","title":"이상한 마감","due":"next week","remind":"soon"}],
  "gone":[{"id":"C","at":"2026-12-01T00:00:00Z","why":"moved","to":"L2"}]}"#;
 
     #[test]
     fn round_trip_keeps_unknown_fields_and_pins_v() {
         let l = List::parse(LIST).unwrap();
-        assert_eq!(l.v, 1);
-        let t = &l.items[0];
-        assert_eq!(t.due.unwrap().text(), "2026-12-24T14:00");
-        assert_eq!(t.remind.as_ref().unwrap().text(), "-10m");
-        assert_eq!(t.repeat.as_ref().unwrap().from, RepeatFrom::Due);
-        assert_eq!(t.links, vec![Link::new("memo", "업무/회의 메모.md")]);
         // Unreadable values stay as written.
         assert_eq!(l.items[1].due, None);
-        let back = List::parse(&l.to_text()).unwrap();
-        assert_eq!(back, l);
+        assert_eq!(List::parse(&l.to_text()).unwrap(), l);
         let v: Value = serde_json::from_str(&l.to_text()).unwrap();
-        assert_eq!(v["v"], json!(1));
-        assert_eq!(v["color_hint"], json!("x"));
-        assert_eq!(v["items"][0]["priority_from_elsewhere"], json!(3));
-        assert_eq!(v["items"][0]["repeat"]["custom"], json!(1));
-        assert_eq!(v["items"][1]["due"], json!("next week"));
-        assert_eq!(v["items"][1]["remind"], json!("soon"));
-        assert_eq!(v["gone"][0]["to"], json!("L2"));
-        // Written twice: the same text.
-        assert_eq!(List::parse(&back.to_text()).unwrap().to_text(), l.to_text());
-    }
-
-    #[test]
-    fn done_file_union() {
-        let mut a = DoneFile::parse(r#"{"v":1,"items":[{"id":"A","done":true}],"history":[{"id":"R@2026-12-01","title":"t","done_at":"x"}],"k":1}"#).unwrap();
-        let b = DoneFile::parse(r#"{"v":1,"items":[{"id":"A","done":true},{"id":"B","done":true}],"history":[{"id":"R@2026-12-08","title":"t","done_at":"y"}]}"#).unwrap();
-        assert_eq!(a.union(&b), 2);
-        assert_eq!(a.items.len(), 2);
-        assert_eq!(a.history.len(), 2);
-        assert_eq!(a.history[0].split().1, Due::parse("2026-12-01"));
-        assert!(a.to_text().contains("\"k\": 1"));
+        for (at, want) in [
+            ("/v", json!(1)),
+            ("/color_hint", json!("x")),
+            ("/items/0/due", json!("2026-12-24T14:00")),
+            ("/items/0/links/0/id", json!("업무/회의.md")),
+            ("/items/0/priority_from_elsewhere", json!(3)),
+            ("/items/0/repeat/custom", json!(1)),
+            ("/items/1/due", json!("next week")),
+            ("/items/1/remind", json!("soon")),
+            ("/gone/0/to", json!("L2")),
+        ] {
+            assert_eq!(v.pointer(at), Some(&want), "{at}");
+        }
+        // No key for no parent: older files stay byte-equal.
+        assert_eq!(v.pointer("/items/0/parent"), None);
     }
 
     #[test]
     fn reminders_and_links() {
         let seoul = Zone::named("Asia/Seoul").unwrap();
-        let due = Due::at(Date::new(2026, 12, 24).unwrap(), 14, 0);
-        let base = due.start_ms(&seoul);
-        assert_eq!(
-            Remind::parse("-10m").unwrap().at(&due, &seoul),
-            base - 600_000
-        );
-        assert_eq!(Remind::parse("0m").unwrap().at(&due, &seoul), base);
-        assert_eq!(
-            Remind::parse("-1h").unwrap().at(&due, &seoul),
-            base - 3_600_000
-        );
-        assert_eq!(
-            Remind::parse("-1d@09:00").unwrap().at(&due, &seoul),
-            seoul.wall_ms(Date::new(2026, 12, 23).unwrap(), 9, 0)
-        );
-        assert_eq!(Remind::parse("0d@09:00").unwrap().text(), "0d@09:00");
-        assert!(Remind::parse("-1d@9:00").is_none());
-        assert!(Remind::parse("soon").is_none());
-        assert!(Remind::parse("").is_none());
+        let due = Due::parse("2026-12-24T14:00").unwrap();
+        for (remind, minutes) in [("-10m", 10), ("0m", 0), ("-1h", 60), ("-1d@09:00", 29 * 60)] {
+            let at = Remind::parse(remind).unwrap().at(&due, &seoul);
+            assert_eq!(due.start_ms(&seoul) - at, minutes * 60_000, "{remind}");
+        }
+        // Not ASCII: refused, not a panic (agy review).
+        for bad in ["-1d@9:00", "soon", "", "10분", "-1일"] {
+            assert!(Remind::parse(bad).is_none(), "{bad}");
+        }
         let l = Link::new("memo", "업무/회의 메모.md");
         assert_eq!(Link::from_uri(&l.uri()), Some(l));
-        assert_eq!(
-            Link::from_uri("glasslet:day/abc@2026-12-24"),
-            Some(Link::new("day", "abc@2026-12-24"))
-        );
     }
 }

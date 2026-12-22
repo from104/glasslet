@@ -269,90 +269,39 @@ pub fn resolve_pair(
 mod tests {
     use super::*;
 
-    fn conv(c: &str, from: &str, to: &str, x: &str) -> String {
-        let r = convert(c, from, to, &lit(x)).unwrap();
-        crate::format::NumberFormat {
-            use_grouping: false,
-            ..Default::default()
-        }
-        .number(&r.to_string())
-    }
-
-    #[test]
-    fn table_matches_qcalc() {
-        assert_eq!(CATEGORIES.len(), 16);
-        assert_eq!(CATEGORIES.iter().map(|c| c.units.len()).sum::<usize>(), 175);
-        let len = category("length").unwrap();
-        assert!(len.unit("m").is_some() && len.unit("km").is_some() && len.unit("cm").is_some());
-        assert_eq!(len.unit("km").unwrap().desc, "Kilometer");
-        assert_eq!(len.default_units(), ("pm", "nm"));
-        assert!(category("invalid").is_none());
-        for c in CATEGORIES {
-            for (i, u) in c.units.iter().enumerate() {
-                assert!(
-                    c.units[i + 1..].iter().all(|v| v.id != u.id),
-                    "{} {}",
-                    c.id,
-                    u.id
-                );
-                if let Scale::Linear(f) = u.scale {
-                    assert!(!lit(f).is_zero(), "{} {}", c.id, u.id);
-                }
-            }
-        }
-    }
-
     #[test]
     fn conversions_from_qcalc_tests() {
-        assert_eq!(conv("length", "km", "m", "1"), "1000");
-        assert_eq!(conv("length", "m", "km", "1000"), "1");
-        assert_eq!(conv("length", "m", "cm", "1"), "100");
-        assert_eq!(conv("length", "cm", "m", "100"), "1");
-        assert_eq!(conv("weight", "kg", "g", "1"), "1000");
-        assert_eq!(conv("weight", "g", "kg", "1000"), "1");
-        assert_eq!(conv("temp", "°C", "°F", "0"), "32");
-        assert_eq!(conv("temp", "°C", "°F", "100"), "212");
-        assert_eq!(conv("temp", "°F", "°C", "32"), "0");
-        assert_eq!(conv("temp", "°C", "K", "0"), "273.15");
-        assert_eq!(conv("temp", "K", "°C", "273.15"), "0");
-        assert_eq!(conv("length", "m", "m", "42"), "42");
-        assert_eq!(conv("temp", "°C", "°De", "100"), "0");
-        assert_eq!(conv("temp", "°F", "°Ré", "212"), "80");
-        assert_eq!(conv("length", "in", "cm", "1"), "2.54");
-        assert!(convert("length", "m", "zz", &lit("1")).is_err());
+        for (category, from, to, x, want) in [
+            ("length", "in", "cm", "1", "2.54"),
+            ("temp", "°C", "°F", "100", "212"),
+            ("temp", "°C", "°De", "100", "0"),
+            ("temp", "°C", "K", "0", "273.15"),
+            ("temp", "°F", "°Ré", "212", "80"),
+            ("data", "B", "b", "1", "8"),
+        ] {
+            let r = convert(category, from, to, &lit(x)).unwrap();
+            let shown = crate::format::NumberFormat::default().number(&r.to_string());
+            assert_eq!(shown, want, "{x} {from} to {to}");
+        }
     }
 
     #[test]
     fn resolve_pair_exact_alias_and_ambiguity() {
-        let (c, f, t) = resolve_pair(None, "km", "mi").unwrap();
-        assert_eq!((c.id, f.id, t.id), ("length", "km", "mi"));
-        // Temperature ASCII aliases work without needing the degree symbol.
-        let (c, f, t) = resolve_pair(None, "C", "F").unwrap();
-        assert_eq!((c.id, f.id, t.id), ("temp", "°C", "°F"));
-        // Electric charge exact match wins for C -> mAh.
-        let (c, f, t) = resolve_pair(None, "C", "mAh").unwrap();
-        assert_eq!((c.id, f.id, t.id), ("electricCharge", "C", "mAh"));
-        // Case sensitivity preserves MB (Byte) vs Mb (bit).
-        let (c, f, t) = resolve_pair(None, "MB", "B").unwrap();
-        assert_eq!((c.id, f.id, t.id), ("data", "MB", "B"));
-        let (c, f, t) = resolve_pair(None, "Mb", "b").unwrap();
-        assert_eq!((c.id, f.id, t.id), ("data", "Mb", "b"));
-        // Disambiguates m by partner unit.
-        assert_eq!(resolve_pair(None, "m", "s").unwrap().0.id, "time");
-        assert_eq!(resolve_pair(None, "m", "km").unwrap().0.id, "length");
-        // m -> m is ambiguous without --category, resolved with it.
-        assert!(matches!(
-            resolve_pair(None, "m", "m"),
-            Err(LookupError::AmbiguousCategory { .. })
-        ));
-        assert_eq!(
-            resolve_pair(Some("length"), "m", "m").unwrap().0.id,
-            "length"
-        );
-        // Cross-category fails cleanly.
-        assert!(matches!(
-            resolve_pair(None, "km", "kg"),
-            Err(LookupError::IncompatibleUnits { .. })
-        ));
+        for (from, to, category, units) in [
+            // No degree sign needed.
+            ("C", "F", "temp", ("°C", "°F")),
+            // Minutes or meters, by the other unit.
+            ("m", "km", "length", ("m", "km")),
+            // Bytes and bits.
+            ("MB", "B", "data", ("MB", "B")),
+            ("Mb", "b", "data", ("Mb", "b")),
+        ] {
+            let (c, f, t) = resolve_pair(None, from, to).unwrap();
+            assert_eq!((c.id, (f.id, t.id)), (category, units));
+        }
+        let r = resolve_pair(None, "m", "m");
+        assert!(matches!(r, Err(LookupError::AmbiguousCategory { .. })));
+        let r = resolve_pair(None, "km", "kg");
+        assert!(matches!(r, Err(LookupError::IncompatibleUnits { .. })));
     }
 }

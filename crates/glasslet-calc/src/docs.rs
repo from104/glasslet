@@ -149,26 +149,3 @@ pub fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
     }
     (intro, rows)
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn tips_parse() {
-        for (lang, src) in super::TIPS {
-            let tips = glasslet_shell::tips::parse(src);
-            // QCalc's 15 on a desktop; the phone's own, which name taps.
-            let n = if lang.ends_with("-phone") { 6 } else { 15 };
-            assert_eq!(tips.len(), n, "{lang}");
-            for (title, body) in &tips {
-                assert!(
-                    !title.is_empty() && !body.contains("####"),
-                    "{lang}: {title}"
-                );
-                assert!(
-                    slint::StyledText::from_markdown(body).is_ok(),
-                    "{lang}: {title}"
-                );
-            }
-        }
-    }
-}

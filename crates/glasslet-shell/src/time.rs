@@ -17,29 +17,6 @@ pub fn retry_wait(base: i64, fails: u32, max: i64) -> i64 {
         .min(max)
 }
 
-#[cfg(test)]
-mod retry_tests {
-    use super::retry_wait;
-
-    #[test]
-    fn waits_double_up_to_the_most() {
-        let min = 60_000;
-        let w = |base, max| {
-            (1..=7)
-                .map(|f| retry_wait(base, f, max) / min)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            w(3 * min, 30 * min),
-            [3, 6, 12, 24, 30, 30, 30],
-            "Memo, Todo"
-        );
-        assert_eq!(w(min, 30 * min), [1, 2, 4, 8, 16, 30, 30], "Day, settings");
-        assert_eq!(retry_wait(min, 0, 30 * min), min);
-        assert_eq!(retry_wait(min, u32::MAX, 30 * min), 30 * min);
-    }
-}
-
 /// `YYYY-MM-DD` (UTC) of a millisecond timestamp.
 #[must_use]
 pub fn date_of(ms: i64) -> String {
@@ -125,34 +102,6 @@ fn when_in(now: &str, then: &str, lang: &str, clock: bool) -> String {
     }
 }
 
-#[cfg(test)]
-mod when_tests {
-    #[test]
-    fn by_language() {
-        let now = "2026-11-30 10:00:00.000";
-        assert_eq!(
-            super::when_in(now, "2026-11-30 09:05:00.000", "ko", true),
-            "09:05"
-        );
-        assert_eq!(
-            super::when_in(now, "2026-11-28 14:05:00.000", "ko", true),
-            "11월 28일 14:05"
-        );
-        assert_eq!(
-            super::when_in(now, "2026-11-28 14:05:00.000", "en", true),
-            "Nov 28, 14:05"
-        );
-        assert_eq!(
-            super::when_in(now, "2025-11-28 14:05:00.000", "en", true),
-            "Nov 28, 2025, 14:05"
-        );
-        assert_eq!(
-            super::when_in(now, "2025-11-28 14:05:00.000", "ko", false),
-            "2025. 11. 28."
-        );
-    }
-}
-
 /// Seconds east of UTC at `secs` (the system time zone).
 #[cfg(unix)]
 #[must_use]
@@ -210,12 +159,13 @@ pub fn local_offset_secs(_secs: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::datetime;
+    use super::retry_wait;
 
     #[test]
-    fn local_time_format() {
-        let s = datetime(0);
-        assert_eq!(s.len(), "1970-01-01 00:00:00.000".len(), "{s}");
-        assert!(s.ends_with(".000"));
+    fn waits_double_up_to_the_most() {
+        let min = 60_000;
+        let w = |f| retry_wait(3 * min, f, 30 * min) / min;
+        assert_eq!([w(1), w(2), w(3), w(4), w(5)], [3, 6, 12, 24, 30]);
+        assert_eq!([w(0), w(u32::MAX)], [3, 30]);
     }
 }

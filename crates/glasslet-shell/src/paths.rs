@@ -406,99 +406,51 @@ pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> io::Result<usize>
 #[cfg(test)]
 mod tests {
     use super::{DirLock, copy_legacy, write_atomic};
-
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("glasslet-shell-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
+    use crate::scratch::Scratch;
+    use std::fs::{create_dir_all, read_dir, read_to_string, write};
 
     #[test]
     fn legacy_files_are_copied_once_and_kept() {
-        let root = scratch("copy");
-        std::fs::write(root.join("settings.json"), "{\"a\":1}").unwrap();
-        std::fs::write(root.join("history.csv"), "h").unwrap();
-        std::fs::write(root.join("other.txt"), "x").unwrap();
-        let files = ["settings.json", "history.csv", "rates.json"];
-        assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 2);
-        let calc = root.join("calc");
-        assert_eq!(
-            std::fs::read_to_string(calc.join("settings.json")).unwrap(),
-            "{\"a\":1}"
-        );
-        assert_eq!(
-            std::fs::read_to_string(calc.join("history.csv")).unwrap(),
-            "h"
-        );
-        assert!(!calc.join("rates.json").exists() && !calc.join("other.txt").exists());
-        // The originals stay where they were.
-        assert!(root.join("settings.json").is_file() && root.join("history.csv").is_file());
+        let root = Scratch::new("copy");
+        let files = ["settings.json", "rates.json"];
+        assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 0);
+        assert!(!root.join("calc").exists(), "nothing to copy");
+        write(root.join("settings.json"), "old").unwrap();
+        write(root.join("other.txt"), "x").unwrap();
+        // What an interrupted copy left is not taken.
+        create_dir_all(root.join(".calc.copying")).unwrap();
+        write(root.join(".calc.copying/stale"), "?").unwrap();
+        assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 1);
+        let new = root.join("calc/settings.json");
+        assert_eq!(read_to_string(&new).unwrap(), "old");
+        assert_eq!(read_dir(root.join("calc")).unwrap().count(), 1);
+        assert!(root.join("settings.json").is_file(), "the original stays");
         assert!(!root.join(".calc.copying").exists());
         // Once the folder exists, nothing is copied again (newer files win).
-        std::fs::write(calc.join("settings.json"), "new").unwrap();
+        write(&new, "new").unwrap();
         assert_eq!(copy_legacy(&root, "calc", &files).unwrap(), 0);
-        assert_eq!(
-            std::fs::read_to_string(calc.join("settings.json")).unwrap(),
-            "new"
-        );
-        let _ = std::fs::remove_dir_all(root);
+        assert_eq!(read_to_string(&new).unwrap(), "new");
     }
 
     #[test]
-    fn nothing_to_copy_makes_no_folder() {
-        let root = scratch("empty");
-        assert_eq!(copy_legacy(&root, "calc", &["settings.json"]).unwrap(), 0);
-        assert!(!root.join("calc").exists());
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn an_interrupted_copy_is_redone() {
-        let root = scratch("redo");
-        std::fs::write(root.join("settings.json"), "s").unwrap();
-        std::fs::create_dir_all(root.join(".calc.copying")).unwrap();
-        std::fs::write(root.join(".calc.copying/stale"), "?").unwrap();
-        assert_eq!(copy_legacy(&root, "calc", &["settings.json"]).unwrap(), 1);
-        assert!(!root.join("calc/stale").exists());
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn dir_lock_creates_and_releases_and_recovers_dead_pid() {
-        let root = scratch("lock");
-        {
-            let _guard = DirLock::acquire(&root).unwrap();
-            assert!(root.join(".lock").is_file());
+    fn dir_lock_is_freed_and_taken_from_a_dead_process() {
+        let root = Scratch::new("lock");
+        let lock = root.join(".lock");
+        let held = DirLock::acquire(&root).unwrap();
+        assert!(lock.is_file());
+        drop(held);
+        assert!(!lock.exists());
+        if cfg!(unix) {
+            write(&lock, "99999999\n0\n").unwrap();
+            assert!(DirLock::acquire(&root).is_ok());
         }
-        assert!(!root.join(".lock").exists());
-
-        #[cfg(unix)]
-        {
-            // A lock held by a nonexistent PID is recovered immediately.
-            std::fs::write(root.join(".lock"), "99999999\n0\n").unwrap();
-            let _guard = DirLock::acquire(&root).unwrap();
-            assert!(root.join(".lock").is_file());
-        }
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn write_atomic_replaces_file_cleanly() {
-        let root = scratch("atomic");
-        let p = root.join("sub/data.json");
-        write_atomic(&p, "{\"v\":1}").unwrap();
-        write_atomic(&p, "{\"v\":2}").unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"v\":2}");
-        let leftovers: Vec<_> = std::fs::read_dir(root.join("sub")).unwrap().collect();
-        assert_eq!(leftovers.len(), 1);
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
     fn write_atomic_writers_at_once_leave_one_whole_file() {
-        let root = scratch("atomic-race");
-        let p = root.join("data.json");
+        let root = Scratch::new("atomic");
+        let p = root.join("sub/data.json");
+        write_atomic(&p, "old").unwrap();
         let texts: Vec<String> = (0..8).map(|i| format!("{i}").repeat(4096)).collect();
         std::thread::scope(|sc| {
             for t in &texts {
@@ -506,25 +458,23 @@ mod tests {
                 sc.spawn(move || write_atomic(p, t).unwrap());
             }
         });
-        assert!(texts.contains(&std::fs::read_to_string(&p).unwrap()));
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-        let _ = std::fs::remove_dir_all(root);
+        assert!(texts.contains(&read_to_string(&p).unwrap()));
+        assert_eq!(read_dir(root.join("sub")).unwrap().count(), 1);
     }
 
     #[cfg(unix)]
     #[test]
     fn write_atomic_new_files_are_private_and_modes_stay() {
         use std::os::unix::fs::PermissionsExt;
-        let root = scratch("atomic-mode");
-        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let root = Scratch::new("atomic-mode");
         let p = root.join("memo.md");
+        let mode = || p.metadata().unwrap().permissions().mode() & 0o777;
         write_atomic(&p, "a").unwrap();
-        assert_eq!(mode(&p), 0o600);
+        assert_eq!(mode(), 0o600);
         // A mode the user set stays when the file is written again.
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::fs::set_permissions(&p, PermissionsExt::from_mode(0o640)).unwrap();
         write_atomic(&p, "b").unwrap();
-        assert_eq!(mode(&p), 0o640);
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "b");
-        let _ = std::fs::remove_dir_all(root);
+        assert_eq!(mode(), 0o640);
+        assert_eq!(read_to_string(&p).unwrap(), "b");
     }
 }

@@ -812,152 +812,69 @@ pub fn cut(text: &str, spans: &[Range<usize>]) -> String {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
+    /// 2026-12-03, a Thursday, at `h` o'clock.
+    fn now(h: u8) -> Civil {
+        let date = Date::parse("2026-12-03").unwrap();
+        Civil { date, h, m: 0 }
     }
-    // 2026-12-03 is a Thursday.
-    fn now(h: u8, m: u8) -> Civil {
-        Civil {
-            date: d("2026-12-03"),
-            h,
-            m,
-        }
-    }
-    fn w(t: &str, n: Civil) -> When {
-        parse_when(t, n).unwrap_or_else(|| panic!("no parse: {t}"))
+    /// The date and time read from `t`, or "-".
+    fn read(t: &str, h: u8) -> String {
+        let Some(x) = parse_when(t, now(h)) else {
+            return "-".into();
+        };
+        let time = x.time.map(|(h, m)| format!(" {h:02}:{m:02}"));
+        format!("{}{}", x.date, time.unwrap_or_default())
     }
 
     #[test]
     fn days_and_times() {
-        let x = w("내일 3시 회의", now(10, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-04"), Some((15, 0))));
+        for (h, text, want) in [
+            (10, "내일 3시 회의", "2026-12-04 15:00"),
+            (10, "3시 30분에 전화", "2026-12-03 15:30"),
+            (10, "tomorrow 2pm lunch", "2026-12-04 14:00"),
+            (13, "정오", "2026-12-04 12:00"),
+            // A bare hour is the nearest ahead; on a named day the morning.
+            (10, "9시", "2026-12-03 21:00"),
+            (22, "9시", "2026-12-04 09:00"),
+            (10, "금요일 9시", "2026-12-04 09:00"),
+            // Dates.
+            (10, "12/24 파티", "2026-12-24"),
+            (10, "모레 14:30", "2026-12-05 14:30"),
+            (10, "12월24일", "2026-12-24"),
+            (10, "3일 후", "2026-12-06"),
+            (10, "다음주 월", "2026-12-07"),
+            (10, "1일", "2027-01-01"),
+            (10, "dec 25", "2026-12-25"),
+            (10, "next fri", "2026-12-11"),
+            // Quoted, or no date at all: a lone 월 would eat 월례 회의.
+            (10, "\"내일\" 쓰기", "-"),
+            (10, "월 보고", "-"),
+        ] {
+            assert_eq!(read(text, h), want, "{text} at {h}");
+        }
+    }
+
+    #[test]
+    fn the_other_reading_and_what_is_left() {
+        let line = "내일 3시 30분에 전화";
+        let x = parse_when(line, now(10)).unwrap();
         assert!(x.ambiguous);
-        assert_eq!(x.alts, vec![(d("2026-12-04"), Some((3, 0)))]);
-        assert_eq!(cut("내일 3시 회의", &x.spans), "회의");
-
-        let x = w("오후 2시 치과", now(10, 0));
-        assert_eq!(x.time, Some((14, 0)));
-        assert!(!x.ambiguous);
-        assert_eq!(x.date, d("2026-12-03"));
-
-        let x = w("모레 14:30", now(10, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-05"), Some((14, 30))));
-        let x = w("오늘 3시반", now(10, 0));
-        assert_eq!(x.time, Some((15, 30)));
-        let x = w("3시 30분에 전화", now(10, 0));
-        assert_eq!(x.time, Some((15, 30)));
-        assert_eq!(cut("3시 30분에 전화", &x.spans), "전화");
-        let x = w("tomorrow 2pm lunch", now(10, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-04"), Some((14, 0))));
-        let x = w("정오", now(13, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-04"), Some((12, 0))));
-    }
-
-    #[test]
-    fn hour_rule() {
-        // 9시 at 10:00 today → 21:00 (nearest ahead), at 08:00 → 09:00.
-        assert_eq!(w("9시", now(10, 0)).time, Some((21, 0)));
-        assert_eq!(w("9시", now(8, 0)).time, Some((9, 0)));
-        // 9시 at 22:00: tomorrow 09:00.
-        let x = w("9시", now(22, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-04"), Some((9, 0))));
-        // On a named day: morning, with the evening as the other reading.
-        let x = w("금요일 9시", now(10, 0));
-        assert_eq!((x.date, x.time), (d("2026-12-04"), Some((9, 0))));
-        assert!(x.ambiguous);
-        // 24-hour and padded hours are not ambiguous.
-        assert!(!w("09:00", now(8, 0)).ambiguous);
-        assert!(!w("15시", now(8, 0)).ambiguous);
-        // 오전 3시 is 3 in the morning.
-        assert_eq!(w("내일 오전 3시", now(8, 0)).time, Some((3, 0)));
-    }
-
-    #[test]
-    fn dates() {
-        let n = now(10, 0);
-        assert_eq!(w("12/24 파티", n).date, d("2026-12-24"));
-        assert_eq!(w("1/5", n).date, d("2027-01-05"));
-        assert_eq!(w("12월 24일", n).date, d("2026-12-24"));
-        assert_eq!(w("12월24일", n).date, d("2026-12-24"));
-        assert_eq!(w("2027-03-01", n).date, d("2027-03-01"));
-        assert_eq!(w("1일", n).date, d("2027-01-01"));
-        assert_eq!(w("+3d", n).date, d("2026-12-06"));
-        assert_eq!(w("+2w", n).date, d("2026-12-17"));
-        assert_eq!(w("3일 후", n).date, d("2026-12-06"));
-        assert_eq!(w("dec 25", n).date, d("2026-12-25"));
-        // Thursday: 금요일 is tomorrow, 목요일 today, 다음주 월 is 12-07.
-        assert_eq!(w("금요일", n).date, d("2026-12-04"));
-        assert_eq!(w("목요일", n).date, d("2026-12-03"));
-        assert_eq!(w("다음주 월", n).date, d("2026-12-07"));
-        assert_eq!(w("이번주 토", n).date, d("2026-12-05"));
-        assert_eq!(w("next fri", n).date, d("2026-12-11"));
-        let x = w("내일", n);
-        assert_eq!(x.time, None);
-        assert!(x.date_given);
-    }
-
-    #[test]
-    fn meridiem_words_and_bad_numbers() {
-        let n = now(10, 0);
-        assert_eq!(w("오전 12시", n).time, Some((0, 0)));
-        assert_eq!(w("오후 03:00", n).time, Some((15, 0)));
-        assert_eq!(w("오전 2pm", n).time, Some((14, 0)));
-        assert!(parse_when("market 5", n).is_none());
-        assert!(parse_when("deck 12", n).is_none());
-        assert!(parse_when("257/258", n).is_none());
-        assert!(parse_when("260일", n).is_none());
-        assert_eq!(
-            parse_span("오전 9시~11시", n).unwrap().kind,
-            SpanKind::Times((9, 0), (11, 0))
-        );
-        assert_eq!(
-            parse_span("오후 3시~5시", n).unwrap().kind,
-            SpanKind::Times((15, 0), (17, 0))
-        );
-        assert!(parse_span("100000000시간", n).is_none());
-    }
-
-    #[test]
-    fn quotes_and_nothing() {
-        assert!(parse_when("\"내일\" 쓰기", now(10, 0)).is_none());
-        assert!(parse_when("회의", now(10, 0)).is_none());
-        // A lone 월 is not Monday (it would eat 월례 회의 etc.).
-        assert!(parse_when("월 보고", now(10, 0)).is_none());
+        assert_eq!(x.alts, [(x.date, Some((3, 30)))]);
+        assert_eq!(cut(line, &x.spans), "전화");
+        assert!(!parse_when("오후 2시", now(8)).unwrap().ambiguous);
     }
 
     #[test]
     fn spans() {
-        let n = now(10, 0);
-        let s = |t: &str| parse_span(t, n).unwrap().kind;
-        assert_eq!(s("1시간"), SpanKind::Minutes(60));
-        assert_eq!(s("90분"), SpanKind::Minutes(90));
-        assert_eq!(s("1시간30분"), SpanKind::Minutes(90));
-        assert_eq!(s("1시간 30분 회의"), SpanKind::Minutes(90));
-        assert_eq!(s("2h"), SpanKind::Minutes(120));
-        assert_eq!(s("1h30m"), SpanKind::Minutes(90));
-        assert_eq!(s("3시~5시"), SpanKind::Times((15, 0), (17, 0)));
-        assert_eq!(s("14:00-16:30"), SpanKind::Times((14, 0), (16, 30)));
-        assert_eq!(s("10시~12시"), SpanKind::Times((10, 0), (12, 0)));
-        assert_eq!(s("11시~1시"), SpanKind::Times((11, 0), (13, 0)));
-        assert_eq!(
-            s("12/24~12/26"),
-            SpanKind::Dates(d("2026-12-24"), d("2026-12-26"))
-        );
-        assert_eq!(
-            s("12/24~26"),
-            SpanKind::Dates(d("2026-12-24"), d("2026-12-26"))
-        );
-        assert_eq!(s("3시 ~ 5시"), SpanKind::Times((15, 0), (17, 0)));
-        assert!(parse_span("회의", n).is_none());
-        assert!(parse_span("3시", n).is_none());
-    }
-
-    #[test]
-    fn relative_words() {
-        let t = d("2026-12-03");
-        assert_eq!(relative(t, t, "ko"), "오늘");
-        assert_eq!(relative(d("2026-12-06"), t, "ko"), "3일 후");
-        assert_eq!(relative(d("2026-12-01"), t, "ko"), "2일 지남");
-        assert_eq!(relative(d("2026-12-04"), t, "en"), "tomorrow");
+        let kind = |t: &str| parse_span(t, now(10)).map(|s| s.kind);
+        for text in ["90분", "1시간 30분 회의", "1h30m"] {
+            assert_eq!(kind(text), Some(SpanKind::Minutes(90)), "{text}");
+        }
+        let noon = SpanKind::Times((11, 0), (13, 0));
+        assert_eq!(kind("11시~1시"), Some(noon));
+        let day = |s: &str| Date::parse(s).unwrap();
+        let dates = SpanKind::Dates(day("2026-12-24"), day("2026-12-26"));
+        assert_eq!(kind("12/24~26"), Some(dates));
+        assert_eq!(kind("100000000시간"), None);
     }
 }

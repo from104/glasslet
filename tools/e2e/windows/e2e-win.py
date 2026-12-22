@@ -140,7 +140,7 @@ def start(app):
     line = (f"set GLASSLET_CONFIG_DIR={cfg}\\config& set GLASSLET_STATE_DIR={cfg}\\state& "
             f"set GLASSLET_DATA_DIR={cfg}\\data& set GLASSLET_MEMO_DIR={cfg}\\memo& set GLASSLET_SECRETS_DIR={cfg}\\secrets& "
             f"start \"\" \"{PROG}\\glasslet-{app}.exe\"")
-    ps(f"New-Item -ItemType Directory -Force {cfg} | Out-Null; Set-Content -Encoding ascii {cfg}\\run.cmd '@echo off`r`n{line}'")
+    ps(f"New-Item -ItemType Directory -Force {cfg} | Out-Null; Set-Content -Encoding ascii {cfg}\\run.cmd '@echo off','{line}'")
     in_session(app, f"{cfg}\\run.cmd")
     time.sleep(6)
 

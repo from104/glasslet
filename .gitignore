@@ -11,3 +11,6 @@ target-*/
 # The Suite's Google OAuth client (baked in at build time, never committed).
 /.secrets/
 /dist-android/
+
+# Python bytecode of the test tools.
+__pycache__/

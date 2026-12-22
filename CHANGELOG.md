@@ -12,7 +12,7 @@ Glasslet의 주요 변경 사항 기록.
 
 0.4.5 이후 변경. 창을 연 직후 Esc 등이 듣지 않던 문제, 구글 캘린더 사이 일정 이동의 403 오류, 창 밖에서 추가한 계정을 알아채지 못하던 문제 수정. 디스크가 바쁠 때 다섯 앱의 화면이 멈추던 문제와 Memo에서 친 글이 들어가지 않던 문제, 낮은 화면에서 Calc의 첫 창 높이 수정. Todo의 Tab으로 하위 할 일 만들기. 코드 정리(clippy pedantic, 모듈 분할). 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-확인 환경: 릴리스 CI 시험 빌드(2c4d23e)의 패키지를 설치한 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 컨테이너(한국어·영어 각각 89/89), rpm은 Fedora 컨테이너(sway 89/89, KWin 16/16), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo N 저장), MSI는 Windows 11 VM(설치, 다섯 앱 실행, CLI, Todo 입력 저장), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(실패 없음). 한글 조합 중 Todo의 Tab은 Windows VM의 UNIM과 Linux 컨테이너의 fcitx5에서 확인. 내장 구글 클라이언트는 deb·Flatpak·MSI·APK에서 확인. 미확인: 실제 구글 계정의 동기화와 캘린더 사이 일정 이동, 실제 휴대폰과 Windows PC, 실제 GNOME·KDE 세션.
+확인 환경: 릴리스 CI 시험 빌드(43b38fb)의 패키지를 설치한 시험(`docs/E2E-TEST.md`). deb는 Ubuntu 컨테이너(한국어·영어 각각 61/61), rpm은 Fedora 컨테이너(sway 61/61, KWin 21/21), Flatpak은 별도 설치(다섯 앱 실행, Calc 12×3=36, Todo N 저장), MSI는 Windows 11 VM(설치, 다섯 앱 실행, CLI, 한글 상태의 Todo 입력 저장), APK 다섯 개는 릴리스 키로 빌드해 Android 에뮬레이터 API 35(실패 없음). Memo의 새 메모 입력, CLI가 바꾼 뒤 이어 쓰기, 창을 닫기 직전에 친 글의 저장은 deb와 MSI에서 확인. 한글 조합 중 Todo의 Tab은 앞선 시험 빌드(2c4d23e)로 Windows VM의 UNIM과 Linux 컨테이너의 fcitx5에서 확인. 내장 구글 클라이언트는 다섯 형식 모두에서 확인. 미확인: 실제 구글 계정의 동기화와 캘린더 사이 일정 이동, 실제 휴대폰과 Windows PC, 실제 GNOME·KDE 세션.
 
 ### 수정
 - 다섯 앱: 짧은 팁·메뉴·확인창·시트를 연 직후 키 포커스가 사라져 Esc 등이 듣지 않을 수 있던 문제 해결(Day에서 찾기를 닫자마자 F6으로 팁을 열 때 거의 매번).

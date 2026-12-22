@@ -112,9 +112,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Calc: first window height on a low screen
 - [x] Memo: typed text lost in a memo the CLI or the sync changed, in a new memo whose window came late, and in an empty memo after a visit to another window
 - [ ] Memo: after leaving and coming back to a memo with text, letters and Ctrl+N do nothing until a line is clicked
+- [ ] Memo: where the tray icon cannot be made, the app keeps running after its last window closes (the text is saved)
 - [x] Test code cut to half (735 → 382 tests)
 - [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`
-- [x] Release steps 1 to 6: version, docs, CI test build (2c4d23e), install tests (deb, rpm, Flatpak, MSI, APK)
+- [x] Release steps 1 to 6: version, docs, CI test build (43b38fb), install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync on a real account, move an event between calendars
 - [ ] Release steps 8 to 9: tag and publish, one-line install, site
 

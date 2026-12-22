@@ -27,12 +27,12 @@ use crate::time::{Due, Zone};
 
 const SOURCE: &str = "todo";
 
-fn make(t: &Task, list: &str, due: Due, at: i64, z: &Zone) -> Option<Item> {
-    let r = t.remind.as_ref()?;
+fn make(task: &Task, list: &str, due: Due, at: i64, zone: &Zone) -> Option<Item> {
+    let remind = task.remind.as_ref()?;
     Some(Item {
-        id: format!("{}#{}", t.occ_id(), r.text()),
-        at: z.rfc3339(at),
-        title: t.title.clone(),
+        id: format!("{}#{}", task.occ_id(), remind.text()),
+        at: zone.rfc3339(at),
+        title: task.title.clone(),
         note: match due.time {
             Some((h, m)) if list.is_empty() => format!("{h:02}:{m:02}"),
             Some((h, m)) => format!("{h:02}:{m:02} · {list}"),
@@ -40,7 +40,7 @@ fn make(t: &Task, list: &str, due: Due, at: i64, z: &Zone) -> Option<Item> {
         },
         open: Some(Open {
             app: SOURCE.into(),
-            id: t.occ_id(),
+            id: task.occ_id(),
         }),
         actions: vec!["done".into(), "open".into()],
         rrule: None,
@@ -136,11 +136,19 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
 
 /// Reads Todo's data and writes `todo.json` (Clock, the app at start, the CLI),
 /// in the system zone.
+///
+/// # Errors
+///
+/// When the data folder cannot be read or written, or stays busy.
 pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
     sync_in(roots, now, Zone::system())
 }
 
 /// [`sync`] in a given zone (tests).
+///
+/// # Errors
+///
+/// When the data folder cannot be read or written, or stays busy.
 pub fn sync_in(roots: &Roots, now: i64, zone: Zone) -> io::Result<bool> {
     // Short wait: Clock calls this on its own beat and tries again later.
     let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?

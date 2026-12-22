@@ -87,6 +87,10 @@ impl Store {
 
     /// A memo was renamed or moved (`old` → `new`; a folder moves what is
     /// under it): its links follow. Returns how many tasks changed.
+    ///
+    /// # Errors
+    ///
+    /// `WriteError` when a task cannot be read or written.
     pub fn relink(&mut self, old: &str, new: &str, now: i64) -> Result<usize, WriteError> {
         self.load_done();
         let (old, new) = (old.to_string(), new.to_string());
@@ -137,24 +141,24 @@ impl Store {
 /// For `--json` (TODO-DESIGN §14): one task with its list, due (local
 /// offset, `tz: null`), next reminder and URI.
 #[must_use]
-pub fn task_json(store: &Store, t: &Task) -> Value {
-    let z = &store.zone;
-    let list = store.list_of(&t.id);
-    let mut v = t.to_json();
-    v["due"] = t.due.map_or(Value::Null, |d| d.json(z));
-    v["tz"] = Value::Null;
-    v["list"] = list.map_or(Value::Null, |l| json!({"id": l.id, "name": l.name}));
-    v["tint"] = json!(
+pub fn task_json(store: &Store, task: &Task) -> Value {
+    let zone = &store.zone;
+    let list = store.list_of(&task.id);
+    let mut json_task = task.to_json();
+    json_task["due"] = task.due.map_or(Value::Null, |d| d.json(zone));
+    json_task["tz"] = Value::Null;
+    json_task["list"] = list.map_or(Value::Null, |l| json!({"id": l.id, "name": l.name}));
+    json_task["tint"] = json!(
         list.and_then(|l| glasslet_shell::tint::canonical(&l.tint))
             .unwrap_or("forest")
     );
-    v["recurring"] = json!(t.recurring());
-    v["remind_at"] = match (t.due, &t.remind) {
-        (Some(d), Some(r)) if !t.done => json!(z.rfc3339(r.at(&d, z))),
+    json_task["recurring"] = json!(task.recurring());
+    json_task["remind_at"] = match (task.due, &task.remind) {
+        (Some(d), Some(r)) if !task.done => json!(zone.rfc3339(r.at(&d, zone))),
         _ => Value::Null,
     };
-    v["uri"] = json!(Link::new("todo", &t.id).uri());
-    v
+    json_task["uri"] = json!(Link::new("todo", &task.id).uri());
+    json_task
 }
 
 /// Counts for the side bar: open tasks per list id.

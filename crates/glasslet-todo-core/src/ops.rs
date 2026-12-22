@@ -136,6 +136,10 @@ fn item_keys(l: &List) -> Vec<(String, String)> {
 
 impl Store {
     /// [`Store::resolve`], reading the `.done.json` files when not found.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `q` names no task, `Ambiguous` when it names several, `Io` when the lists cannot be read.
     pub fn resolve_loading(&mut self, q: &str) -> Result<String, WriteError> {
         match self.resolve(q) {
             Err(WriteError::NotFound(_)) => {
@@ -194,6 +198,10 @@ impl Store {
     }
 
     /// Adds a task (to the top of `list`, or the default list); returns its id.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when the title is empty or a field is invalid, `NotFound` when the list or parent is unknown; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn create(
         &mut self,
         list: Option<&str>,
@@ -206,6 +214,10 @@ impl Store {
     /// [`Store::create`] with a given id (a sync that must make the same id
     /// on every PC, TODO-SYNC-DESIGN §12.2). Fails when the id is taken
     /// anywhere (lists, finished, trash) or cannot be a file name.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when `id` is not a task id, the title is empty or a field is invalid, `NotFound` when the list or parent is unknown; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn create_with_id(
         &mut self,
         list: Option<&str>,
@@ -313,6 +325,10 @@ impl Store {
     }
 
     /// Changes fields of a task.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when the title would be empty or a field is invalid; `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn edit(&mut self, id: &str, ch: &Change, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         let ch = ch.clone();
@@ -380,6 +396,11 @@ impl Store {
         })
     }
 
+    /// Stars or unstars a task.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn set_star(&mut self, id: &str, star: bool, now: i64) -> Result<(), WriteError> {
         self.edit(
             id,
@@ -394,6 +415,10 @@ impl Store {
     /// Finishes the open occurrence when it is the expected one; a repeat
     /// records history and moves on. Returns false (and writes nothing)
     /// when the occurrence is not the expected one or already finished.
+    ///
+    /// # Errors
+    ///
+    /// `Changed` when `expect` no longer holds; `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn done(&mut self, id: &str, expect: Expect, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[], |s, tx| s.done_in(&id, expect, now, tx))
@@ -482,6 +507,10 @@ impl Store {
     /// Opens again a finished task, or a repeat's finished occurrence (its
     /// history row goes and the open occurrence goes back to it). Returns
     /// false when nothing matches `expect`.
+    ///
+    /// # Errors
+    ///
+    /// `Changed` when `expect` no longer holds; `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn undone(&mut self, id: &str, expect: Expect, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         let Some((li, _)) = self.find(&id) else {
@@ -594,6 +623,10 @@ impl Store {
     }
 
     /// A repeat's open occurrence moves to the next without history.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn skip(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| {
@@ -633,6 +666,10 @@ impl Store {
 
     /// Moves a task to another list: written to the new list first, then
     /// removed from the old one with a `moved` tombstone.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `list` names no list; `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn move_to(&mut self, id: &str, list: &str, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         let to = self
@@ -679,6 +716,10 @@ impl Store {
     /// ones (and a repeat's history) too. Each leaves a `moved` tombstone,
     /// so another PC's copy follows. `from` stays, empty (the caller removes
     /// it). Nothing is written unless every task moves. Returns how many.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when a list is unknown, `ReadOnly` when either is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_merge(&mut self, from: &str, to: &str, now: i64) -> Result<usize, WriteError> {
         let from = self
             .find_list(from)
@@ -769,32 +810,32 @@ impl Store {
     }
 
     fn move_in(&mut self, id: &str, to: &str, now: i64, tx: &mut Tx) -> Result<(), WriteError> {
-        let (id, to, s) = (id.to_string(), to.to_string(), self);
+        let (id, to, store) = (id.to_string(), to.to_string(), self);
         {
             // Both .done.json files first (a repeat's history moves with it);
             // reading them can drop a duplicate, so the indexes come after.
-            if let Some((li, _)) = s.find(&id) {
-                s.ensure_done(li);
+            if let Some((li, _)) = store.find(&id) {
+                store.ensure_done(li);
             }
-            if let Some(ti) = s.list_index(&to) {
-                s.ensure_done(ti);
+            if let Some(ti) = store.list_index(&to) {
+                store.ensure_done(ti);
             }
-            let (li, at) = s
+            let (li, at) = store
                 .find(&id)
                 .ok_or_else(|| WriteError::NotFound(id.clone()))?;
-            let ti = s
+            let ti = store
                 .list_index(&to)
                 .ok_or_else(|| WriteError::NotFound(to.clone()))?;
             if li == ti {
                 return Ok(());
             }
-            s.writable(li)?;
-            s.writable(ti)?;
-            let stamp = s.stamp(now);
-            let from = s.lists[li].list.id.clone();
+            store.writable(li)?;
+            store.writable(ti)?;
+            let stamp = store.stamp(now);
+            let from = store.lists[li].list.id.clone();
             let mut t = match at {
-                At::Open(i) => s.lists[li].list.items.remove(i),
-                At::Done(i) => s.lists[li]
+                At::Open(i) => store.lists[li].list.items.remove(i),
+                At::Done(i) => store.lists[li]
                     .done
                     .as_mut()
                     .map(|d| d.data.items.remove(i))
@@ -802,7 +843,7 @@ impl Store {
                 At::History(_) => return Err(WriteError::NotFound(id.clone())),
             };
             let prefix = format!("{id}@");
-            let hist: Vec<History> = match s.lists[li].done.as_mut().filter(|d| !d.bad) {
+            let hist: Vec<History> = match store.lists[li].done.as_mut().filter(|d| !d.bad) {
                 Some(d) => {
                     let (m, k): (Vec<History>, Vec<History>) = std::mem::take(&mut d.data.history)
                         .into_iter()
@@ -813,7 +854,7 @@ impl Store {
                 None => Vec::new(),
             };
             if !hist.is_empty() {
-                let d = s.lists[ti]
+                let d = store.lists[ti]
                     .done
                     .as_mut()
                     .filter(|d| !d.bad)
@@ -826,18 +867,18 @@ impl Store {
                     }
                 }
             }
-            t.order = Self::end_key(&s.lists[ti].list, true);
+            t.order = Self::end_key(&store.lists[ti].list, true);
             t.updated.clone_from(&stamp);
-            s.lists[ti].list.items.push(t);
-            s.lists[li].list.gone.retain(|g| g.id != id);
-            s.lists[li].list.gone.push(Gone {
+            store.lists[ti].list.items.push(t);
+            store.lists[li].list.gone.retain(|g| g.id != id);
+            store.lists[li].list.gone.push(Gone {
                 id: id.clone(),
                 at: stamp,
                 why: "moved".into(),
                 to: Some(to.clone()),
                 extra: serde_json::Map::default(),
             });
-            s.lists[ti].list.gone.retain(|g| g.id != id);
+            store.lists[ti].list.gone.retain(|g| g.id != id);
             // The gaining side first, then the losing one.
             tx.touch(Key::List(to.clone()));
             if !hist.is_empty() {
@@ -852,6 +893,10 @@ impl Store {
     }
 
     /// Hand order within its list.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn reorder(&mut self, id: &str, place: &Place, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| {
@@ -867,7 +912,7 @@ impl Store {
                 .find(|t| t.id == id)
                 .and_then(|t| crate::tree::parent_in(l, t))
                 .map(str::to_string);
-            let k = crate::tree::place_key(l, parent.as_deref(), &id, &place)?;
+            let k = crate::tree::place_key(l, parent.as_deref(), &id, place)?;
             let stamp = s.stamp(now);
             let Some(t) = s.lists[li].list.items.iter_mut().find(|t| t.id == id) else {
                 return Err(WriteError::NotFound(id.clone()));
@@ -880,6 +925,10 @@ impl Store {
     }
 
     /// To the trash (the trash file first, then the list).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn delete(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| s.delete_in(&id, now, tx))
@@ -928,6 +977,10 @@ impl Store {
     }
 
     /// Back from the trash, to its list (or the default list).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `id` is not in the trash, `Usage` when it cannot go back to where it was; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn restore(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
         let ti = self.trash_index(id)?;
         let tid = self.trash[ti].task.id.clone();
@@ -975,12 +1028,20 @@ impl Store {
     }
 
     /// Deletes for good (from the trash, or a live task).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `id` is not in the trash, `Ambiguous` when it names several; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn purge(&mut self, id: &str, now: i64) -> Result<(), WriteError> {
         self.purge_id(id, now).map(|_| ())
     }
 
     /// [`Store::purge`] by id or prefix over the trash and live tasks
     /// together (one match, else an error); returns the full id.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `id` is not in the trash, `Ambiguous` when it names several; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn purge_id(&mut self, id: &str, now: i64) -> Result<String, WriteError> {
         let (in_trash, full) = self.purge_target(id)?;
         if in_trash {
@@ -1018,6 +1079,10 @@ impl Store {
     }
 
     /// What [`Store::purge_id`] would delete: (in the trash, full id).
+    ///
+    /// # Errors
+    ///
+    /// `WriteError` when the trash cannot be read, `NotFound` when `id` names nothing, `Ambiguous` when it names several.
     pub fn purge_target(&mut self, id: &str) -> Result<(bool, String), WriteError> {
         self.load_done();
         let trash = match self.trash_index(id) {
@@ -1055,6 +1120,10 @@ impl Store {
     }
 
     /// Empties the trash (tasks and lists); returns how many went.
+    ///
+    /// # Errors
+    ///
+    /// `ReadOnly` when a list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn empty_trash(&mut self, now: i64) -> Result<usize, WriteError> {
         self.write(now, &[], |s, tx| {
             tx.remove.extend(s.trash.iter().map(|t| t.file.clone()));
@@ -1083,6 +1152,10 @@ impl Store {
     }
 
     /// Finished tasks of a list (recent and old) to the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `list` names no list, `ReadOnly` when it is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn clear_finished(&mut self, list: &str, now: i64) -> Result<usize, WriteError> {
         let lid = self
             .find_list(list)
@@ -1124,6 +1197,10 @@ impl Store {
     // ------------------------------------------------------------ lists
 
     /// Makes a list (with a tint not used yet when none is given); returns its id.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when the name is empty; `ReadOnly` when the store is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_add(
         &mut self,
         name: &str,
@@ -1136,6 +1213,10 @@ impl Store {
     /// [`Store::list_add`] with a given id (a sync that must make the same
     /// list on every PC). The default list's id makes the default list,
     /// with this name, and no other list. Fails when the id is taken.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when `id` is not a list id, the list exists already, or the name is empty; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_add_with_id(
         &mut self,
         id: &str,
@@ -1196,7 +1277,7 @@ impl Store {
                     .unwrap_or(&"forest")
                     .to_string()
             });
-            let last = s
+            let prev_order = s
                 .lists
                 .iter()
                 .map(|e| e.list.order.as_str())
@@ -1209,7 +1290,7 @@ impl Store {
                 id: id.clone(),
                 name,
                 tint,
-                order: order::between(last.as_deref(), None),
+                order: order::between(prev_order.as_deref(), None),
                 updated: s.stamp(now),
                 ..List::default()
             };
@@ -1247,6 +1328,11 @@ impl Store {
         })
     }
 
+    /// Renames a list.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when the name is empty; `NotFound` when `list` names no list, `ReadOnly` when it is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_rename(&mut self, list: &str, name: &str, now: i64) -> Result<(), WriteError> {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -1258,6 +1344,11 @@ impl Store {
         })
     }
 
+    /// Sets a list's tint.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when `tint` is unknown; `NotFound` when `list` names no list, `ReadOnly` when it is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_tint(&mut self, list: &str, tint: &str, now: i64) -> Result<(), WriteError> {
         let t = glasslet_shell::tint::canonical(tint)
             .ok_or_else(|| WriteError::Usage(format!("unknown tint {tint}")))?
@@ -1268,6 +1359,11 @@ impl Store {
         })
     }
 
+    /// Moves a list to `place` in hand order.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `list` names no list, `ReadOnly` when it is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_reorder(&mut self, list: &str, place: &Place, now: i64) -> Result<(), WriteError> {
         let lid = self
             .find_list(list)
@@ -1284,7 +1380,7 @@ impl Store {
                 .map(|e| (e.list.id.clone(), e.list.order.clone()))
                 .collect();
             keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-            let k = if let Some(k) = key_for(&keys, &lid, &place)? {
+            let k = if let Some(k) = key_for(&keys, &lid, place)? {
                 k
             } else {
                 // Bad or doubled keys: number the lists again first.
@@ -1306,7 +1402,7 @@ impl Store {
                         )
                     })
                     .collect();
-                key_for(&keys, &lid, &place)?.unwrap_or_default()
+                key_for(&keys, &lid, place)?.unwrap_or_default()
             };
             let stamp = s.stamp(now);
             let l = &mut s.lists[li].list;
@@ -1318,6 +1414,10 @@ impl Store {
     }
 
     /// A whole list to the trash (not the default list).
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when it is the last list; `NotFound` when `list` names no list, `ReadOnly` when it is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_remove(&mut self, list: &str, now: i64) -> Result<usize, WriteError> {
         let lid = self
             .find_list(list)
@@ -1357,6 +1457,10 @@ impl Store {
     }
 
     /// A list back from the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `list` names no list in the trash or several, `Usage` when the list is not in the trash or exists again; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn list_restore(&mut self, list: &str, now: i64) -> Result<(), WriteError> {
         let t = self.trash_list(list)?;
         self.write(now, &[], |s, tx| {
@@ -1393,6 +1497,10 @@ impl Store {
     /// A deleted list by id, name or id prefix; two matches are an error.
     /// The same list deleted twice (two folders) is one: the folder that has
     /// its list file, the newest.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `q` names no list in the trash, `Ambiguous` when it names several.
     pub fn trash_list(&self, q: &str) -> Result<TrashList, WriteError> {
         let exact: Vec<&TrashList> = self
             .trash_lists

@@ -582,6 +582,90 @@ impl Store {
         Ok(())
     }
 
+    /// Reads one list file of the folder: reused when unchanged, else parsed.
+    fn scan_list(&mut self, roots: &Roots, stem: &str, old: &mut HashMap<String, ListEntry>) {
+        let name = format!("{stem}.json");
+        let path = roots.lists().join(&name);
+        if let Some(mut e) = old.remove(stem)
+            && let Some(now) = e.seen.same_text(&path)
+        {
+            e.seen = now;
+            // Its .done.json is checked the same way.
+            let dpath = roots.done_file(stem);
+            if let Some(d) = &mut e.done {
+                let same = match d.seen {
+                    Some(s) => s.same_text(&dpath).map(|n| d.seen = Some(n)).is_some(),
+                    None => !dpath.exists(),
+                };
+                if !same {
+                    e.done = None;
+                } else if let Some(err) = &d.error {
+                    self.problems.push((dpath, err.clone()));
+                }
+            }
+            self.lists.push(e);
+            return;
+        }
+        match read_text(&path) {
+            Ok(t) => match List::parse(&t) {
+                Ok(list) if list.id == stem => {
+                    let seen = Seen::of(&t, &path);
+                    self.lists.push(ListEntry {
+                        list,
+                        seen,
+                        done: None,
+                        hidden: false,
+                    });
+                }
+                // Another list's id: a copy made by a sync program (OneDrive `-<PC>`).
+                Ok(list) => self.conflicts.push(Conflict {
+                    kind: ConflictKind::List,
+                    list: Some(list.id),
+                    file: path,
+                }),
+                Err(e) => self.problems.push((path, e)),
+            },
+            Err(e) => self.problems.push((path, e.to_string())),
+        }
+    }
+
+    /// Conflict copies of lists and done files, each tied to its list.
+    fn scan_copies(&mut self, roots: &Roots, others: Vec<String>) {
+        for name in others {
+            let stem = &name[..name.len() - 5];
+            if let Some(base) = stem.strip_suffix(".done")
+                && self.lists.iter().any(|e| e.list.id == base)
+                && !is_conflict_name(&name)
+            {
+                continue;
+            }
+            let kind = if stem.contains(".done") {
+                ConflictKind::Done
+            } else {
+                ConflictKind::List
+            };
+            // Its list: the id, then `.done` (a done copy) or a delimiter;
+            // `tasks2.done.json` is not a copy of `tasks`.
+            let owns = |id: &str| match stem.strip_prefix(id) {
+                Some(rest) if kind == ConflictKind::Done => rest.starts_with(".done"),
+                Some(rest) => rest.starts_with(['.', '-', ' ', '(', '_']),
+                None => false,
+            };
+            let known = self
+                .lists
+                .iter()
+                .map(|e| e.list.id.as_str())
+                .filter(|id| owns(id))
+                .max_by_key(|id| id.len())
+                .map(str::to_string);
+            self.conflicts.push(Conflict {
+                kind,
+                list: known,
+                file: roots.lists().join(&name),
+            });
+        }
+    }
+
     /// Reads the folder. `reuse`: keep files whose mtime and size did not
     /// change (a write re-reading inside the lock).
     fn scan(&mut self, reuse: bool) {
@@ -636,82 +720,9 @@ impl Store {
                 others.push(name.clone());
                 continue;
             }
-            let path = roots.lists().join(name);
-            if let Some(mut e) = old.remove(stem)
-                && let Some(now) = e.seen.same_text(&path)
-            {
-                e.seen = now;
-                // Its .done.json is checked the same way.
-                let dpath = roots.done_file(stem);
-                if let Some(d) = &mut e.done {
-                    let same = match d.seen {
-                        Some(s) => s.same_text(&dpath).map(|n| d.seen = Some(n)).is_some(),
-                        None => !dpath.exists(),
-                    };
-                    if !same {
-                        e.done = None;
-                    } else if let Some(err) = &d.error {
-                        self.problems.push((dpath, err.clone()));
-                    }
-                }
-                self.lists.push(e);
-                continue;
-            }
-            match read_text(&path) {
-                Ok(t) => match List::parse(&t) {
-                    Ok(list) if list.id == stem => {
-                        let seen = Seen::of(&t, &path);
-                        self.lists.push(ListEntry {
-                            list,
-                            seen,
-                            done: None,
-                            hidden: false,
-                        });
-                    }
-                    // Another list's id: a copy made by a sync program (OneDrive `-<PC>`).
-                    Ok(list) => self.conflicts.push(Conflict {
-                        kind: ConflictKind::List,
-                        list: Some(list.id),
-                        file: path,
-                    }),
-                    Err(e) => self.problems.push((path, e)),
-                },
-                Err(e) => self.problems.push((path, e.to_string())),
-            }
+            self.scan_list(&roots, stem, &mut old);
         }
-        for name in others {
-            let stem = &name[..name.len() - 5];
-            if let Some(base) = stem.strip_suffix(".done")
-                && self.lists.iter().any(|e| e.list.id == base)
-                && !is_conflict_name(&name)
-            {
-                continue;
-            }
-            let kind = if stem.contains(".done") {
-                ConflictKind::Done
-            } else {
-                ConflictKind::List
-            };
-            // Its list: the id, then `.done` (a done copy) or a delimiter;
-            // `tasks2.done.json` is not a copy of `tasks`.
-            let owns = |id: &str| match stem.strip_prefix(id) {
-                Some(rest) if kind == ConflictKind::Done => rest.starts_with(".done"),
-                Some(rest) => rest.starts_with(['.', '-', ' ', '(', '_']),
-                None => false,
-            };
-            let known = self
-                .lists
-                .iter()
-                .map(|e| e.list.id.as_str())
-                .filter(|id| owns(id))
-                .max_by_key(|id| id.len())
-                .map(str::to_string);
-            self.conflicts.push(Conflict {
-                kind,
-                list: known,
-                file: roots.lists().join(&name),
-            });
-        }
+        self.scan_copies(&roots, others);
         self.lists.sort_by(|a, b| {
             a.list
                 .order
@@ -756,6 +767,54 @@ impl Store {
         }
     }
 
+    /// A deleted list's folder in the trash: its id and name.
+    fn read_trash_list(&mut self, path: PathBuf, dir_id: &str) {
+        let meta: Value = read_text(&path.join("deleted.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        // The id as written (the folder can be `list-<id>-1`);
+        // older folders: the one list file in it.
+        let id = meta
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .filter(|id| path.join(format!("{id}.json")).exists())
+            .or_else(|| {
+                let files: Vec<String> = fs::read_dir(&path)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|f| {
+                        f.file_name()
+                            .to_str()?
+                            .strip_suffix(".json")
+                            .map(str::to_string)
+                    })
+                    .filter(|n| n != "deleted" && !has_ext(n, "done"))
+                    .collect();
+                if files.iter().any(|f| f == dir_id) || files.len() != 1 {
+                    None
+                } else {
+                    files.into_iter().next()
+                }
+            });
+        let id = id.unwrap_or_else(|| dir_id.to_string());
+        let list = read_text(&path.join(format!("{id}.json")))
+            .ok()
+            .and_then(|t| List::parse(&t).ok());
+        self.trash_lists.push(TrashList {
+            id: id.clone(),
+            name: list.map(|l| l.name).unwrap_or_default(),
+            deleted_at: meta
+                .get("deleted_at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            dir: path,
+        });
+    }
+
     fn read_trash(&mut self) {
         self.trash.clear();
         self.trash_lists.clear();
@@ -771,50 +830,7 @@ impl Store {
             let path = e.path();
             if path.is_dir() {
                 if let Some(dir_id) = name.strip_prefix("list-") {
-                    let meta: Value = read_text(&path.join("deleted.json"))
-                        .ok()
-                        .and_then(|t| serde_json::from_str(&t).ok())
-                        .unwrap_or(Value::Null);
-                    // The id as written (the folder can be `list-<id>-1`);
-                    // older folders: the one list file in it.
-                    let id = meta
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                        .filter(|id| path.join(format!("{id}.json")).exists())
-                        .or_else(|| {
-                            let files: Vec<String> = fs::read_dir(&path)
-                                .into_iter()
-                                .flatten()
-                                .flatten()
-                                .filter_map(|f| {
-                                    f.file_name()
-                                        .to_str()?
-                                        .strip_suffix(".json")
-                                        .map(str::to_string)
-                                })
-                                .filter(|n| n != "deleted" && !has_ext(n, "done"))
-                                .collect();
-                            if files.iter().any(|f| f == dir_id) || files.len() != 1 {
-                                None
-                            } else {
-                                files.into_iter().next()
-                            }
-                        });
-                    let id = id.unwrap_or_else(|| dir_id.to_string());
-                    let list = read_text(&path.join(format!("{id}.json")))
-                        .ok()
-                        .and_then(|t| List::parse(&t).ok());
-                    self.trash_lists.push(TrashList {
-                        id: id.clone(),
-                        name: list.map(|l| l.name).unwrap_or_default(),
-                        deleted_at: meta
-                            .get("deleted_at")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                        dir: path,
-                    });
+                    self.read_trash_list(path, dir_id);
                 }
                 continue;
             }
@@ -948,6 +964,10 @@ impl Store {
     }
 
     /// The full id for an id or its start (`id[@occurrence]` allowed).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `q` names no task, `Ambiguous` when it names several.
     pub fn resolve(&self, q: &str) -> Result<String, WriteError> {
         let (id, _) = glasslet_shell::id::split(q);
         if self.find(id).is_some() {
@@ -1101,10 +1121,8 @@ impl Store {
         Ok(r)
     }
 
-    /// The tidying every user write does (TODO-DESIGN §13).
-    fn tidy(&mut self, now: i64, tx: &mut Tx) {
-        let roots = self.roots.clone();
-        // Finished more than 7 days ago → .done.json, written first.
+    /// Finished more than 7 days ago → .done.json, written first.
+    fn move_old_done(&mut self, now: i64, tx: &mut Tx) {
         for li in 0..self.lists.len() {
             let id = self.lists[li].list.id.clone();
             if self.lists[li].read_only() || tx.no_migrate.contains(&id) {
@@ -1136,64 +1154,10 @@ impl Store {
             tx.touch(Key::List(id.clone()));
             tx.touch_before(Key::Done(id.clone()), &Key::List(id));
         }
-        // Keys too long, bad or the same twice: number the list again.
-        for e in &mut self.lists {
-            if e.read_only() {
-                continue;
-            }
-            // Keys are compared among siblings only (a first subtask's key
-            // equals its parent's often): each sibling group alone, so a
-            // new subtask never numbers the whole list again (agy review #10).
-            let mut groups: std::collections::BTreeMap<Option<String>, Vec<usize>> =
-                std::collections::BTreeMap::new();
-            for (i, t) in e.list.items.iter().enumerate() {
-                groups
-                    .entry(crate::tree::parent_in(&e.list, t).map(str::to_string))
-                    .or_default()
-                    .push(i);
-            }
-            let mut touched = false;
-            for mut idx in groups.into_values() {
-                if !order::needs_renumber(idx.iter().map(|&i| e.list.items[i].order.as_str())) {
-                    continue;
-                }
-                idx.sort_by(|&a, &b| {
-                    e.list.items[a]
-                        .order
-                        .cmp(&e.list.items[b].order)
-                        .then_with(|| e.list.items[a].id.cmp(&e.list.items[b].id))
-                });
-                for (k, i) in order::spread(idx.len()).into_iter().zip(idx) {
-                    e.list.items[i].order = k;
-                }
-                touched = true;
-            }
-            if touched {
-                tx.touch(Key::List(e.list.id.clone()));
-            }
-        }
-        let lists_need = order::needs_renumber(self.lists.iter().map(|e| e.list.order.as_str()));
-        if lists_need {
-            for (k, e) in order::spread(self.lists.len())
-                .into_iter()
-                .zip(self.lists.iter_mut())
-            {
-                if !e.read_only() && e.list.order != k {
-                    e.list.order = k;
-                    tx.touch(Key::List(e.list.id.clone()));
-                }
-            }
-        }
-        // Tombstones older than 30 days go with the next write of their list.
-        let gone_cut = now - TRASH_DAYS * DAY_MS;
-        for e in &mut self.lists {
-            if tx.dirty.contains(&Key::List(e.list.id.clone())) {
-                e.list
-                    .gone
-                    .retain(|g| ms_of(Some(&g.at)).is_none_or(|a| a >= gone_cut));
-            }
-        }
-        // .done.json conflict copies: the union, the copies put aside.
+    }
+
+    /// .done.json conflict copies: the union, the copies put aside.
+    fn merge_done_copies(&mut self, tx: &mut Tx, roots: &Roots) {
         let copies: Vec<Conflict> = self
             .conflicts
             .iter()
@@ -1257,6 +1221,70 @@ impl Store {
             ));
             self.conflicts.retain(|x| x.file != c.file);
         }
+    }
+
+    /// The tidying every user write does (TODO-DESIGN §13).
+    fn tidy(&mut self, now: i64, tx: &mut Tx) {
+        let roots = self.roots.clone();
+        self.move_old_done(now, tx);
+        // Keys too long, bad or the same twice: number the list again.
+        for e in &mut self.lists {
+            if e.read_only() {
+                continue;
+            }
+            // Keys are compared among siblings only (a first subtask's key
+            // equals its parent's often): each sibling group alone, so a
+            // new subtask never numbers the whole list again (agy review #10).
+            let mut groups: std::collections::BTreeMap<Option<String>, Vec<usize>> =
+                std::collections::BTreeMap::new();
+            for (i, t) in e.list.items.iter().enumerate() {
+                groups
+                    .entry(crate::tree::parent_in(&e.list, t).map(str::to_string))
+                    .or_default()
+                    .push(i);
+            }
+            let mut touched = false;
+            for mut idx in groups.into_values() {
+                if !order::needs_renumber(idx.iter().map(|&i| e.list.items[i].order.as_str())) {
+                    continue;
+                }
+                idx.sort_by(|&a, &b| {
+                    e.list.items[a]
+                        .order
+                        .cmp(&e.list.items[b].order)
+                        .then_with(|| e.list.items[a].id.cmp(&e.list.items[b].id))
+                });
+                for (k, i) in order::spread(idx.len()).into_iter().zip(idx) {
+                    e.list.items[i].order = k;
+                }
+                touched = true;
+            }
+            if touched {
+                tx.touch(Key::List(e.list.id.clone()));
+            }
+        }
+        let lists_need = order::needs_renumber(self.lists.iter().map(|e| e.list.order.as_str()));
+        if lists_need {
+            for (k, e) in order::spread(self.lists.len())
+                .into_iter()
+                .zip(self.lists.iter_mut())
+            {
+                if !e.read_only() && e.list.order != k {
+                    e.list.order = k;
+                    tx.touch(Key::List(e.list.id.clone()));
+                }
+            }
+        }
+        // Tombstones older than 30 days go with the next write of their list.
+        let gone_cut = now - TRASH_DAYS * DAY_MS;
+        for e in &mut self.lists {
+            if tx.dirty.contains(&Key::List(e.list.id.clone())) {
+                e.list
+                    .gone
+                    .retain(|g| ms_of(Some(&g.at)).is_none_or(|a| a >= gone_cut));
+            }
+        }
+        self.merge_done_copies(tx, &roots);
         // Unreadable files: kept beside as `.bad`.
         // A trash file that does not read too (else it stops every Drive
         // sync, and emptying the trash never takes it).

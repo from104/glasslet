@@ -263,6 +263,10 @@ impl Store {
     /// Makes `id` a subtask of `parent` (`None`: top level) at `place`
     /// among its new siblings. Its own subtasks (one level only) follow it
     /// under the new parent, right after it, in their order.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when `parent` is in another list or is the task itself, `NotFound` or `Ambiguous` for an unknown or unclear id; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn set_parent(
         &mut self,
         id: &str,
@@ -309,7 +313,7 @@ impl Store {
             } else {
                 Vec::new()
             };
-            let key = place_key(l, parent.as_deref(), &id, &place)?;
+            let key = place_key(l, parent.as_deref(), &id, place)?;
             let t = l
                 .items
                 .iter_mut()
@@ -335,6 +339,10 @@ impl Store {
 
     /// `Ctrl+]` / `]`: under the open top-level task above it, at the end.
     /// False (nothing written) when it is a subtask already or first.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn indent(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         let Some((li, At::Open(_))) = self.find(&id) else {
@@ -362,6 +370,10 @@ impl Store {
 
     /// `Ctrl+[` / `[`: back to the top level, right after its parent.
     /// False when it is not a subtask.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn outdent(&mut self, id: &str, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         let Some(p) = self.parent_of(&id) else {
@@ -373,6 +385,10 @@ impl Store {
 
     /// `Ctrl+↑↓`: one place up or down among its open siblings. False at
     /// the end (nothing written).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` when `id` names no task or several, `ReadOnly` when its list is read-only; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn move_step(&mut self, id: &str, up: bool, now: i64) -> Result<bool, WriteError> {
         let id = self.resolve_loading(id)?;
         let Some((li, At::Open(_))) = self.find(&id) else {

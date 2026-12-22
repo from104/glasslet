@@ -12,6 +12,10 @@ pub const MAX_TITLE: usize = 120;
 /// `--title`) over `text`. Without one, the first line is the title and
 /// the rest the note. A first line too long to be a title is cut at a word
 /// and the note keeps the whole text.
+///
+/// # Errors
+///
+/// `Refused::TooBig` over the size limit, `NotText` when the bytes are not text, `Empty` when nothing is left.
 pub fn task_of(title: Option<&str>, text: &str) -> Result<(String, String), Refused> {
     if text.len() > MAX_BYTES {
         return Err(Refused::TooBig);

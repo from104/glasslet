@@ -121,23 +121,23 @@ fn subtasks_show_under_their_parent_in_hand_order() {
 #[test]
 fn indent_outdent_and_steps() {
     let (_t, mut s) = tmp();
-    let c = add(&mut s, "C", None);
-    let b = add(&mut s, "B", None);
-    let a = add(&mut s, "A", None);
-    assert!(!s.indent(&a, NOW).unwrap(), "first: nothing above");
-    assert!(s.indent(&b, NOW).unwrap());
-    assert!(s.indent(&c, NOW).unwrap());
+    let third = add(&mut s, "C", None);
+    let second = add(&mut s, "B", None);
+    let first = add(&mut s, "A", None);
+    assert!(!s.indent(&first, NOW).unwrap(), "first: nothing above");
+    assert!(s.indent(&second, NOW).unwrap());
+    assert!(s.indent(&third, NOW).unwrap());
     assert_eq!(shown(&s), names(&[("A", false), ("B", true), ("C", true)]));
-    assert!(!s.indent(&c, NOW).unwrap(), "a subtask stays one level");
-    assert!(s.move_step(&c, true, NOW).unwrap());
+    assert!(!s.indent(&third, NOW).unwrap(), "a subtask stays one level");
+    assert!(s.move_step(&third, true, NOW).unwrap());
     assert_eq!(shown(&s), names(&[("A", false), ("C", true), ("B", true)]));
     assert!(
-        !s.move_step(&c, true, NOW).unwrap(),
+        !s.move_step(&third, true, NOW).unwrap(),
         "first of its siblings"
     );
-    assert!(s.outdent(&c, NOW).unwrap());
+    assert!(s.outdent(&third, NOW).unwrap());
     assert_eq!(shown(&s), names(&[("A", false), ("B", true), ("C", false)]));
-    assert!(!s.outdent(&c, NOW).unwrap());
+    assert!(!s.outdent(&third, NOW).unwrap());
     // Indenting a parent brings its subtasks along, one level.
     let d = add(&mut s, "D", None);
     assert!(s.move_step(&d, false, NOW).unwrap());
@@ -145,8 +145,8 @@ fn indent_outdent_and_steps() {
         shown(&s),
         names(&[("A", false), ("B", true), ("D", false), ("C", false)])
     );
-    assert!(s.indent(&c, NOW).unwrap());
-    s.set_parent(&a, Some(&d), &Place::Top, NOW).unwrap();
+    assert!(s.indent(&third, NOW).unwrap());
+    s.set_parent(&first, Some(&d), &Place::Top, NOW).unwrap();
     assert_eq!(
         shown(&s),
         names(&[("D", false), ("A", true), ("B", true), ("C", true)])
@@ -200,10 +200,10 @@ fn a_parent_that_is_not_there_reads_as_top_level() {
 #[test]
 fn sorts_and_starred_view() {
     let (_t, mut s) = tmp();
-    let x = add(&mut s, "x", None);
+    let task_x = add(&mut s, "x", None);
     let y = add(&mut s, "y", None);
     let z = add(&mut s, "z", None);
-    s.set_star(&x, true, NOW).unwrap();
+    s.set_star(&task_x, true, NOW).unwrap();
     s.edit(
         &z,
         &crate::ops::Change {
@@ -226,7 +226,7 @@ fn sorts_and_starred_view() {
     let order = |sort: Sort| -> Vec<String> {
         s.tree(&open, sort)
             .into_iter()
-            .map(|r| s.task_of(r.row).unwrap().title.clone())
+            .map(|roots| s.task_of(roots.row).unwrap().title.clone())
             .collect()
     };
     assert_eq!(order(Sort::Mine), ["z", "y", "x"]);
@@ -238,7 +238,7 @@ fn sorts_and_starred_view() {
     let g = s.view(View::Starred, NOW, 0);
     assert_eq!(g.len(), 1);
     assert_eq!(g[0].rows.len(), 1);
-    assert_eq!(s.task_of(g[0].rows[0]).unwrap().id, x);
+    assert_eq!(s.task_of(g[0].rows[0]).unwrap().id, task_x);
     assert_eq!(View::parse("starred"), Some(View::Starred));
     let _ = At::Open(0);
 }
@@ -430,65 +430,76 @@ fn clear_finished_takes_finished_subtasks_once_and_leaves_open_ones() {
     // agy 2차 #7: a finished parent listed before its finished subtask made
     // the subtask's delete fail (the parent took it); an open subtask of a
     // finished parent went to the trash unasked.
-    let (t, mut s) = tmp();
-    let p = add(&mut s, "P", None);
-    let c = add(&mut s, "C", Some(&p));
-    let q = add(&mut s, "Q", None);
-    let d = add(&mut s, "D", Some(&q));
-    s.done(&p, Expect::Any, NOW).unwrap();
-    s.done(&q, Expect::Any, NOW).unwrap();
-    assert!(s.get(&c).unwrap().done);
+    let (t, mut store) = tmp();
+    let parent = add(&mut store, "P", None);
+    let c = add(&mut store, "C", Some(&parent));
+    let other_parent = add(&mut store, "Q", None);
+    let done = add(&mut store, "D", Some(&other_parent));
+    store.done(&parent, Expect::Any, NOW).unwrap();
+    store.done(&other_parent, Expect::Any, NOW).unwrap();
+    assert!(store.get(&c).unwrap().done);
     // D open again under its finished parent (as a sync can leave it).
-    for e in &mut s.lists {
-        if let Some(x) = e.list.items.iter_mut().find(|x| x.id == d) {
-            x.done = false;
+    for e in &mut store.lists {
+        if let Some(hit) = e.list.items.iter_mut().find(|hit| hit.id == done) {
+            hit.done = false;
         }
     }
-    let li = s.list_index(crate::store::DEFAULT_LIST).unwrap();
-    let ids = Store::finished_in(&s, li);
+    let li = store.list_index(crate::store::DEFAULT_LIST).unwrap();
+    let ids = Store::finished_in(&store, li);
     assert!(
-        ids.iter().position(|i| *i == c) < ids.iter().position(|i| *i == p),
+        ids.iter().position(|i| *i == c) < ids.iter().position(|i| *i == parent),
         "subtasks first: {ids:?}"
     );
     assert_eq!(
-        s.clear_finished(crate::store::DEFAULT_LIST, NOW).unwrap(),
+        store
+            .clear_finished(crate::store::DEFAULT_LIST, NOW)
+            .unwrap(),
         3
     );
-    let s = reload(&t);
-    assert!(s.get(&p).is_none() && s.get(&c).is_none() && s.get(&q).is_none());
-    let dt = s.get(&d).unwrap();
+    let store = reload(&t);
+    assert!(
+        store.get(&parent).is_none()
+            && store.get(&c).is_none()
+            && store.get(&other_parent).is_none()
+    );
+    let dt = store.get(&done).unwrap();
     assert!(!dt.done && dt.parent.is_none());
-    assert_eq!(s.trash.len(), 3);
+    assert_eq!(store.trash.len(), 3);
 }
 
 #[test]
 fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
-    let (tp, mut s) = tmp();
-    add(&mut s, "K", None);
-    let w = s.list_add("Work", None, NOW).unwrap();
-    let mk = |s: &mut Store, t: &str, p: Option<&str>| {
-        s.create(
-            Some(&w),
-            NewTask {
-                title: t.into(),
-                parent: p.map(str::to_string),
-                ..NewTask::default()
-            },
-            NOW,
-        )
-        .unwrap()
+    let (tp, mut store) = tmp();
+    add(&mut store, "K", None);
+    let w = store.list_add("Work", None, NOW).unwrap();
+    let mk = |store: &mut Store, t: &str, p: Option<&str>| {
+        store
+            .create(
+                Some(&w),
+                NewTask {
+                    title: t.into(),
+                    parent: p.map(str::to_string),
+                    ..NewTask::default()
+                },
+                NOW,
+            )
+            .unwrap()
     };
-    let b = mk(&mut s, "B", None);
-    let a = mk(&mut s, "A", None);
-    mk(&mut s, "a1", Some(&a));
-    let a2 = mk(&mut s, "a2", Some(&a));
-    let d = mk(&mut s, "D", None);
-    s.done(&a2, Expect::Any, NOW).unwrap();
-    s.done(&d, Expect::Any, NOW).unwrap();
-    let _ = b;
-    assert_eq!(s.parent_of(&a2).as_deref(), Some(a.as_str()), "before");
+    let second = mk(&mut store, "B", None);
+    let first = mk(&mut store, "A", None);
+    mk(&mut store, "a1", Some(&first));
+    let a2 = mk(&mut store, "a2", Some(&first));
+    let d = mk(&mut store, "D", None);
+    store.done(&a2, Expect::Any, NOW).unwrap();
+    store.done(&d, Expect::Any, NOW).unwrap();
+    let _ = second;
+    assert_eq!(
+        store.parent_of(&a2).as_deref(),
+        Some(first.as_str()),
+        "before"
+    );
     // Long finished: in the .done.json.
-    let n = s
+    let n = store
         .list_merge(&w, crate::store::DEFAULT_LIST, NOW + 30 * 86_400_000)
         .unwrap();
     assert_eq!(n, 5);
@@ -499,7 +510,7 @@ fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
     let shown: Vec<(String, bool)> = s2
         .tree(&open, Sort::Mine)
         .into_iter()
-        .map(|r| (s2.task_of(r.row).unwrap().title.clone(), r.sub))
+        .map(|roots| (s2.task_of(roots.row).unwrap().title.clone(), roots.sub))
         .collect();
     assert_eq!(
         shown,
@@ -507,13 +518,13 @@ fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
     );
     assert_eq!(
         s2.parent_of(&a2).as_deref(),
-        Some(a.as_str()),
+        Some(first.as_str()),
         "a finished subtask stays under its parent"
     );
     assert_eq!(s2.list_of(&d).unwrap().id, crate::store::DEFAULT_LIST);
     assert_eq!(s2.list(&w).unwrap().items.len(), 0);
     assert!(matches!(s2.find(&d), Some((_, At::Open(_) | At::Done(_)))));
-    assert!(s.list_merge(&w, &w, NOW).is_err());
+    assert!(store.list_merge(&w, &w, NOW).is_err());
 }
 
 #[test]

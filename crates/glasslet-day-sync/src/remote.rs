@@ -53,12 +53,21 @@ impl RemoteError {
         matches!(self, RemoteError::Net(e) if e.is_offline())
     }
 
-    /// The server understood and will not do it: asking again gives the same
-    /// answer. Not a rate limit, which Google also sends as 403.
+    /// The server understood and will not do it to this event: asking again
+    /// gives the same answer. Not what Google also sends as 403 for the whole
+    /// account (a rate limit, a missing scope), nor a proxy's page.
     #[must_use]
     pub fn is_refusal(&self) -> bool {
+        const ACCOUNT: [&str; 6] = [
+            "LimitExceeded",
+            "quotaExceeded",
+            "insufficientPermissions",
+            "accessNotConfigured",
+            "SERVICE_DISABLED",
+            "ACCESS_TOKEN_SCOPE",
+        ];
         matches!(self, RemoteError::Net(NetError::Status(400 | 403, body))
-            if !body.contains("LimitExceeded") && !body.contains("quotaExceeded"))
+            if body.contains("\"error\"") && !ACCOUNT.iter().any(|r| body.contains(r)))
     }
 }
 

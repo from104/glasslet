@@ -1129,7 +1129,10 @@ mod tests {
     }
 
     fn refused() -> RemoteError {
-        RemoteError::Net(NetError::Status(403, "forbidden".into()))
+        RemoteError::Net(NetError::Status(
+            403,
+            r#"{"error":{"errors":[{"reason":"forbidden"}]}}"#.into(),
+        ))
     }
 
     impl Remote for OneUid {
@@ -1316,8 +1319,18 @@ mod tests {
     /// made there meanwhile does not bring a second copy. It goes later.
     #[test]
     fn a_failed_move_is_held_and_goes_later() {
-        let limit = NetError::Status(403, r#"{"reason":"rateLimitExceeded"}"#.into());
-        for e in [limit, NetError::Status(503, String::new())] {
+        let reason = |r: &str| {
+            NetError::Status(
+                403,
+                format!(r#"{{"error":{{"errors":[{{"reason":"{r}"}}]}}}}"#),
+            )
+        };
+        for e in [
+            reason("rateLimitExceeded"),
+            reason("insufficientPermissions"),
+            NetError::Status(403, "null".into()),
+            NetError::Status(503, String::new()),
+        ] {
             let mut t = Two::moved();
             t.srv.move_error = Some(RemoteError::Net(e));
             for title in ["Changed there", "Changed again"] {

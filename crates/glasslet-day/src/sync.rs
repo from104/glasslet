@@ -301,6 +301,10 @@ fn finished(app: &Shared, m: Msg) {
                     1,
                     "",
                 );
+            } else if !manual && out.iter().any(|(_, r)| r.kind == Some(ErrorKind::PutBack)) {
+                // The next sync clears the error: say why it is back.
+                app.borrow_mut()
+                    .toast(error_text(ErrorKind::PutBack), 1, "");
             } else if manual {
                 let note = if !errors.is_empty() {
                     tf("Sync failed: {}", &[&errors[0]])

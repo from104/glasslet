@@ -15,6 +15,7 @@ use blake2::{Blake2b256, Digest};
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use glasslet_num::to_int;
+use std::fmt::Write as _;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroize;
 
@@ -210,7 +211,7 @@ struct Head<'a> {
     /// End of the key's part (the same in every file of the key).
     wraps: usize,
     /// End of the whole header (the body nonce included).
-    head: usize,
+    end: usize,
 }
 
 impl<'a> Head<'a> {
@@ -241,7 +242,7 @@ impl<'a> Head<'a> {
             bytes,
             v2,
             wraps,
-            head,
+            end: head,
         };
         if v2 && std::str::from_utf8(h.name_bytes()).is_err() {
             return Err(LockError::Damaged);
@@ -288,32 +289,41 @@ impl<'a> Head<'a> {
         self.unwrap_slot(self.slot_at(), secret)
     }
     fn unwrap_slot(&self, at: usize, secret: &[u8]) -> Result<Zeroizing<[u8; 32]>, LockError> {
-        let b = self.bytes;
-        let cost = (u32_at(b, at), u32_at(b, at + 4), u32_at(b, at + 8));
+        let bytes = self.bytes;
+        let cost = (
+            u32_at(bytes, at),
+            u32_at(bytes, at + 4),
+            u32_at(bytes, at + 8),
+        );
         if !cost_ok(cost) {
             return Err(LockError::Damaged);
         }
-        let s = at + KDF;
-        let n = s + SALT;
-        let w = n + NONCE;
-        let kek = kdf(secret, &b[s..n], cost)?;
-        let mut key =
-            open(&kek, &b[n..w], &b[w..w + WRAPPED], &b[..4 + ID]).ok_or(LockError::Wrong)?;
-        let k = key_of(&key);
+        let salt = at + KDF;
+        let nonce = salt + SALT;
+        let wrapped = nonce + NONCE;
+        let kek = kdf(secret, &bytes[salt..nonce], cost)?;
+        let mut key = open(
+            &kek,
+            &bytes[nonce..wrapped],
+            &bytes[wrapped..wrapped + WRAPPED],
+            &bytes[..4 + ID],
+        )
+        .ok_or(LockError::Wrong)?;
+        let secret_key = key_of(&key);
         key.zeroize();
-        k
+        secret_key
     }
     fn unwrap_recovery(&self, rec: &[u8; 20]) -> Result<Zeroizing<[u8; 32]>, LockError> {
         if !self.v2 {
             return self.unwrap_slot(4 + ID + SLOT, rec);
         }
-        let b = self.bytes;
+        let bytes = self.bytes;
         let at = self.slot_at() + SLOT;
         let secret = recovery_secret(rec);
-        if PublicKey::from(&secret).as_bytes()[..] != b[at..at + 32] {
+        if PublicKey::from(&secret).as_bytes()[..] != bytes[at..at + 32] {
             return Err(LockError::Wrong);
         }
-        let eph = &b[at + 32..at + 64];
+        let eph = &bytes[at + 32..at + 64];
         let eph_pub = PublicKey::from(<[u8; 32]>::try_from(eph).map_err(|_| LockError::Damaged)?);
         let shared = secret.diffie_hellman(&eph_pub);
         // A small-order ephemeral key gives a shared secret of zeros, which
@@ -321,18 +331,28 @@ impl<'a> Head<'a> {
         if !shared.was_contributory() {
             return Err(LockError::Damaged);
         }
-        let kek = recovery_kek(shared.as_bytes(), eph, &b[at..at + 32], &b[4..4 + ID]);
-        let n = at + 64;
-        let w = n + NONCE;
-        let mut key =
-            open(&kek, &b[n..w], &b[w..w + WRAPPED], &b[..4 + ID]).ok_or(LockError::Wrong)?;
-        let k = key_of(&key);
+        let kek = recovery_kek(
+            shared.as_bytes(),
+            eph,
+            &bytes[at..at + 32],
+            &bytes[4..4 + ID],
+        );
+        let nonce = at + 64;
+        let wrapped = nonce + NONCE;
+        let mut key = open(
+            &kek,
+            &bytes[nonce..wrapped],
+            &bytes[wrapped..wrapped + WRAPPED],
+            &bytes[..4 + ID],
+        )
+        .ok_or(LockError::Wrong)?;
+        let secret_key = key_of(&key);
         key.zeroize();
-        k
+        secret_key
     }
     /// The body's AAD: the header, and a sealed title line's text.
     fn aad(&self, title: &str) -> Vec<u8> {
-        let mut a = self.bytes[..self.head].to_vec();
+        let mut a = self.bytes[..self.end].to_vec();
         if self.sealed_title() {
             a.extend_from_slice(title.as_bytes());
         }
@@ -372,8 +392,8 @@ fn body_opens(key: &[u8; 32], p: &Parts) -> Result<(), LockError> {
     let h = Head::parse(&p.bytes)?;
     let mut plain = open(
         key,
-        &p.bytes[h.head - NONCE..h.head],
-        &p.bytes[h.head..],
+        &p.bytes[h.end - NONCE..h.end],
+        &p.bytes[h.end..],
         &h.aad(&p.title),
     )
     .ok_or(LockError::Damaged)?;
@@ -418,7 +438,14 @@ fn encode(bytes: &[u8], title: &str) -> String {
 /// A key id as text: 32 hex digits.
 #[must_use]
 pub fn id_hex(id: &[u8; ID]) -> String {
-    id.iter().map(|b| format!("{b:02x}")).collect()
+    hex(id)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 /// The key id of a locked text (`None` when it is not one).
@@ -548,30 +575,30 @@ fn recovery_text(b: &[u8; 20]) -> String {
 
 /// A typed recovery key back to its 20 bytes: case, "-" and spaces do not
 /// count; O is 0 and I, L are 1 (Crockford).
-fn recovery_bytes(s: &str) -> Option<Zeroizing<[u8; 20]>> {
+fn recovery_bytes(typed: &str) -> Option<Zeroizing<[u8; 20]>> {
     let mut bits = 0u32;
-    let mut n = 0;
+    let mut filled = 0;
     let mut out = Zeroizing::new([0u8; 20]);
-    let mut i = 0;
-    for c in s.chars().filter(|c| !matches!(c, '-' | ' ')) {
+    let mut written = 0;
+    for c in typed.chars().filter(|c| !matches!(c, '-' | ' ')) {
         let c = match c.to_ascii_uppercase() {
             'O' => '0',
             'I' | 'L' => '1',
             c => c,
         };
-        let v = to_int::<u32>(CROCKFORD.iter().position(|&x| x as char == c)?);
-        bits = (bits << 5) | v;
-        n += 5;
-        if n >= 8 {
-            n -= 8;
-            if i >= 20 {
+        let value = to_int::<u32>(CROCKFORD.iter().position(|&letter| letter as char == c)?);
+        bits = (bits << 5) | value;
+        filled += 5;
+        if filled >= 8 {
+            filled -= 8;
+            if written >= 20 {
                 return None;
             }
-            out[i] = to_int::<u8>((bits >> n) & 0xff);
-            i += 1;
+            out[written] = to_int::<u8>((bits >> filled) & 0xff);
+            written += 1;
         }
     }
-    (i == 20).then_some(out)
+    (written == 20).then_some(out)
 }
 
 /// A key name as it goes into a header: trimmed, one line, at most
@@ -589,6 +616,10 @@ pub fn clean_name(name: &str) -> String {
 impl Vault {
     /// A first lock in a folder: a new key for `password` and a new
     /// recovery key.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Damaged` when the key cannot be derived.
     pub fn create(password: &str) -> Result<NewLock, LockError> {
         Self::create_with(password, PASSWORD_COST)
     }
@@ -606,6 +637,10 @@ impl Vault {
     /// sealed to the recovery key known here; with none known and
     /// `new_recovery`, a new recovery key is made (returned to show once),
     /// else [`LockError::NoRecovery`].
+    ///
+    /// # Errors
+    ///
+    /// `LockError::NoRecovery` when no recovery key can be made here, or `Damaged` when a key cannot be derived.
     pub fn new_key(
         &mut self,
         password: &str,
@@ -702,6 +737,10 @@ impl Vault {
 
     /// Open the key of a locked text with its password. A v1 key keeps the
     /// password for the other v1 keys.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Wrong` when the password does not open the key, `Damaged` when the text is not a locked memo.
     pub fn with_password(password: &str, locked: &str) -> Result<Vault, LockError> {
         let mut v = Vault::default();
         v.open_with_password(password, locked)?;
@@ -710,6 +749,10 @@ impl Vault {
 
     /// Open (beside the keys open already) the key of `locked` with its
     /// password. Only that key is tried: one Argon2 run.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Wrong` when the password does not open the key, `Damaged` when the text is not a locked memo.
     pub fn open_with_password(
         &mut self,
         password: &str,
@@ -743,6 +786,10 @@ impl Vault {
     }
 
     /// Open with the recovery key: the key of that memo.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Wrong` when the recovery key does not open the key, `NoRecovery` or `Damaged` when the text has no usable wrap.
     pub fn with_recovery(recovery: &str, locked: &str) -> Result<Vault, LockError> {
         let mut v = Vault::default();
         v.open_with_recovery(recovery, locked)?;
@@ -751,6 +798,10 @@ impl Vault {
 
     /// Open the key of `locked` with the recovery key, beside the keys
     /// open already.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Wrong` when the recovery key does not open the key, `NoRecovery` or `Damaged` when the text has no usable wrap.
     pub fn open_with_recovery(
         &mut self,
         recovery: &str,
@@ -831,6 +882,10 @@ impl Vault {
     /// The memos of the old key move to it when written again
     /// ([`crate::Store::change_password`]). A key with one id never has two
     /// passwords (some files synced, some not).
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Closed` when the key `id` is not open, or `Damaged` when a key cannot be derived.
     pub fn change_password(
         &mut self,
         id: &[u8; ID],
@@ -858,6 +913,10 @@ impl Vault {
 
     /// Rename an open v2 key: its header made again (the password and
     /// recovery wraps kept). Its memos take it when written again.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Closed` when the key `id` is not open.
     pub fn rename_key(&mut self, id: &[u8; ID], name: &str) -> Result<(), LockError> {
         let k = self
             .keys
@@ -975,6 +1034,10 @@ impl Vault {
     /// Keys from [`Vault::export_keys`], each checked on a locked text with
     /// its id (which also gives its wraps). Keys with no such text are
     /// left out; none at all is `Wrong`.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Wrong` when no key is imported, `Damaged` when the bytes are not an export.
     pub fn import_keys<'t>(
         bytes: &[u8],
         locked: impl IntoIterator<Item = &'t str>,
@@ -1144,8 +1207,7 @@ impl Vault {
         }
         self.pin = Some(r);
         if let Some(f) = &self.pin_file {
-            let hex: String = r.iter().map(|b| format!("{b:02x}")).collect();
-            let _ = glasslet_shell::paths::write_atomic(f, &(hex + "\n"));
+            let _ = glasslet_shell::paths::write_atomic(f, &(hex(&r) + "\n"));
         }
     }
 
@@ -1172,14 +1234,18 @@ impl Vault {
     }
 
     /// A locked memo's text.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Damaged` when the text is not a locked memo or fails to authenticate, `Closed` or `NoKey` when its key is not open.
     pub fn decrypt(&mut self, locked: &str) -> Result<String, LockError> {
         let p = decode(locked)?;
         let h = Head::parse(&p.bytes)?;
         let i = self.key_for(locked, h.id())?;
         let plain = open(
             &self.keys[i].key,
-            &p.bytes[h.head - NONCE..h.head],
-            &p.bytes[h.head..],
+            &p.bytes[h.end - NONCE..h.end],
+            &p.bytes[h.end..],
             &h.aad(&p.title),
         )
         .ok_or(LockError::Damaged)?;
@@ -1194,12 +1260,20 @@ impl Vault {
     /// it was locked), else with the current key.
     /// A `like` that does not open is an error: its key is never swapped
     /// for another one.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Closed` when no key is open, `NoKey` or `Wrong` when the `like` memo does not open.
     pub fn encrypt(&mut self, plain: &str, like: Option<&str>) -> Result<String, LockError> {
         self.encrypt_as(plain, like, None, !self.hide_titles)
     }
 
     /// [`Vault::encrypt`] with a chosen key (`key`, which wins over
     /// `like`) and the title line shown or not.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Closed` when no key is open or the chosen key is not, `NoKey` or `Wrong` when the `like` memo does not open.
     pub fn encrypt_as(
         &mut self,
         plain: &str,
@@ -1252,6 +1326,10 @@ impl Vault {
     /// A key's own check text (an empty memo sealed with it, no title): a
     /// password board keeps it in `board.json` so the board's password
     /// opens even with no memo in it.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::Closed` when the key `id` is not open.
     pub fn key_check(&mut self, id: &[u8; ID]) -> Result<String, LockError> {
         self.encrypt_as("", None, Some(id), false)
     }
@@ -1429,7 +1507,7 @@ mod tests {
         let locked = vault.encrypt("# 제목\nsecret", None).unwrap();
         let p = decode(&locked).unwrap();
         let mut bytes = p.bytes.clone();
-        let h = Head::parse(&p.bytes).unwrap().head;
+        let h = Head::parse(&p.bytes).unwrap().end;
         for at in [5, h - 3, bytes.len() - 1] {
             bytes[at] ^= 1;
             assert!(vault.decrypt(&encode(&bytes, "제목")).is_err(), "byte {at}");

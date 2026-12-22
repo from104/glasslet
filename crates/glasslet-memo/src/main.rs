@@ -262,7 +262,7 @@ impl App {
     /// (MEMO-LOCK-DESIGN §9.2). From the settings, or from settings.json
     /// when `glasslet-cli memo lock --titles` changed it.
     fn set_hide_titles(&mut self, hide: bool) {
-        self.prefs.hide_locked_titles = hide;
+        self.prefs.lock.hide_titles = hide;
         self.store.vault.hide_titles = hide;
         if self.store.vault.is_open() {
             let (_, failed) = self.store.reseal_all();
@@ -301,17 +301,17 @@ impl App {
         let changed = p.lang != disk.lang
             || p.view != disk.view
             || p.motion != disk.motion
-            || p.rename_with_title != disk.rename_with_title
+            || p.general.rename_with_title != disk.general.rename_with_title
             || p.list_tint != disk.list_tint;
-        let hide = disk.hide_locked_titles != p.hide_locked_titles;
+        let hide = disk.lock.hide_titles != p.lock.hide_titles;
         p.lang = disk.lang;
         p.view = disk.view;
         p.motion = disk.motion;
-        p.rename_with_title = disk.rename_with_title;
+        p.general.rename_with_title = disk.general.rename_with_title;
         p.list_tint = disk.list_tint;
         // `glasslet-cli memo lock --titles` (not synced between PCs).
         if hide {
-            self.set_hide_titles(disk.hide_locked_titles);
+            self.set_hide_titles(disk.lock.hide_titles);
         }
         changed || hide
     }
@@ -755,7 +755,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_tint(tint);
         ui.set_source(text.into());
         sync_src_lines(&MemoUi::Window(ui.clone_strong()));
-        ui.set_memo_title(win_title(memo.locked, a.prefs.hide_locked_titles, &memo.title()).into());
+        ui.set_memo_title(win_title(memo.locked, a.prefs.lock.hide_titles, &memo.title()).into());
         ui.set_read_only(memo.lossy || sealed);
         if memo.lossy {
             // Say why it cannot be edited (× closes the note).
@@ -1859,7 +1859,7 @@ fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
             a.wins[i].failed = false;
             ui.set_notice("".into());
         }
-        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.hide_locked_titles, &text).into());
+        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.lock.hide_titles, &text).into());
         a.list_stale = true;
         a.board_stale = true;
     }
@@ -2656,7 +2656,7 @@ fn lock_if_idle(app: &Shared) {
             a.lock_due = false;
             return;
         }
-        if a.prefs.lock_after == 0 && !a.lock_due {
+        if a.prefs.lock.after == 0 && !a.lock_due {
             return;
         }
         // A recovery key on screen is in use.
@@ -2678,7 +2678,7 @@ fn lock_if_idle(app: &Shared) {
             a.lock_used = t;
         }
         if !a.lock_due
-            && a.lock_used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock_after) * 60)
+            && a.lock_used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock.after) * 60)
         {
             return;
         }
@@ -2738,7 +2738,7 @@ fn screen_lock_check(app: &Shared) {
             return;
         }
         a.screen_locks = n;
-        a.prefs.lock_on_screen_lock && a.store.vault.is_open()
+        a.prefs.lock.on_screen_lock && a.store.vault.is_open()
     };
     if due {
         hide_locked_now(app);
@@ -4777,14 +4777,22 @@ fn refresh_settings(app: &Shared) {
             0,
         ),
         row("", "", 0, false, "", &[], 0),
-        row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
+        row(
+            "autostart",
+            "Start at login",
+            1,
+            p.general.autostart,
+            "",
+            &[],
+            0,
+        ),
         row("motion", "Animations", 1, p.motion, "", &[], 0),
         row(
             "lock-after",
             "Locked memos close after",
             2,
             false,
-            &lock_after_words(p.lock_after),
+            &lock_after_words(p.lock.after),
             &[],
             0,
         ),
@@ -4792,7 +4800,7 @@ fn refresh_settings(app: &Shared) {
             "lock-screen",
             "Lock them when the screen locks",
             1,
-            p.lock_on_screen_lock,
+            p.lock.on_screen_lock,
             "",
             &[],
             0,
@@ -4801,7 +4809,7 @@ fn refresh_settings(app: &Shared) {
             "lock-titles",
             "Hide locked memos' titles",
             1,
-            p.hide_locked_titles,
+            p.lock.hide_titles,
             "",
             &[],
             0,
@@ -4958,7 +4966,7 @@ fn setting(app: &Shared, id: &str) {
             "lock-after" => Some(
                 (LOCK_AFTER
                     .iter()
-                    .position(|m| *m == a.prefs.lock_after)
+                    .position(|m| *m == a.prefs.lock.after)
                     .unwrap_or(1)
                     + 1)
                     % LOCK_AFTER.len(),
@@ -4997,9 +5005,9 @@ fn setting(app: &Shared, id: &str) {
                 });
             }
             ("autostart", _) => {
-                a.prefs.autostart = !a.prefs.autostart;
+                a.prefs.general.autostart = !a.prefs.general.autostart;
                 if !a.scratch {
-                    autostart::set(a.prefs.autostart);
+                    autostart::set(a.prefs.general.autostart);
                 }
             }
             ("motion", _) => {
@@ -5011,17 +5019,17 @@ fn setting(app: &Shared, id: &str) {
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
             ("lock-after", Some(i)) => {
-                a.prefs.lock_after = LOCK_AFTER[i.min(LOCK_AFTER.len() - 1)];
+                a.prefs.lock.after = LOCK_AFTER[i.min(LOCK_AFTER.len() - 1)];
                 a.lock_used = Instant::now();
             }
-            ("lock-screen", _) => a.prefs.lock_on_screen_lock = !a.prefs.lock_on_screen_lock,
+            ("lock-screen", _) => a.prefs.lock.on_screen_lock = !a.prefs.lock.on_screen_lock,
             ("lock-titles", _) => {
                 // A change on disk first (another PC, the CLI): the save
                 // after this must not take this choice back.
                 if a.absorb_prefs() {
                     a.prefs_ui = true;
                 }
-                let hide = !a.prefs.hide_locked_titles;
+                let hide = !a.prefs.lock.hide_titles;
                 a.set_hide_titles(hide);
             }
             ("lock-password", _) => {
@@ -7884,7 +7892,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                         ui.set_edit_line(-1);
                         ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                         sync_src_lines(&ui);
-                        let hide = app.borrow().prefs.hide_locked_titles;
+                        let hide = app.borrow().prefs.lock.hide_titles;
                         ui.set_memo_title(win_title(ui.get_locked(), hide, &text).into());
                     }
                 }
@@ -8153,7 +8161,7 @@ fn start() -> Result<(), slint::PlatformError> {
             return Ok(());
         }
     };
-    store.vault.hide_titles = prefs.hide_locked_titles;
+    store.vault.hide_titles = prefs.lock.hide_titles;
     if let Some(st) = glasslet_shell::paths::state_root() {
         store.pin_recovery(&st.join("memo"));
     }
@@ -8296,7 +8304,7 @@ fn start() -> Result<(), slint::PlatformError> {
         }
         let mut a = app.borrow_mut();
         if !a.scratch && !platform::MOBILE {
-            autostart::set(a.prefs.autostart);
+            autostart::set(a.prefs.general.autostart);
         }
         a.save_prefs();
     }

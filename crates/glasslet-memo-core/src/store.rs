@@ -241,6 +241,10 @@ fn walk(
 
 impl Store {
     /// Open (and create) the data folder.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created.
     pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
         let root = root.into();
         std::fs::create_dir_all(&root)?;
@@ -455,6 +459,10 @@ impl Store {
 
     /// Make a memo in `folder`, its file named by a new id (memos have no
     /// names; see [`Store::save_as`]). Its card takes `card` (place, tint).
+    ///
+    /// # Errors
+    ///
+    /// When the memo file or its board layout cannot be written.
     pub fn create(
         &mut self,
         folder: &str,
@@ -467,6 +475,10 @@ impl Store {
 
     /// [`Store::create`] made at `at_ms` (an import keeps a note's own
     /// date): the id and the file's time say it. None: now.
+    ///
+    /// # Errors
+    ///
+    /// When the memo file or its board layout cannot be written, or a locked board refuses the text.
     pub fn create_at(
         &mut self,
         folder: &str,
@@ -588,6 +600,10 @@ impl Store {
     /// Save a memo's text. A memo that was not UTF-8 is never written. A
     /// locked memo's text (plain, from its window) is locked again with its
     /// key; without an open key nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written, or the memo is locked and its key is not open.
     pub fn write(&mut self, path: &str, text: &str) -> io::Result<()> {
         let text = self.sealed(path, text)?;
         self.write_file(path, &text)
@@ -627,6 +643,10 @@ impl Store {
 
     /// Write `text` locked with the open key, whatever is on disk: a locked
     /// memo's window kept after its file went ("Keep mine").
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written, or the key is not open.
     pub fn write_sealed(&mut self, path: &str, text: &str) -> io::Result<()> {
         let key = self.key_at(path);
         let show = self.show_title(path);
@@ -639,6 +659,10 @@ impl Store {
 
     /// A memo's text to read: a locked memo's opened with the keys open
     /// here.
+    ///
+    /// # Errors
+    ///
+    /// When the memo is not locked by a key that is open, or its text is damaged.
     pub fn plain(&mut self, path: &str) -> Result<String, lock::LockError> {
         let Some(m) = self.get(path) else {
             return Err(lock::LockError::Damaged);
@@ -663,12 +687,20 @@ impl Store {
     /// Lock a memo: its text sealed with the open key, written, read back
     /// and opened again before it counts. On any doubt the plain file goes
     /// back as it was.
+    ///
+    /// # Errors
+    ///
+    /// When no key is open, the memo changed on disk, or the file cannot be written.
     pub fn lock(&mut self, path: &str) -> io::Result<()> {
         self.lock_with(path, None)
     }
 
     /// [`Store::lock`] with the key `key` (`None`: the board's or the
     /// current one).
+    ///
+    /// # Errors
+    ///
+    /// When the key is not open, the memo changed on disk, or the file cannot be written.
     pub fn lock_with(&mut self, path: &str, key: Option<[u8; 16]>) -> io::Result<()> {
         let key = key.or_else(|| self.key_at(path));
         let show = self.show_title(path);
@@ -676,6 +708,10 @@ impl Store {
     }
 
     /// Unlock a memo for good: its plain text written back.
+    ///
+    /// # Errors
+    ///
+    /// When the key is not open, the memo changed on disk meanwhile, or the file cannot be written.
     pub fn unlock(&mut self, path: &str) -> io::Result<()> {
         if !self.get(path).is_some_and(|m| m.locked) {
             return Ok(());
@@ -694,6 +730,10 @@ impl Store {
     /// last read or wrote it: the check and the write happen under the
     /// data folder's write lock, so a sync cannot slip in between.
     /// `Ok(false)` = changed outside, nothing written.
+    ///
+    /// # Errors
+    ///
+    /// When the memo is locked and its key is not open, or the file cannot be written.
     pub fn write_checked(&mut self, path: &str, text: &str) -> io::Result<bool> {
         let text = &self.sealed(path, text)?;
         let _lock = crate::write_lock(&self.root)?;
@@ -716,6 +756,10 @@ impl Store {
     /// there; Windows-safe). The memo itself keeps its id file.
     /// A locked memo is saved as its plain text only with its lock open
     /// (a copy asked for by name, as a share).
+    ///
+    /// # Errors
+    ///
+    /// When there is no such memo, it cannot be opened, or the target file cannot be written.
     pub fn save_as(
         &mut self,
         path: &str,
@@ -738,6 +782,10 @@ impl Store {
 
     /// Rename a memo after its title, if the title no longer matches the
     /// name (a ` (2)` the app added does not count). Its card follows.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be moved.
     pub fn rename_for_title(&mut self, path: &str, fallback: &str) -> io::Result<Option<String>> {
         let Some(m) = self.get(path) else {
             return Ok(None);
@@ -784,12 +832,20 @@ impl Store {
     }
 
     /// Move a memo to another board (folder), under a free name there.
+    ///
+    /// # Errors
+    ///
+    /// When the memo cannot be moved into the folder.
     pub fn move_to(&mut self, path: &str, folder: &str) -> io::Result<String> {
         self.move_to_as(path, folder, false)
     }
 
     /// [`Store::move_to`]; `reseal`: a memo locked with another key goes
     /// into a password board sealed with the board's key (else refused).
+    ///
+    /// # Errors
+    ///
+    /// When the memo cannot be moved into the folder, or cannot be sealed for the target board.
     pub fn move_to_as(&mut self, path: &str, folder: &str, reseal: bool) -> io::Result<String> {
         if parent_of(path) == folder {
             return Ok(path.into());
@@ -858,6 +914,10 @@ impl Store {
     }
 
     /// Open a password board's key with its password.
+    ///
+    /// # Errors
+    ///
+    /// When the board is not locked or the password is wrong.
     pub fn open_board(
         &mut self,
         folder: &str,
@@ -868,6 +928,10 @@ impl Store {
     }
 
     /// Open a password board's key with the recovery key.
+    ///
+    /// # Errors
+    ///
+    /// When the board is not locked or the recovery key is wrong.
     pub fn open_board_by_recovery(
         &mut self,
         folder: &str,
@@ -883,6 +947,10 @@ impl Store {
     /// leaves the board locked (its plain memos lock again later).
     /// Unlocking a password board makes plain its key's memos only (and
     /// needs that key open); memos of other keys stay locked.
+    ///
+    /// # Errors
+    ///
+    /// When the key is not open, a file cannot be sealed, or a file cannot be written.
     pub fn lock_board(&mut self, folder: &str, on: bool) -> io::Result<usize> {
         let denied = |e| io::Error::new(io::ErrorKind::PermissionDenied, e);
         if on && !self.vault.is_open() {
@@ -923,6 +991,10 @@ impl Store {
     /// `board.json` first, then its plain memos locked and its memos of
     /// other open keys (or with a title line) sealed again with `key`.
     /// (done, left): left = memos of keys not open here, or failed.
+    ///
+    /// # Errors
+    ///
+    /// When the key is not open, the board check cannot be written, or a file cannot be written.
     pub fn lock_board_with(&mut self, folder: &str, key: [u8; 16]) -> io::Result<(usize, usize)> {
         let check = self
             .vault
@@ -1071,6 +1143,10 @@ impl Store {
     /// Open, with `password`, the first key of the folder not open yet that
     /// it opens (one Argon2 run per key tried); a key open already that it
     /// opens is returned without a run. [`lock::LockError::Wrong`] when none.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::NoKey` when no key is known here, `LockError::Wrong` when the password opens none.
     pub fn open_by_password(&mut self, password: &str) -> Result<lock::KeyInfo, lock::LockError> {
         let keys = self.key_texts();
         if keys.is_empty() {
@@ -1094,6 +1170,10 @@ impl Store {
     /// Open every key of the folder that the recovery key opens (one
     /// recovery key opens every v2 key; a v1 key has its own). How many
     /// opened; [`lock::LockError::Wrong`] when none.
+    ///
+    /// # Errors
+    ///
+    /// `LockError::NoKey` when no key is known here, `LockError::Wrong` when the recovery key opens none.
     pub fn open_by_recovery(&mut self, recovery: &str) -> Result<usize, lock::LockError> {
         let keys = self.key_texts();
         if keys.is_empty() {
@@ -1154,6 +1234,10 @@ impl Store {
     /// Seal a locked memo again with the open key `key` (split, merge,
     /// password change, moves into a password board). Its old key must be
     /// open; the file must not have changed outside meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// When there is no such memo, the old key is not open, the file changed on disk, or it cannot be written.
     pub fn reseal_as(&mut self, path: &str, key: [u8; 16], show: bool) -> io::Result<()> {
         let denied = |e| io::Error::new(io::ErrorKind::PermissionDenied, e);
         let Some(m) = self.get(path) else {
@@ -1196,6 +1280,10 @@ impl Store {
     /// with the same name, and every memo, memo in the trash and password
     /// board of the old key moved to it. (the new key, done, failed).
     /// Failed files still open by the old password.
+    ///
+    /// # Errors
+    ///
+    /// When the key `id` is not open or the password cannot derive a key.
     pub fn change_password(
         &mut self,
         id: &[u8; 16],
@@ -1368,6 +1456,10 @@ impl Store {
     }
 
     /// Make a board: a folder under `parent`.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created.
     pub fn new_board(&mut self, parent: &str, name: &str, fallback: &str) -> io::Result<String> {
         self.touched = std::time::Instant::now();
         let stem = names::stem_from_title(name, fallback);
@@ -1381,6 +1473,10 @@ impl Store {
     /// Rename a board (its folder) to `name` (made safe and free), keeping
     /// its memos, sub-boards and layout. Returns the new folder path; the
     /// caller moves what it keys by path (settings, open windows).
+    ///
+    /// # Errors
+    ///
+    /// When the board path is unsafe, or the folder cannot be renamed.
     pub fn rename_board(&mut self, folder: &str, name: &str) -> io::Result<String> {
         if folder.is_empty() || !is_safe(folder) {
             return Err(unsafe_path(folder));
@@ -1436,6 +1532,10 @@ impl Store {
 
     /// Move a memo to the trash (`.glasslet/trash/` + its path). No
     /// question asked: the caller offers Undo.
+    ///
+    /// # Errors
+    ///
+    /// When the path is unsafe, the trash cannot be created, or the file cannot be moved.
     pub fn trash(&mut self, path: &str) -> io::Result<Trashed> {
         self.touched = std::time::Instant::now();
         let folder = parent_of(path).to_string();
@@ -1481,6 +1581,10 @@ impl Store {
     /// other files (not memos) stays, with only those (`kept`). Never the
     /// data folder itself (""). The caller offers Undo
     /// ([`Store::untrash_board`]).
+    ///
+    /// # Errors
+    ///
+    /// When the folder is not a known board, or a file in it cannot be moved to the trash.
     pub fn trash_board(&mut self, folder: &str) -> io::Result<TrashedBoard> {
         if folder.is_empty() || !is_safe(folder) || !self.boards.iter().any(|b| b == folder) {
             return Err(unsafe_path(folder));
@@ -1543,6 +1647,10 @@ impl Store {
 
     /// Undo a [`Store::trash_board`]: its folders, layouts and memos back.
     /// Returns each memo that came back: (its old path, its path now).
+    ///
+    /// # Errors
+    ///
+    /// When a path is unsafe, or a folder or layout cannot be written back.
     pub fn untrash_board(&mut self, t: &TrashedBoard) -> io::Result<Vec<(String, String)>> {
         for b in t.boards.iter().rev() {
             if !is_safe(b) {
@@ -1569,6 +1677,10 @@ impl Store {
     }
 
     /// Undo a [`Store::trash`]: back to its place (or a free name there).
+    ///
+    /// # Errors
+    ///
+    /// When the memo cannot be restored or its card cannot be saved.
     pub fn untrash(&mut self, t: &Trashed) -> io::Result<String> {
         let path = self.restore(&t.trash_path)?;
         if let Some(c) = &t.card {
@@ -1607,6 +1719,10 @@ impl Store {
     }
 
     /// Take a memo out of the trash, to its old folder.
+    ///
+    /// # Errors
+    ///
+    /// When the path is unsafe or the file cannot be moved back.
     pub fn restore(&mut self, trash_path: &str) -> io::Result<String> {
         self.touched = std::time::Instant::now();
         if !is_safe(trash_path) {
@@ -1630,6 +1746,10 @@ impl Store {
     }
 
     /// Delete a memo in the trash for good.
+    ///
+    /// # Errors
+    ///
+    /// When the path is unsafe or the file cannot be removed.
     pub fn purge(&mut self, trash_path: &str) -> io::Result<()> {
         self.touched = std::time::Instant::now();
         if !is_safe(trash_path) {
@@ -1642,6 +1762,10 @@ impl Store {
 
     /// A board's layout, read on first use and kept in step with its memos
     /// (new files get a free place, gone files lose their card).
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the layout is inserted just before it is read back.
     pub fn board_mut(&mut self, folder: &str) -> &mut Board {
         // Changed on disk since (a sync, the CLI): read it again first, so
         // a change here lands on top of theirs instead of undoing it.
@@ -1665,6 +1789,10 @@ impl Store {
     }
 
     /// Give every memo of `folder` a card; save if that changed anything.
+    ///
+    /// # Errors
+    ///
+    /// When the layout cannot be written.
     pub fn sync_board(&mut self, folder: &str, tint: &str) -> io::Result<()> {
         let names: Vec<String> = self
             .memos
@@ -1699,6 +1827,11 @@ impl Store {
         !stale.is_empty()
     }
 
+    /// Write a board's layout file from the layout in memory.
+    ///
+    /// # Errors
+    ///
+    /// When the write lock cannot be taken or the layout cannot be written.
     pub fn save_board(&mut self, folder: &str) -> io::Result<()> {
         let _lock = crate::write_lock(&self.root)?;
         self.touched = std::time::Instant::now();
@@ -1723,18 +1856,26 @@ impl Store {
     }
 
     /// Change a memo's card (made at a free place when missing) and save.
-    pub fn update_card(&mut self, path: &str, f: impl FnOnce(&mut Card)) -> io::Result<()> {
+    ///
+    /// # Errors
+    ///
+    /// When the layout cannot be written.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the card is inserted just before it is read back.
+    pub fn update_card(&mut self, path: &str, edit: impl FnOnce(&mut Card)) -> io::Result<()> {
         let folder = parent_of(path).to_string();
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
-        let b = self.board_mut(&folder);
-        if !b.cards.contains_key(&name) {
-            let (x, y) = b.free_spot(4);
-            let z = b.top_z() + 1;
-            let mut c = Card::new(x, y, crate::DEFAULT_TINT);
-            c.z = z;
-            b.cards.insert(name.clone(), c);
+        let board = self.board_mut(&folder);
+        if !board.cards.contains_key(&name) {
+            let (x, y) = board.free_spot(4);
+            let top = board.top_z() + 1;
+            let mut card = Card::new(x, y, crate::DEFAULT_TINT);
+            card.z = top;
+            board.cards.insert(name.clone(), card);
         }
-        f(b.cards.get_mut(&name).expect("just made"));
+        edit(board.cards.get_mut(&name).expect("just made"));
         self.save_board(&folder)
     }
 }
@@ -1753,7 +1894,7 @@ mod tests {
                     "GLASSLET_STATE_DIR",
                     std::env::temp_dir()
                         .join(format!("glasslet-memo-test-state-{}", std::process::id())),
-                )
+                );
             };
         });
         let d = std::env::temp_dir().join(format!(
@@ -1773,52 +1914,61 @@ mod tests {
 
     #[test]
     fn keys_split_merge_and_change() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let a = s.create("", "# 하나\n", "", None).unwrap();
-        let b = s.create("", "# 둘\n", "", None).unwrap();
-        let n = lock::Vault::create_with("one", FAST).unwrap();
-        let rec = n.recovery;
-        s.vault = n.vault;
-        let one = s.vault.current().unwrap();
-        s.lock(&a).unwrap();
-        s.lock(&b).unwrap();
+        let dir = temp();
+        let mut store = Store::open(&dir).unwrap();
+        let first = store.create("", "# 하나\n", "", None).unwrap();
+        let second = store.create("", "# 둘\n", "", None).unwrap();
+        let made = lock::Vault::create_with("one", FAST).unwrap();
+        let rec = made.recovery;
+        store.vault = made.vault;
+        let one = store.vault.current().unwrap();
+        store.lock(&first).unwrap();
+        store.lock(&second).unwrap();
         // Split: b gets its own password; one recovery key for both.
-        let two = s.vault.new_key_with("two", "카드", false, FAST).unwrap().id;
-        assert_eq!(s.reseal_to(std::slice::from_ref(&b), two), (1, 0));
-        assert!(lock::Vault::with_password("one", &disk(&s, &b)).is_err());
-        assert!(lock::Vault::with_password("two", &disk(&s, &b)).is_ok());
-        assert!(lock::Vault::with_recovery(&rec, &disk(&s, &b)).is_ok());
-        let uses = s.key_uses();
+        let two = store
+            .vault
+            .new_key_with("two", "카드", false, FAST)
+            .unwrap()
+            .id;
+        assert_eq!(store.reseal_to(std::slice::from_ref(&second), two), (1, 0));
+        assert!(lock::Vault::with_password("one", &disk(&store, &second)).is_err());
+        assert!(lock::Vault::with_password("two", &disk(&store, &second)).is_ok());
+        assert!(lock::Vault::with_recovery(&rec, &disk(&store, &second)).is_ok());
+        let uses = store.key_uses();
         assert_eq!(uses.len(), 2);
         assert!(uses.iter().any(|u| u.info.name == "카드" && u.memos == 1));
         // A new password for key one: a new key id, a's file moves to it.
-        s.trash(&a).unwrap();
-        let (k, done, failed) = s.change_password_with(&one, "uno", false, FAST).unwrap();
+        store.trash(&first).unwrap();
+        let (newkey, done, failed) = store
+            .change_password_with(&one, "uno", false, FAST)
+            .unwrap();
         assert_eq!((done, failed), (1, 0));
-        assert_ne!(k.id, one);
-        let t = &s.trash_list()[0].text;
-        assert!(lock::Vault::with_password("uno", t).is_ok());
-        assert!(lock::Vault::with_password("one", t).is_err());
+        assert_ne!(newkey.id, one);
+        let text = &store.trash_list()[0].text;
+        assert!(lock::Vault::with_password("uno", text).is_ok());
+        assert!(lock::Vault::with_password("one", text).is_err());
         // Merge: b back under the new key.
-        assert_eq!(s.reseal_to(std::slice::from_ref(&b), k.id), (1, 0));
-        assert!(lock::Vault::with_password("uno", &disk(&s, &b)).is_ok());
+        assert_eq!(
+            store.reseal_to(std::slice::from_ref(&second), newkey.id),
+            (1, 0)
+        );
+        assert!(lock::Vault::with_password("uno", &disk(&store, &second)).is_ok());
         // Hide one key: its memos shut, the other key stays open.
-        s.vault.forget(&k.id);
-        assert!(s.plain(&b).is_err());
+        store.vault.forget(&newkey.id);
+        assert!(store.plain(&second).is_err());
         // The app's prompts: a password opens its own key only; the
         // recovery key opens them all.
-        assert!(s.has_v2_key());
+        assert!(store.has_v2_key());
         assert!(matches!(
-            s.open_by_password("x"),
+            store.open_by_password("x"),
             Err(lock::LockError::Wrong)
         ));
-        assert_eq!(s.open_by_password("uno").unwrap().id, k.id);
-        assert!(s.plain(&b).is_ok());
-        s.vault = lock::Vault::default();
-        assert_eq!(s.open_by_recovery(&rec).unwrap(), 1);
-        assert!(s.vault.is_key_open(&k.id));
-        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(store.open_by_password("uno").unwrap().id, newkey.id);
+        assert!(store.plain(&second).is_ok());
+        store.vault = lock::Vault::default();
+        assert_eq!(store.open_by_recovery(&rec).unwrap(), 1);
+        assert!(store.vault.is_key_open(&newkey.id));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1831,11 +1981,7 @@ mod tests {
         let plain = s.create("금고", "# 은행\n1234", "", None).unwrap();
         let other = s.create("", "# 다른\nx", "", None).unwrap();
         s.lock(&other).unwrap();
-        let key = s
-            .vault
-            .new_key_with("board", "금고", false, FAST)
-            .unwrap()
-            .id;
+        let key = s.vault.new_key_with("b", "금고", false, FAST).unwrap().id;
         assert_eq!(s.lock_board_with("금고", key).unwrap(), (1, 0));
         // Its memos: the board key, no title line.
         let t = disk(&s, &plain);
@@ -1863,7 +2009,7 @@ mod tests {
         assert!(o.create("금고", "x", "", None).is_err());
         assert!(o.move_to(&app_memo, "금고").is_err());
         assert!(o.open_board("금고", "app").is_err());
-        o.open_board("금고", "board").unwrap();
+        o.open_board("금고", "b").unwrap();
         assert!(!o.board_shut("금고"));
         assert_eq!(o.plain(&plain).unwrap(), "# 은행\n1234");
         // A memo of another key put there from outside: shown as such.
@@ -1967,7 +2113,7 @@ mod tests {
         let text = "# 제목\r\n  *굵게 아님*  \n\n- [ ] 할 일\n끝에 공백   ";
         let p = s.create("", text, "Untitled", None).unwrap();
         // Named by an id, not by its title.
-        assert!(p.ends_with(".md") && !p.contains("제목"));
+        assert!(Path::new(&p).extension().is_some_and(|e| e == "md") && !p.contains("제목"));
         assert_eq!(std::fs::read(d.join(&p)).unwrap(), text.as_bytes());
         assert!(
             s.scan().is_empty(),
@@ -2162,64 +2308,69 @@ mod tests {
         let back = s.untrash(&t).unwrap();
         assert_eq!(back, p);
         assert_eq!(s.card(&p).unwrap().tint, "azalea");
-        assert!(s.trash_list().is_empty());
+        assert_eq!(s.trash_list().len(), 0);
         let t = s.trash(&p).unwrap();
         s.purge(&t.trash_path).unwrap();
-        assert!(s.trash_list().is_empty());
+        assert_eq!(s.trash_list().len(), 0);
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn trash_board_and_undo() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let b = s.new_board("", "업무", "Board").unwrap();
-        let sub = s.new_board(&b, "회의", "Board").unwrap();
-        let empty = s.new_board(&b, "빈 판", "Board").unwrap();
-        let p = s
-            .create(&b, "할 일", "Untitled", Some(Card::new(3.0, 4.0, "azalea")))
+        let dir = temp();
+        let mut store = Store::open(&dir).unwrap();
+        let board = store.new_board("", "업무", "Board").unwrap();
+        let sub = store.new_board(&board, "회의", "Board").unwrap();
+        let empty = store.new_board(&board, "빈 판", "Board").unwrap();
+        let p = store
+            .create(
+                &board,
+                "할 일",
+                "Untitled",
+                Some(Card::new(3.0, 4.0, "azalea")),
+            )
             .unwrap();
-        let q = s.create(&sub, "안건", "Untitled", None).unwrap();
-        let outside = s.create("", "밖", "Untitled", None).unwrap();
-        s.board_mut(&b).bg = "ocean".into();
-        s.save_board(&b).unwrap();
-        assert_eq!(s.board_size(&b), (2, 2));
-        assert!(s.trash_board("").is_err(), "the data folder itself");
-        let t = s.trash_board(&b).unwrap();
+        let q = store.create(&sub, "안건", "Untitled", None).unwrap();
+        let outside = store.create("", "밖", "Untitled", None).unwrap();
+        store.board_mut(&board).bg = "ocean".into();
+        store.save_board(&board).unwrap();
+        assert_eq!(store.board_size(&board), (2, 2));
+        assert!(store.trash_board("").is_err(), "the data folder itself");
+        let t = store.trash_board(&board).unwrap();
         assert!(!t.kept);
-        assert!(!d.join(&b).exists(), "folder left");
-        assert!(s.boards == vec![String::new()]);
-        assert_eq!(s.memos.len(), 1);
-        assert!(s.get(&outside).is_some());
-        assert_eq!(s.trash_list().len(), 2);
+        assert!(!dir.join(&board).exists(), "folder left");
+        assert_eq!(store.boards, vec![String::new()]);
+        assert_eq!(store.memos.len(), 1);
+        assert!(store.get(&outside).is_some());
+        assert_eq!(store.trash_list().len(), 2);
         // Undo: folders (the empty one too), colour, places and memos.
-        assert_eq!(s.untrash_board(&t).unwrap().len(), 2);
-        assert!(s.get(&p).is_some() && s.get(&q).is_some());
-        assert!(s.boards.contains(&empty));
-        assert_eq!(s.board_mut(&b).bg, "ocean");
-        assert_eq!(s.card(&p).unwrap().tint, "azalea");
-        assert!(s.trash_list().is_empty());
+        assert_eq!(store.untrash_board(&t).unwrap().len(), 2);
+        assert!(store.get(&p).is_some() && store.get(&q).is_some());
+        assert!(store.boards.contains(&empty));
+        assert_eq!(store.board_mut(&board).bg, "ocean");
+        assert_eq!(store.card(&p).unwrap().tint, "azalea");
+        assert_eq!(store.trash_list().len(), 0);
         // A file the app does not list keeps its folder.
-        std::fs::write(d.join(&sub).join("사진.png"), b"png").unwrap();
-        let t = s.trash_board(&b).unwrap();
+        std::fs::write(dir.join(&sub).join("사진.png"), b"png").unwrap();
+        let t = store.trash_board(&board).unwrap();
         assert!(t.kept);
-        assert!(d.join(&sub).join("사진.png").exists());
-        assert!(!d.join(&p).exists());
-        let _ = std::fs::remove_dir_all(&d);
+        assert!(dir.join(&sub).join("사진.png").exists());
+        assert!(!dir.join(&p).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn move_between_boards() {
-        let d = temp();
-        let mut s = Store::open(&d).unwrap();
-        let b = s.new_board("", "업무", "Board").unwrap();
-        let p = s
+        let dir = temp();
+        let mut store = Store::open(&dir).unwrap();
+        let board = store.new_board("", "업무", "Board").unwrap();
+        let moved = store
             .create("", "회의", "Untitled", Some(Card::new(0.0, 0.0, "ocean")))
             .unwrap();
-        let q = s.move_to(&p, &b).unwrap();
-        assert_eq!(q, format!("업무/{p}"));
-        assert!(s.card(&q).is_some() && s.card(&p).is_none());
-        let _ = std::fs::remove_dir_all(&d);
+        let q = store.move_to(&moved, &board).unwrap();
+        assert_eq!(q, format!("업무/{moved}"));
+        assert!(store.card(&q).is_some() && store.card(&moved).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

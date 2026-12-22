@@ -29,6 +29,10 @@ pub const DEFAULT_TINT: &str = "autumn";
 /// Write via a unique temporary file and rename (glasslet-shell's, shared
 /// with the CLI and every app: two writers never share a temporary file;
 /// Windows retries a held file).
+///
+/// # Errors
+///
+/// When the temporary file cannot be written or moved over `path`.
 pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     glasslet_shell::paths::write_atomic(path, text)
 }
@@ -97,6 +101,10 @@ pub fn write_lock_dir(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Take [`write_lock_dir`] (waits up to two seconds).
+///
+/// # Errors
+///
+/// When the lock is not free within the timeout, or the lock file cannot be made.
 pub fn write_lock(root: &std::path::Path) -> std::io::Result<glasslet_shell::paths::DirLock> {
     glasslet_shell::paths::DirLock::acquire_with_timeout(
         &write_lock_dir(root),

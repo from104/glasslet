@@ -65,14 +65,32 @@ pub struct Geometry {
     pub size: Option<(u32, u32)>,
 }
 
+/// What the app does by itself.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Prefs {
-    /// "" = the system's.
-    pub lang: String,
+pub struct GeneralPrefs {
     /// Start at login, memo windows where they were.
     pub autostart: bool,
     /// Rename a memo's file when its title changes.
     pub rename_with_title: bool,
+}
+
+/// How locked memos close again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LockPrefs {
+    /// Locked memos close again after this many minutes without use; 0 =
+    /// open until Memo quits (docs/MEMO-LOCK-DESIGN.md).
+    pub after: u32,
+    /// Locked memos write no title line (MEMO-LOCK-DESIGN §9.2).
+    pub hide_titles: bool,
+    /// Locked memos close when the screen locks (§9.4).
+    pub on_screen_lock: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    /// "" = the system's.
+    pub lang: String,
+    pub general: GeneralPrefs,
     /// How a memo shows: "live" (rendered; the pressed line edited as its
     /// source in place), "auto" (source while focused, rendered when not),
     /// "source" or "render".
@@ -81,13 +99,7 @@ pub struct Prefs {
     pub data_dir: String,
     /// Animations (off = instant, for those who prefer less motion).
     pub motion: bool,
-    /// Locked memos close again after this many minutes without use; 0 =
-    /// open until Memo quits (docs/MEMO-LOCK-DESIGN.md).
-    pub lock_after: u32,
-    /// Locked memos write no title line (MEMO-LOCK-DESIGN §9.2).
-    pub hide_locked_titles: bool,
-    /// Locked memos close when the screen locks (§9.4).
-    pub lock_on_screen_lock: bool,
+    pub lock: LockPrefs,
     pub list: Geometry,
     /// The list window was open at quit: it opens again at the start, with
     /// the memos and boards.
@@ -113,14 +125,18 @@ impl Default for Prefs {
     fn default() -> Self {
         Prefs {
             lang: String::new(),
-            autostart: true,
-            rename_with_title: true,
+            general: GeneralPrefs {
+                autostart: true,
+                rename_with_title: true,
+            },
             view: "live".into(),
             data_dir: String::new(),
             motion: true,
-            lock_after: 5,
-            hide_locked_titles: false,
-            lock_on_screen_lock: true,
+            lock: LockPrefs {
+                after: 5,
+                hide_titles: false,
+                on_screen_lock: true,
+            },
             list: Geometry::default(),
             list_open: false,
             list_folded: Vec::new(),
@@ -134,16 +150,16 @@ impl Default for Prefs {
     }
 }
 
-fn geom_from(v: Option<&Value>) -> Geometry {
-    let Some(o) = v.and_then(Value::as_object) else {
+fn geom_from(value: Option<&Value>) -> Geometry {
+    let Some(o) = value.and_then(Value::as_object) else {
         return Geometry::default();
     };
-    let i = |k: &str| o.get(k).and_then(Value::as_i64);
-    let pos = match (i("x"), i("y")) {
+    let int = |key: &str| o.get(key).and_then(Value::as_i64);
+    let pos = match (int("x"), int("y")) {
         (Some(x), Some(y)) => Some((to_int::<i32>(x), to_int::<i32>(y))),
         _ => None,
     };
-    let size = match (i("w"), i("h")) {
+    let size = match (int("w"), int("h")) {
         (Some(w), Some(h)) if w > 0 && h > 0 => Some((to_int::<u32>(w), to_int::<u32>(h))),
         _ => None,
     };
@@ -167,105 +183,28 @@ impl Prefs {
             return Prefs::default();
         };
         let mut p = Prefs::default();
-        let s =
+        let string =
             |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
-        let b = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_bool);
-        p.lang = s(&o, "lang").unwrap_or_default();
-        p.autostart = b(&o, "autostart").unwrap_or(true);
-        p.rename_with_title = b(&o, "renameWithTitle").unwrap_or(true);
-        p.view = s(&o, "view")
+        let flag = |o: &Map<String, Value>, k: &str| o.get(k).and_then(Value::as_bool);
+        p.lang = string(&o, "lang").unwrap_or_default();
+        p.general.autostart = flag(&o, "autostart").unwrap_or(true);
+        p.general.rename_with_title = flag(&o, "renameWithTitle").unwrap_or(true);
+        p.view = string(&o, "view")
             .filter(|v| matches!(v.as_str(), "live" | "auto" | "source" | "render"))
             .unwrap_or_else(|| "live".into());
-        p.data_dir = s(&o, "dataDir").unwrap_or_default();
-        p.motion = b(&o, "motion").unwrap_or(true);
-        p.lock_after = o
+        p.data_dir = string(&o, "dataDir").unwrap_or_default();
+        p.motion = flag(&o, "motion").unwrap_or(true);
+        p.lock.after = o
             .get("lockAfter")
             .and_then(Value::as_u64)
             .map_or(5, |m| m.min(24 * 60) as u32);
-        p.hide_locked_titles = b(&o, "hideLockedTitles").unwrap_or(false);
-        p.lock_on_screen_lock = b(&o, "lockOnScreenLock").unwrap_or(true);
-        p.show_tips = b(&o, "showTips");
-        p.list = geom_from(o.get("list"));
-        p.list_open = o
-            .get("list")
-            .and_then(|v| v.get("open"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        p.list_folded = o
-            .get("list")
-            .and_then(|v| v.get("folded"))
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        p.list_tint = o
-            .get("list")
-            .and_then(|v| v.get("tint"))
-            .and_then(Value::as_str)
-            .and_then(glasslet_shell::tint::canonical)
-            .unwrap_or("grey")
-            .into();
-        p.list_alpha = o
-            .get("list")
-            .and_then(|v| v.get("alpha"))
-            .and_then(Value::as_f64)
-            .map(|a| a.clamp(0.5, 1.0));
-        let board_of = |v: &Value| BoardPrefs {
-            geom: geom_from(Some(v)),
-            alpha: v
-                .get("alpha")
-                .and_then(Value::as_f64)
-                .map(|a| a.clamp(0.5, 1.0)),
-            on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
-            open: v.get("open").and_then(Value::as_bool).unwrap_or(false),
-        };
-        if let Some(Value::Object(m)) = o.get("boards") {
-            for (k, v) in m {
-                p.boards.insert(k.clone(), board_of(v));
-            }
-        }
-        // Before 12-02 there was one board window ("board", its folder).
-        if let Some(v) = o.get("board")
-            && let Some(f) = v
-                .get("folder")
-                .and_then(Value::as_str)
-                .filter(|f| !f.is_empty())
-        {
-            p.boards.entry(f.to_string()).or_insert_with(|| board_of(v));
-        }
-        if let Some(Value::Object(m)) = o.get("memos") {
-            for (k, v) in m {
-                let g = geom_from(Some(v));
-                p.memos.insert(
-                    k.clone(),
-                    MemoPrefs {
-                        state: WinState::from_name(
-                            v.get("state").and_then(Value::as_str).unwrap_or("float"),
-                        ),
-                        pos: g.pos,
-                        size: g.size,
-                        on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
-                        alpha: v
-                            .get("alpha")
-                            .and_then(Value::as_f64)
-                            .map(|a| a.clamp(0.5, 1.0)),
-                        monitor: match (
-                            v.get("mon").and_then(Value::as_str),
-                            v.get("mx").and_then(Value::as_f64),
-                            v.get("my").and_then(Value::as_f64),
-                        ) {
-                            (Some(n), Some(x), Some(y)) => Some((n.to_string(), (x, y))),
-                            _ => None,
-                        },
-                    },
-                );
-            }
-        }
-        for k in [
+        p.lock.hide_titles = flag(&o, "hideLockedTitles").unwrap_or(false);
+        p.lock.on_screen_lock = flag(&o, "lockOnScreenLock").unwrap_or(true);
+        p.show_tips = flag(&o, "showTips");
+        p.read_list(&o);
+        p.read_boards(&o);
+        p.read_memos(&o);
+        for key in [
             "v",
             "lang",
             "autostart",
@@ -282,10 +221,107 @@ impl Prefs {
             "boards",
             "memos",
         ] {
-            o.remove(k);
+            o.remove(key);
         }
         p.other = o;
         p
+    }
+
+    /// The list window's place, state, folds and look.
+    fn read_list(&mut self, o: &Map<String, Value>) {
+        self.list = geom_from(o.get("list"));
+        self.list_open = o
+            .get("list")
+            .and_then(|v| v.get("open"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        self.list_folded = o
+            .get("list")
+            .and_then(|v| v.get("folded"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.list_tint = o
+            .get("list")
+            .and_then(|v| v.get("tint"))
+            .and_then(Value::as_str)
+            .and_then(glasslet_shell::tint::canonical)
+            .unwrap_or("grey")
+            .into();
+        self.list_alpha = o
+            .get("list")
+            .and_then(|v| v.get("alpha"))
+            .and_then(Value::as_f64)
+            .map(|a| a.clamp(0.5, 1.0));
+    }
+
+    /// Each board's window, the pre-12-02 single one included.
+    fn read_boards(&mut self, o: &Map<String, Value>) {
+        let board_of = |v: &Value| BoardPrefs {
+            geom: geom_from(Some(v)),
+            alpha: v
+                .get("alpha")
+                .and_then(Value::as_f64)
+                .map(|a| a.clamp(0.5, 1.0)),
+            on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+            open: v.get("open").and_then(Value::as_bool).unwrap_or(false),
+        };
+        if let Some(Value::Object(m)) = o.get("boards") {
+            for (k, v) in m {
+                self.boards.insert(k.clone(), board_of(v));
+            }
+        }
+        // Before 12-02 there was one board window ("board", its folder).
+        if let Some(v) = o.get("board")
+            && let Some(f) = v
+                .get("folder")
+                .and_then(Value::as_str)
+                .filter(|f| !f.is_empty())
+        {
+            self.boards
+                .entry(f.to_string())
+                .or_insert_with(|| board_of(v));
+        }
+    }
+
+    /// Each memo window's place and state.
+    fn read_memos(&mut self, o: &Map<String, Value>) {
+        if let Some(Value::Object(map)) = o.get("memos") {
+            for (path, entry) in map {
+                let geom = geom_from(Some(entry));
+                self.memos.insert(
+                    path.clone(),
+                    MemoPrefs {
+                        state: WinState::from_name(
+                            entry
+                                .get("state")
+                                .and_then(Value::as_str)
+                                .unwrap_or("float"),
+                        ),
+                        pos: geom.pos,
+                        size: geom.size,
+                        on_top: entry.get("onTop").and_then(Value::as_bool).unwrap_or(false),
+                        alpha: entry
+                            .get("alpha")
+                            .and_then(Value::as_f64)
+                            .map(|a| a.clamp(0.5, 1.0)),
+                        monitor: match (
+                            entry.get("mon").and_then(Value::as_str),
+                            entry.get("mx").and_then(Value::as_f64),
+                            entry.get("my").and_then(Value::as_f64),
+                        ) {
+                            (Some(name), Some(x), Some(y)) => Some((name.to_string(), (x, y))),
+                            _ => None,
+                        },
+                    },
+                );
+            }
+        }
     }
 
     #[must_use]
@@ -293,14 +329,17 @@ impl Prefs {
         let mut o = self.other.clone();
         o.insert("v".into(), json!(1));
         o.insert("lang".into(), json!(self.lang));
-        o.insert("autostart".into(), json!(self.autostart));
-        o.insert("renameWithTitle".into(), json!(self.rename_with_title));
+        o.insert("autostart".into(), json!(self.general.autostart));
+        o.insert(
+            "renameWithTitle".into(),
+            json!(self.general.rename_with_title),
+        );
         o.insert("view".into(), json!(self.view));
         o.insert("dataDir".into(), json!(self.data_dir));
         o.insert("motion".into(), json!(self.motion));
-        o.insert("lockAfter".into(), json!(self.lock_after));
-        o.insert("hideLockedTitles".into(), json!(self.hide_locked_titles));
-        o.insert("lockOnScreenLock".into(), json!(self.lock_on_screen_lock));
+        o.insert("lockAfter".into(), json!(self.lock.after));
+        o.insert("hideLockedTitles".into(), json!(self.lock.hide_titles));
+        o.insert("lockOnScreenLock".into(), json!(self.lock.on_screen_lock));
         if let Some(b) = self.show_tips {
             o.insert("showTips".into(), json!(b));
         }
@@ -377,7 +416,10 @@ mod tests {
     fn round_trip() {
         let mut p = Prefs {
             lang: "ko".into(),
-            autostart: false,
+            general: GeneralPrefs {
+                autostart: false,
+                rename_with_title: true,
+            },
             ..Prefs::default()
         };
         p.list = Geometry {
@@ -400,7 +442,7 @@ mod tests {
             },
         );
         p.boards.insert("집".into(), BoardPrefs::default());
-        p.list_folded = vec!["".into(), "업무".into()];
+        p.list_folded = vec![String::new(), "업무".into()];
         p.memos.insert(
             "a.md".into(),
             MemoPrefs {

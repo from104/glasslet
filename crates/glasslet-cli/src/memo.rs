@@ -69,7 +69,7 @@ pub fn set_hide_titles(opts: &GlobalOpts, hide: bool) -> CliResult<()> {
         }
         Err(e) => return Err(CliError::err(format!("{}: {e}", f.display()))),
     };
-    p.hide_locked_titles = hide;
+    p.lock.hide_titles = hide;
     glasslet_memo_core::write_atomic(&f, &p.to_json())
         .map_err(|e| CliError::err(format!("{}: {e}", f.display())))
 }

@@ -4,7 +4,7 @@ name: ci
 # release.yml calls this for a tag whose commit has no green run.
 on:
   push:
-    branches: [devel, claude/project-thread-y551dr] # TEMPORARY
+    branches: [devel]
     paths-ignore: ['*.md', 'docs/**', 'skills/**']
   pull_request:
   workflow_dispatch:

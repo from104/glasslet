@@ -104,10 +104,15 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Clock: after the window loses and regains focus, open tips miss Esc (since 0.4.4, fixed after 0.4.5; the other four apps were fine)
 - [x] Release steps 8 to 9: tag and publish (2026-12-20), one-line install (clean Ubuntu container, 0.4.5), site text and key guide for 0.4.5. Skill unchanged, pin stays v0.4.3
 
-## 0.4.6: fixes after 0.4.5 (2026-12-22)
+## 0.4.6: fixes after 0.4.5 (2026-12-23)
 - [x] Keyboard focus lost right after a dialog, menu or sheet opened (all five apps)
 - [x] Todo: Tab and Shift+Tab make and undo a subtask, also while Korean is being composed (container, fcitx5 hangul)
 - [x] Day: moves between Google calendars use `events.move` and keep a change made on Google meanwhile. Accounts added outside the window are seen
+- [x] Saves on their own thread (all five apps): the window froze on a busy disk
+- [x] Calc: first window height on a low screen
+- [x] Memo: typed text lost in a memo the CLI or the sync changed, in a new memo whose window came late, and in an empty memo after a visit to another window
+- [ ] Memo: after leaving and coming back to a memo with text, letters and Ctrl+N do nothing until a line is clicked
+- [x] Test code cut to half (735 → 382 tests)
 - [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`
 - [x] Release steps 1 to 6: version, docs, CI test build (2c4d23e), install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync on a real account, move an event between calendars

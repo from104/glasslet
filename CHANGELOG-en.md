@@ -8,9 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.4.6] 2026-12-22
+## [0.4.6] 2026-12-23
 
-Changes since 0.4.5. Fixed: Esc and other keys lost right after a dialog opened, the 403 on moving an event between Google calendars, and accounts added outside the window not being seen. Tab makes a subtask in Todo. Code cleanup (clippy pedantic, split modules). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+Changes since 0.4.5. Fixed: Esc and other keys lost right after a dialog opened, the 403 on moving an event between Google calendars, and accounts added outside the window not being seen, windows of all five apps freezing on a busy disk, text typed in Memo going nowhere, and Calc's first height on a low screen. Tab makes a subtask in Todo. Code cleanup (clippy pedantic, split modules). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
 Checked on: packages from the release CI test build (2c4d23e), installed and driven (`docs/E2E-TEST.md`). deb in Ubuntu containers (Korean and English, 89/89 each), rpm in Fedora containers (sway 89/89, KWin 16/16), Flatpak in a separate installation (five apps start, Calc 12×3=36, Todo N saves), MSI in a Windows 11 VM (install, five apps start, CLI, Todo typing saved), five APKs built with the release key in an Android API 35 emulator (no failure). Tab in Todo while Korean is composed: UNIM in the Windows VM and fcitx5 in a Linux container. The built-in Google client is in the deb, Flatpak, MSI and APKs. Not checked: sync and moving events between calendars on a real Google account, real phones and Windows PCs, real GNOME and KDE sessions.
 

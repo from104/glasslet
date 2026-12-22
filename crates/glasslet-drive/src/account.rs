@@ -147,6 +147,15 @@ pub fn id_of(email: &str) -> String {
     format!("g{}", &h[..12])
 }
 
+/// Which of Todo's syncs are on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TodoSync {
+    /// Todo's tasks through Drive (TODO-SYNC-DESIGN).
+    pub todo: bool,
+    /// Todo with Google Tasks through the Drive account.
+    pub gtasks: bool,
+}
+
 /// `sync.json`: the accounts, which one Drive syncs through, which parts
 /// sync. No secrets. Unknown keys are kept (a newer app's).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -159,10 +168,7 @@ pub struct Config {
     pub memos: bool,
     /// Every app's settings and histories (SUITE-SYNC-DESIGN).
     pub settings: bool,
-    /// Todo's tasks through Drive (TODO-SYNC-DESIGN).
-    pub todo: bool,
-    /// Todo with Google Tasks through the Drive account.
-    pub gtasks: bool,
+    pub todo_sync: TodoSync,
     /// The Drive account's scopes (written for older apps).
     pub scopes: Vec<String>,
     /// Every account on this PC, in the order added.
@@ -289,8 +295,7 @@ impl Config {
             email,
             memos,
             settings,
-            todo,
-            gtasks,
+            todo_sync: TodoSync { todo, gtasks },
             scopes,
             accounts,
             drive,
@@ -373,8 +378,8 @@ impl Config {
             ("email", json!(d.map_or("", |a| a.email.as_str()))),
             ("memos", json!(self.memos)),
             ("settings", json!(self.settings)),
-            ("todo", json!(self.todo)),
-            ("gtasks", json!(self.gtasks && d.is_some())),
+            ("todo", json!(self.todo_sync.todo)),
+            ("gtasks", json!(self.todo_sync.gtasks && d.is_some())),
             ("scopes", json!(d.map(Account::scopes).unwrap_or_default())),
             ("accounts", Value::Array(accounts)),
             ("drive", json!(self.drive)),
@@ -412,7 +417,7 @@ impl Config {
         self.scopes = d.as_ref().map(Account::scopes).unwrap_or_default();
         if d.is_none() {
             self.drive.clear();
-            self.gtasks = false;
+            self.todo_sync.gtasks = false;
         }
     }
 
@@ -471,7 +476,7 @@ impl Config {
     pub fn tasks_accounts(&self) -> Vec<&Account> {
         let mut v: Vec<&Account> = self
             .drive_account()
-            .filter(|_| self.gtasks)
+            .filter(|_| self.todo_sync.gtasks)
             .into_iter()
             .collect();
         v.extend(
@@ -993,47 +998,46 @@ fn remove_locked(p: &Paths, id: &str, then: &dyn Fn(&Paths)) -> Result<Removed, 
 /// # Errors
 ///
 /// When the keychain or `sync.json` cannot be written.
-pub fn remove_with(p: &Paths, v: &dyn Vault, id: &str) -> Result<Removed, String> {
+pub fn remove_with(p: &Paths, vault: &dyn Vault, id: &str) -> Result<Removed, String> {
     // The tokens go first: a stop halfway leaves a row that asks to sign in
     // again, never a token no row knows of (agy implementation audit #8).
-    let c = Config::load(p);
-    let a = c
+    let current = Config::load(p);
+    let account = current
         .account(id)
         .ok_or_else(|| format!("no Google account {id} on this PC"))?;
     // One the keychain keeps stops it here, the row still there to try
     // again (agy implementation audit #8).
-    for k in &a.keys {
-        v.delete(&k.k)?;
+    for key in &account.keys {
+        vault.delete(&key.k)?;
     }
-    let (r, keys) = Config::update(p, |c| {
-        let Some(a) = c.account(id).cloned() else {
+    let (mut removed, keys) = Config::update(p, |cfg| {
+        let Some(gone) = cfg.account(id).cloned() else {
             return Err(format!("no Google account {id} on this PC"));
         };
-        let was_drive = c.drive == a.id;
-        c.accounts.retain(|x| x.id != a.id);
+        let was_drive = cfg.drive == gone.id;
+        cfg.accounts.retain(|row| row.id != gone.id);
         if was_drive {
-            c.drive.clear();
+            cfg.drive.clear();
             // The mirror is the sign-in's: it never outlives it (agy 2차 #5a).
-            c.gtasks = false;
+            cfg.todo_sync.gtasks = false;
         }
         Ok((
             Removed {
-                email: a.email.clone(),
+                email: gone.email.clone(),
                 was_drive,
                 kept: Vec::new(),
             },
-            a.keys,
+            gone.keys,
         ))
     })??;
     // A key a sign-in added meanwhile: the row is gone, so one the
     // keychain keeps is told (Removed::kept).
-    let mut r = r;
-    for k in keys.iter().filter(|k| !a.keys.contains(k)) {
-        if let Err(e) = v.delete(&k.k) {
-            r.kept.push(e);
+    for key in keys.iter().filter(|key| !account.keys.contains(key)) {
+        if let Err(e) = vault.delete(&key.k) {
+            removed.kept.push(e);
         }
     }
-    Ok(r)
+    Ok(removed)
 }
 
 /// Makes `id` the Drive account (GOOGLE-ACCOUNTS-DESIGN §4.1). It needs
@@ -1060,7 +1064,7 @@ pub fn set_drive(p: &Paths, id: &str, then: &dyn Fn(&Paths, &str, &str)) -> Resu
         if old == id {
             return Ok(old);
         }
-        let was_on = c.gtasks;
+        let was_on = c.todo_sync.gtasks;
         let new_on = c.account(id).is_some_and(|a| a.tasks);
         if let Some(o) = c.account_mut(&old) {
             o.tasks = was_on;
@@ -1068,7 +1072,7 @@ pub fn set_drive(p: &Paths, id: &str, then: &dyn Fn(&Paths, &str, &str)) -> Resu
         if let Some(n) = c.account_mut(id) {
             n.tasks = false;
         }
-        c.gtasks = new_on;
+        c.todo_sync.gtasks = new_on;
         c.drive = id.to_string();
         Ok(old)
     })??;
@@ -1097,14 +1101,14 @@ pub fn sign_out(p: &Paths, then: &dyn Fn(&Paths)) -> Result<(), String> {
             Config::update(p, |c| {
                 c.drive.clear();
                 c.google = false;
-                c.gtasks = false;
+                c.todo_sync.gtasks = false;
             })?;
             then(p);
             Ok(())
         }
         Some(a) => remove_locked(p, &a.id, then).map(|_| ()),
         None => {
-            Config::update(p, |c| c.gtasks = false)?;
+            Config::update(p, |c| c.todo_sync.gtasks = false)?;
             then(p);
             Ok(())
         }
@@ -1313,11 +1317,11 @@ mod tests {
         )
         .unwrap();
         let c = Config::load(&p);
-        assert!(c.google && c.memos && c.settings && !c.todo);
+        assert!(c.google && c.memos && c.settings && !c.todo_sync.todo);
         assert_eq!(c.email, "a@b");
         let mut c = c;
         c.extra.insert("future".into(), json!(3));
-        c.todo = true;
+        c.todo_sync.todo = true;
         c.save(&p).unwrap();
         let d = Config::load(&p);
         assert_eq!(d, c);
@@ -1440,7 +1444,7 @@ mod tests {
             ("A@x.com", SECRET_KEY),
             "the token stays where it is: nothing to move"
         );
-        assert!(c.gtasks && !c.memos);
+        assert!(c.todo_sync.gtasks && !c.memos);
         // Saving writes the list; reading it gives the same.
         c.save(&p).unwrap();
         assert_eq!(Config::load(&p), c);
@@ -1519,41 +1523,41 @@ mod tests {
     fn signing_in_adds_once_and_never_replaces_another_account() {
         let p = scratch("add");
         let v = Mem::default();
-        let a = record(
+        let first = record(
             &p,
             &v,
             &For::Drive,
             &came("a@x.com", "ra", &[SCOPE_APPDATA, SCOPE_TASKS]),
         )
         .unwrap();
-        assert!(a.added && a.drive && !a.other);
-        let b = record(&p, &v, &For::New, &came("B@y.org", "rb", &["cal"])).unwrap();
-        assert!(b.added && !b.drive && b.email == "b@y.org");
+        assert!(first.added && first.drive && !first.other);
+        let second = record(&p, &v, &For::New, &came("B@y.org", "rb", &["cal"])).unwrap();
+        assert!(second.added && !second.drive && second.email == "b@y.org");
         // The same account again: one row, the new token, the old key gone.
         let b2 = record(&p, &v, &For::New, &came("b@y.org", "rb2", &["cal", "t"])).unwrap();
-        assert!(!b2.added && b2.id == b.id);
+        assert!(!b2.added && b2.id == second.id);
         let c = Config::load(&p);
         assert_eq!(c.accounts.len(), 2);
-        // Under a new key (a live key is never overwritten); the old one is gone.
-        let keys = &c.account(&b.id).unwrap().keys;
+        // Under first new key (first live key is never overwritten); the old one is gone.
+        let keys = &c.account(&second.id).unwrap().keys;
         assert_eq!(keys.len(), 1);
         assert_eq!(v.get(&keys[0].k).unwrap().as_deref(), Some("rb2"));
-        assert_eq!(v.get(&format!("google-{}", b.id)).unwrap(), None);
+        assert_eq!(v.get(&format!("google-{}", second.id)).unwrap(), None);
         // "Sign A in again" that comes back as B: A untouched.
         let wrong = record(
             &p,
             &v,
-            &For::Account(a.id.clone()),
+            &For::Account(first.id.clone()),
             &came("b@y.org", "rb3", &["cal"]),
         )
         .unwrap();
-        assert!(wrong.other && wrong.id == b.id);
+        assert!(wrong.other && wrong.id == second.id);
         assert_eq!(
-            v.get(&format!("google-{}", a.id)).unwrap().as_deref(),
+            v.get(&format!("google-{}", first.id)).unwrap().as_deref(),
             Some("ra")
         );
         let c = Config::load(&p);
-        assert_eq!(c.drive, a.id, "the Drive account stays");
+        assert_eq!(c.drive, first.id, "the Drive account stays");
         assert_eq!(
             (c.email.as_str(), c.google),
             ("a@x.com", true),
@@ -1565,7 +1569,7 @@ mod tests {
                 .unwrap()
                 .other
         );
-        assert_eq!(Config::load(&p).drive, a.id);
+        assert_eq!(Config::load(&p).drive, first.id);
         // No email, no token: nothing recorded.
         assert!(record(&p, &v, &For::New, &came("", "r", &[])).is_err());
         assert!(record(&p, &v, &For::New, &came("c@z", "", &[])).is_err());
@@ -1577,33 +1581,33 @@ mod tests {
     fn keys_by_scope_and_a_sign_in_joins_them() {
         let p = scratch("keys");
         let v = Mem::default();
-        let a = record(
+        let first = record(
             &p,
             &v,
             &For::Drive,
             &came("a@x.com", "ra", &[SCOPE_APPDATA]),
         )
         .unwrap();
-        // Day's older calendar sign-in of the same account: a second key.
+        // Day's older calendar sign-in of the same account: first second key.
         assert_eq!(
             adopt(&p, &v, "A@x.com", "rday", &["cal".into()], "day").unwrap(),
-            a.id
+            first.id
         );
-        // Of an account not here: a new account.
-        let n = adopt(&p, &v, "n@w.net", "rn", &["cal".into()], "day").unwrap();
+        // Of an account not here: first new account.
+        let added = adopt(&p, &v, "n@w.net", "rn", &["cal".into()], "day").unwrap();
         let c = Config::load(&p);
-        let acc = c.account(&a.id).unwrap();
+        let acc = c.account(&first.id).unwrap();
         assert_eq!(
             acc.key_for("cal").unwrap().k,
-            format!("google-{}-day", a.id)
+            format!("google-{}-day", first.id)
         );
         assert_eq!(
             acc.key_for(SCOPE_APPDATA).unwrap().k,
-            format!("google-{}", a.id)
+            format!("google-{}", first.id)
         );
-        assert!(acc.has("cal") && c.account(&n).is_some_and(|x| x.has("cal")));
+        assert!(acc.has("cal") && c.account(&added).is_some_and(|x| x.has("cal")));
         // Scopes asked for A: Drive's, A's (calendar included), who.
-        let s = scopes_for(&c, &For::Account(a.id.clone()), &[]);
+        let s = scopes_for(&c, &For::Account(first.id.clone()), &[]);
         for x in [SCOPE_APPDATA, "cal", "openid", "email"] {
             assert!(s.iter().any(|y| y == x), "{x} in {s:?}");
         }
@@ -1621,13 +1625,13 @@ mod tests {
         record(
             &p,
             &v,
-            &For::Account(a.id.clone()),
+            &For::Account(first.id.clone()),
             &came("a@x.com", "ra2", &[SCOPE_APPDATA, "cal"]),
         )
         .unwrap();
         let c = Config::load(&p);
-        assert_eq!(c.account(&a.id).unwrap().keys.len(), 1);
-        assert_eq!(v.get(&format!("google-{}-day", a.id)).unwrap(), None);
+        assert_eq!(c.account(&first.id).unwrap().keys.len(), 1);
+        assert_eq!(v.get(&format!("google-{}-day", first.id)).unwrap(), None);
         let _ = std::fs::remove_dir_all(&p.config_root);
     }
 
@@ -1676,14 +1680,14 @@ mod tests {
     fn removing_and_switching_the_drive_account() {
         let p = scratch("rm");
         let v = Mem::default();
-        let a = record(
+        let first = record(
             &p,
             &v,
             &For::Drive,
             &came("a@x.com", "ra", &[SCOPE_APPDATA, SCOPE_TASKS]),
         )
         .unwrap();
-        let b = record(
+        let second = record(
             &p,
             &v,
             &For::New,
@@ -1691,8 +1695,8 @@ mod tests {
         )
         .unwrap();
         Config::update(&p, |c| {
-            c.gtasks = true;
-            c.account_mut(&b.id).unwrap().tasks = true;
+            c.todo_sync.gtasks = true;
+            c.account_mut(&second.id).unwrap().tasks = true;
         })
         .unwrap();
         assert_eq!(
@@ -1701,34 +1705,38 @@ mod tests {
                 .iter()
                 .map(|x| x.id.clone())
                 .collect::<Vec<_>>(),
-            [a.id.clone(), b.id.clone()]
+            [first.id.clone(), second.id.clone()]
         );
         // Switching: both mirrors off.
         Config::update(&p, |c| {
-            c.gtasks = false;
-            c.account_mut(&b.id).unwrap().tasks = false;
-            c.drive = b.id.clone();
+            c.todo_sync.gtasks = false;
+            c.account_mut(&second.id).unwrap().tasks = false;
+            c.drive = second.id.clone();
         })
         .unwrap();
         let c = Config::load(&p);
         assert_eq!((c.email.as_str(), c.tasks_accounts().len()), ("b@y.org", 0));
         // Removing the Drive account: Drive sync off, its token gone, A stays.
-        let r = remove_with(&p, &v, &b.id).unwrap();
+        let r = remove_with(&p, &v, &second.id).unwrap();
         assert!(r.was_drive);
         let c = Config::load(&p);
         assert!(!c.google && c.drive.is_empty() && c.accounts.len() == 1);
-        assert_eq!(v.get(&format!("google-{}", b.id)).unwrap(), None);
+        assert_eq!(v.get(&format!("google-{}", second.id)).unwrap(), None);
         assert!(remove_with(&p, &v, "nobody").is_err());
         // A token the keychain will not delete: the row stays to try again.
         Config::update(&p, |c| {
-            c.account_mut(&a.id).unwrap().keys.push(Key {
-                k: "google-a-stuck".into(),
+            c.account_mut(&first.id).unwrap().keys.push(Key {
+                k: "google-first-stuck".into(),
                 scopes: vec![],
             });
         })
         .unwrap();
-        assert!(remove_with(&p, &v, &a.id).unwrap_err().contains("locked"));
-        assert!(Config::load(&p).account(&a.id).is_some());
+        assert!(
+            remove_with(&p, &v, &first.id)
+                .unwrap_err()
+                .contains("locked")
+        );
+        assert!(Config::load(&p).account(&first.id).is_some());
         let _ = std::fs::remove_dir_all(&p.config_root);
     }
 

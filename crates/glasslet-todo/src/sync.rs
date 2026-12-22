@@ -87,7 +87,7 @@ impl Sync {
             let c = Config::load(p);
             let st = glasslet_todo_sync::State::load(&service::state_dir(p));
             s.google = c.google;
-            s.on = c.google && c.todo;
+            s.on = c.google && c.todo_sync.todo;
             s.email = c.email;
             s.last_ok = st.last_ok;
             s.error = st.last_error;
@@ -325,12 +325,12 @@ fn take_config(s: &mut Sync, c: &Config) {
     if s.email != c.email || s.google != c.google {
         s.auth = false;
     }
-    if c.google && c.todo && !s.on {
+    if c.google && c.todo_sync.todo && !s.on {
         s.next = 0; // the first sync now
     }
     s.google = c.google;
-    s.on = c.google && c.todo;
-    s.gtasks = c.google && c.gtasks;
+    s.on = c.google && c.todo_sync.todo;
+    s.gtasks = c.google && c.todo_sync.gtasks;
     s.email.clone_from(&c.email);
 }
 
@@ -1044,7 +1044,10 @@ mod tests {
         };
         let c = Config {
             google: true,
-            todo: true,
+            todo_sync: glasslet_todo_sync::glasslet_drive::TodoSync {
+                todo: true,
+                ..Default::default()
+            },
             email: "bob@example.com".into(),
             ..Config::default()
         };

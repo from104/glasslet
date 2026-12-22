@@ -1063,7 +1063,7 @@ fn turning_on_needs_the_scope_and_off_keeps_the_pairs() {
     let s = service::status(&p);
     assert!(s.on && s.scope && s.only == Some(vec!["L1".to_string()]));
     assert!(
-        !glasslet_drive::Config::load(&p).todo,
+        !glasslet_drive::Config::load(&p).todo_sync.todo,
         "the mirror runs without Todo's Drive sync (S9)"
     );
     service::set_on(&p, false, &[]).unwrap();
@@ -1206,14 +1206,19 @@ fn the_mirror_runs_only_after_a_clean_drive_round() {
     use crate::engine::Report as R;
     let c = glasslet_drive::Config {
         google: true,
-        todo: true,
-        gtasks: true,
+        todo_sync: glasslet_drive::TodoSync {
+            todo: true,
+            gtasks: true,
+        },
         ..glasslet_drive::Config::default()
     };
     assert!(crate::service::mirror_may_run(&c, &R::default()));
     assert!(!crate::service::mirror_may_run(
         &glasslet_drive::Config {
-            gtasks: false,
+            todo_sync: glasslet_drive::TodoSync {
+                gtasks: false,
+                ..c.todo_sync
+            },
             ..c.clone()
         },
         &R::default()
@@ -2485,7 +2490,7 @@ fn refused_scope_is_forgotten_when_the_mirror_turns_off() {
             super::SCOPE,
         ],
     );
-    c.gtasks = true;
+    c.todo_sync.gtasks = true;
     c.save(&p).unwrap();
     service::set_off_for(&p, None, "refused").unwrap();
     let s = service::status(&p);

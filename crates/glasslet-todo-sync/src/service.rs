@@ -59,7 +59,7 @@ pub fn status(p: &Paths) -> Status {
     let s = account::status(p);
     let st = State::load(&state_dir(p));
     Status {
-        on: s.config.google && s.config.todo,
+        on: s.config.google && s.config.todo_sync.todo,
         email: s.config.email,
         signed_in: s.signed_in,
         has_client: s.has_client,
@@ -74,7 +74,7 @@ pub fn status(p: &Paths) -> Status {
 /// Turns Todo's part of Drive sync on or off (the sign-in stays).
 pub fn set_on(p: &Paths, on: bool) -> Result<(), String> {
     let mut c = Config::load(p);
-    c.todo = on;
+    c.todo_sync.todo = on;
     c.save(p)
 }
 
@@ -113,7 +113,7 @@ pub fn sync_all(
     if !c.google {
         return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
     }
-    if !c.todo && !c.gtasks && !c.accounts.iter().any(|a| a.tasks) {
+    if !c.todo_sync.todo && !c.todo_sync.gtasks && !c.accounts.iter().any(|a| a.tasks) {
         return Err("Google Drive sync of tasks is off (glasslet-cli todo sync on)".into());
     }
     let roots = roots(p).ok_or("no data folder")?;
@@ -141,14 +141,14 @@ pub fn sync_all(
         d: glasslet_google::drive::Drive::with_source(&t, Box::new(source), now),
         clock: &t,
     };
-    let mut r = if c.todo {
+    let mut r = if c.todo_sync.todo {
         drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account)
     } else {
         Report::default()
     };
     let mut m = None;
     if mirror_may_run(&c, &r) {
-        let remote: Option<&mut dyn Remote> = if c.todo { Some(&mut d) } else { None };
+        let remote: Option<&mut dyn Remote> = if c.todo_sync.todo { Some(&mut d) } else { None };
         let mr = crate::gtasks::service::run(
             p,
             &roots,
@@ -158,7 +158,7 @@ pub fn sync_all(
             allow_deletes,
         );
         r.changed |= mr.changed_here;
-        if mr.changed_here && c.todo {
+        if mr.changed_here && c.todo_sync.todo {
             let r2 = drive_round(
                 p,
                 &roots,
@@ -191,7 +191,7 @@ pub fn sync_all(
 /// from stale pairs or tasks.
 #[must_use]
 pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
-    (c.gtasks || c.accounts.iter().any(|a| a.tasks))
+    (c.todo_sync.gtasks || c.accounts.iter().any(|a| a.tasks))
         && r.ok()
         && r.frozen.is_empty()
         && !r.join
@@ -363,7 +363,7 @@ impl glasslet_drive::Part for TodoPart {
         "todo"
     }
     fn on(&self, c: &Config) -> bool {
-        c.todo || c.gtasks
+        c.todo_sync.todo || c.todo_sync.gtasks
     }
     fn clear(&self, p: &Paths) {
         clear(p);

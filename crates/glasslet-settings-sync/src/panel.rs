@@ -645,7 +645,7 @@ impl Panel {
         {
             u.push(word(lang, "Calendar"));
         }
-        if (a.id == self.config.drive && self.config.gtasks)
+        if (a.id == self.config.drive && self.config.todo_sync.gtasks)
             || (a.id != self.config.drive && a.tasks)
         {
             u.push(word(lang, "Google Tasks"));
@@ -1541,7 +1541,7 @@ mod tests {
         let p = scratch("rows");
         let a_id = add(&p, "a@b", true);
         let c_id = add(&p, "c@d", false);
-        set_flag(&p, |c| c.gtasks = true).unwrap();
+        set_flag(&p, |c| c.todo_sync.gtasks = true).unwrap();
         let a = Panel::with_fakes(Some(p), fake_in, fake_remove);
         let r = a.head("ko", 120_000, &Shown::Synced(0), false, false);
         let want: Vec<String> = [

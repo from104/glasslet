@@ -14,13 +14,29 @@ runs:
       with:
         components: clippy
 
+    # The packages come from our cache: the runners' apt mirror sometimes takes
+    # minutes for 14 MB. A new package list needs a new key.
+    - uses: actions/cache@v4
+      if: runner.os == 'Linux'
+      id: debs
+      with:
+        path: ~/debs
+        key: debs-ubuntu-22.04-1
     - name: Linux build dependencies
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        opts="-o Acquire::Retries=5 -o Acquire::http::Timeout=20"
-        sudo apt-get $opts update
-        sudo apt-get $opts install -y --no-install-recommends libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6
+        if [ "${{ steps.debs.outputs.cache-hit }}" != true ] || ! sudo dpkg -i ~/debs/*.deb >/dev/null; then
+          opts="-o Acquire::Retries=5 -o Acquire::http::Timeout=20"
+          mkdir -p ~/debs/partial
+          sudo apt-get $opts update
+          sudo apt-get $opts -o Dir::Cache::archives="$HOME/debs" install -y --no-install-recommends libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6
+          sudo rm -rf ~/debs/partial ~/debs/lock
+          sudo chown -R "$USER" ~/debs
+        fi
+        # yeslogic-fontconfig-sys watches this whole folder; with the time of
+        # the installation Cargo would compile Slint and every app again.
+        sudo find /usr/lib/x86_64-linux-gnu -exec touch -h -d 2000-01-01 {} +
 
     # The runner's own disk (D:) is much faster than C:, where the tests'
     # temp files go; lld links faster than link.exe.

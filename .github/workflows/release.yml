@@ -104,6 +104,14 @@ jobs:
         run: |
           if [ -z "$CLIENT" ]; then echo "::error::the GLASSLET_GOOGLE_CLIENT_JSON secret is not set"; exit 1; fi
           mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
+      # Flathub once took 20 minutes for the runtime. The key is the month, so
+      # the runtime and its Rust are never older than that.
+      - id: month
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/flatpak
+          key: flatpak-kde6.10-rust25.08-${{ steps.month.outputs.month }}
       - name: Flatpak tools, runtime and Rust SDK
         run: |
           sudo apt-get update

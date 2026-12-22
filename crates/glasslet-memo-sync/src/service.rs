@@ -76,6 +76,10 @@ pub fn status(p: &Paths) -> Status {
 }
 
 /// Signs in to Google (the Suite's one sign-in) and turns memo sync on.
+///
+/// # Errors
+///
+/// A message when the sign-in fails or the config cannot be saved.
 pub fn sign_in(
     p: &Paths,
     client_text: Option<&str>,
@@ -90,6 +94,10 @@ pub fn sign_in(
 }
 
 /// [`sign_in`] that ends as soon as `cancel` is set.
+///
+/// # Errors
+///
+/// A message when the sign-in fails, is cancelled, or the config cannot be saved.
 pub fn sign_in_until(
     p: &Paths,
     client_text: Option<&str>,
@@ -106,6 +114,10 @@ pub fn sign_in_until(
 
 /// Turns Drive sync off and forgets the sign-in on this PC (for every
 /// app: it is one sign-in). Nothing on Drive or in the data folder changes.
+///
+/// # Errors
+///
+/// A message when the sign-in cannot be forgotten.
 pub fn sign_out(p: &Paths) -> Result<(), String> {
     let state = State::file(&p.state);
     account::sign_out(&p.suite(), &|_| {
@@ -114,6 +126,10 @@ pub fn sign_out(p: &Paths) -> Result<(), String> {
 }
 
 /// Sync the data folder `root` with Drive now.
+///
+/// # Errors
+///
+/// A message when sync is off, no one is signed in, the lock is held, or the sync fails.
 pub fn sync_now(p: &Paths, root: &Path, allow_deletes: bool) -> Result<Report, String> {
     let sp = p.suite();
     let c = Config::load(&sp);
@@ -175,6 +191,10 @@ pub struct Moved {
 /// Copy the data folder `from` into `to` (any folder another program
 /// syncs), check every copy by reading it back, and only then point Memo's
 /// settings at `to` (MEMO-SYNC-DESIGN §8). `from` is never changed.
+///
+/// # Errors
+///
+/// A message when `to` is inside `from`, or a file cannot be copied or read back, or the setting cannot be saved.
 pub fn move_folder(p: &Paths, from: &Path, to: &Path) -> Result<Moved, String> {
     let canon = |x: &Path| std::fs::canonicalize(x).unwrap_or_else(|_| x.to_path_buf());
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
@@ -256,6 +276,10 @@ fn copy_tree(from: &Path, to: &Path, rel: &Path, m: &mut Moved) -> Result<(), St
 /// come back or double. Returns where it went; `None` when `dir` held
 /// nothing. Refused when `dir` and `keep` (the folder in use) are the same
 /// folder or one holds the other, by any path to it.
+///
+/// # Errors
+///
+/// A message when `dir` and `keep` are the same folder or one holds the other, or `dir` cannot be moved.
 pub fn set_aside(dir: &Path, keep: &Path) -> Result<Option<std::path::PathBuf>, String> {
     let busy = match std::fs::read_dir(dir) {
         Ok(mut r) => r.next().is_some(),
@@ -291,6 +315,11 @@ pub fn set_aside(dir: &Path, keep: &Path) -> Result<Option<std::path::PathBuf>, 
     Ok(Some(to))
 }
 
+/// Point Memo's settings at the data folder `dir`.
+///
+/// # Errors
+///
+/// A message when the settings file cannot be written.
 pub fn set_data_dir(p: &Paths, dir: &Path) -> Result<(), String> {
     let file = p.config.join("settings.json");
     let mut prefs = std::fs::read_to_string(&file)

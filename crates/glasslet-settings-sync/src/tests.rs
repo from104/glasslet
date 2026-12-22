@@ -112,30 +112,31 @@ fn a_new_pc_takes_the_settings_and_keeps_its_window() {
 
 #[test]
 fn both_pcs_keep_what_each_changed() {
-    let b = base("both");
-    let d = Fake::new();
-    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
-    a.set(|p| p.tint = 1);
-    a.sync(&d);
-    c.sync(&d);
-    a.set(|p| p.look.key_hints = true);
-    c.set(|p| p.show_tips = false);
-    a.sync(&d);
-    c.sync(&d);
-    a.sync(&d);
-    assert!(a.prefs().look.key_hints && c.prefs().look.key_hints);
-    assert!(!a.prefs().show_tips && !c.prefs().show_tips);
-    assert_eq!(a.prefs().tint, 1);
+    let dir = base("both");
+    let drive = Fake::new();
+    let (pc_a, pc_c) = (Pc::new(&dir, "a"), Pc::new(&dir, "c"));
+    pc_a.set(|p| p.tint = 1);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
+    pc_a.set(|p| p.look.key_hints = true);
+    pc_c.set(|p| p.show_tips = false);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
+    pc_a.sync(&drive);
+    assert!(pc_a.prefs().look.key_hints && pc_c.prefs().look.key_hints);
+    assert!(!pc_a.prefs().show_tips && !pc_c.prefs().show_tips);
+    assert_eq!(pc_a.prefs().tint, 1);
     // An app that does not know a key (older) does not delete it elsewhere.
-    let f = a.cfg.join("calc/settings.json");
+    let f = pc_a.cfg.join("calc/settings.json");
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
     v.as_object_mut().unwrap().remove("radix");
     std::fs::write(&f, serde_json::to_string(&v).unwrap()).unwrap();
-    a.sync(&d);
-    c.sync(&d);
-    let cv: Value =
-        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap())
-            .unwrap();
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
+    let cv: Value = serde_json::from_str(
+        &std::fs::read_to_string(pc_c.cfg.join("calc/settings.json")).unwrap(),
+    )
+    .unwrap();
     assert!(cv.get("radix").is_some());
 }
 
@@ -170,50 +171,52 @@ fn histories_merge_by_entry_with_each_pcs_ids() {
 
 #[test]
 fn shared_settings_sync_and_unreadable_files_are_left_alone() {
-    let b = base("shared");
-    let d = Fake::new();
-    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
+    let dir = base("shared");
+    let drive = Fake::new();
+    let (pc_a, pc_c) = (Pc::new(&dir, "a"), Pc::new(&dir, "c"));
     std::fs::write(
-        a.cfg.join("shared.json"),
+        pc_a.cfg.join("shared.json"),
         r#"{"week_start":"sun","h24":true}"#,
     )
     .unwrap();
-    a.sync(&d);
-    c.sync(&d);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
     let v: Value =
-        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("shared.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(pc_c.cfg.join("shared.json")).unwrap())
+            .unwrap();
     assert_eq!(v["week_start"], "sun");
-    std::fs::write(c.cfg.join("shared.json"), "not json").unwrap();
-    let r = c.sync(&d);
+    std::fs::write(pc_c.cfg.join("shared.json"), "not json").unwrap();
+    let r = pc_c.sync(&drive);
     assert_eq!(r.skipped, vec!["shared.json".to_string()]);
     assert_eq!(
-        std::fs::read_to_string(c.cfg.join("shared.json")).unwrap(),
+        std::fs::read_to_string(pc_c.cfg.join("shared.json")).unwrap(),
         "not json"
     );
 }
 
 #[test]
 fn memo_keeps_its_window_places() {
-    let b = base("memo");
-    let d = Fake::new();
-    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
-    std::fs::create_dir_all(a.cfg.join("memo")).unwrap();
-    std::fs::create_dir_all(c.cfg.join("memo")).unwrap();
+    let dir = base("memo");
+    let drive = Fake::new();
+    let (pc_a, pc_c) = (Pc::new(&dir, "a"), Pc::new(&dir, "c"));
+    std::fs::create_dir_all(pc_a.cfg.join("memo")).unwrap();
+    std::fs::create_dir_all(pc_c.cfg.join("memo")).unwrap();
     std::fs::write(
-        a.cfg.join("memo/settings.json"),
+        pc_a.cfg.join("memo/settings.json"),
         r#"{"lang":"en","view":"live","list":{"x":1,"tint":"ocean"},"memos":{"a.md":{"x":5}}}"#,
     )
     .unwrap();
     std::fs::write(
-        c.cfg.join("memo/settings.json"),
+        pc_c.cfg.join("memo/settings.json"),
         r#"{"lang":"ko","list":{"x":900,"tint":"grey"},"memos":{"b.md":{"x":7}}}"#,
     )
     .unwrap();
-    a.sync(&d);
-    c.sync(&d);
-    let v: Value =
-        serde_json::from_str(&std::fs::read_to_string(c.cfg.join("memo/settings.json")).unwrap())
-            .unwrap();
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
+    let v: Value = serde_json::from_str(
+        &std::fs::read_to_string(pc_c.cfg.join("memo/settings.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(v["lang"], "en");
     assert_eq!(v["list"]["tint"], "ocean");
     assert_eq!(v["list"]["x"], 900);
@@ -222,33 +225,33 @@ fn memo_keeps_its_window_places() {
 
 #[test]
 fn day_and_todo_sync_their_choices_and_keep_this_pcs() {
-    let b = base("daytodo");
-    let d = Fake::new();
-    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
-    for pc in [&a, &c] {
+    let dir = base("daytodo");
+    let drive = Fake::new();
+    let (pc_a, pc_c) = (Pc::new(&dir, "a"), Pc::new(&dir, "c"));
+    for pc in [&pc_a, &pc_c] {
         std::fs::create_dir_all(pc.cfg.join("day")).unwrap();
         std::fs::create_dir_all(pc.cfg.join("todo")).unwrap();
     }
-    std::fs::write(a.cfg.join("day/settings.json"), r#"{"v":1,"lang":"en","tint":"ocean","lunar":2,"minutes":30,"alpha":0.6,"onTop":true,"data_dir":"/a/day","view":"list","hidden":["c1"]}"#).unwrap();
+    std::fs::write(pc_a.cfg.join("day/settings.json"), r#"{"v":1,"lang":"en","tint":"ocean","lunar":2,"minutes":30,"alpha":0.6,"onTop":true,"data_dir":"/a/day","view":"list","hidden":["c1"]}"#).unwrap();
     std::fs::write(
-        a.cfg.join("todo/settings.json"),
+        pc_a.cfg.join("todo/settings.json"),
         r#"{"v":1,"lang":"en","new_bottom":true,"remind":"-1h","data_dir":"/a/todo"}"#,
     )
     .unwrap();
     std::fs::write(
-        c.cfg.join("day/settings.json"),
+        pc_c.cfg.join("day/settings.json"),
         r#"{"v":1,"lang":"ko","alpha":0.9,"data_dir":"/c/day","view":"month","hidden":[]}"#,
     )
     .unwrap();
     std::fs::write(
-        c.cfg.join("todo/settings.json"),
+        pc_c.cfg.join("todo/settings.json"),
         r#"{"v":1,"lang":"ko","data_dir":"/c/todo"}"#,
     )
     .unwrap();
-    a.sync(&d);
-    c.sync(&d);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
     let read = |f: &str| -> Value {
-        serde_json::from_str(&std::fs::read_to_string(c.cfg.join(f)).unwrap()).unwrap()
+        serde_json::from_str(&std::fs::read_to_string(pc_c.cfg.join(f)).unwrap()).unwrap()
     };
     let day = read("day/settings.json");
     assert_eq!(
@@ -283,7 +286,7 @@ fn day_and_todo_sync_their_choices_and_keep_this_pcs() {
     );
     assert_eq!(todo["data_dir"], "/c/todo");
     // What is on Drive has none of a's own values.
-    let mut r = d.clone();
+    let mut r = drive.clone();
     for f in r.list().unwrap() {
         let text = r.download(&f.id).unwrap();
         assert!(
@@ -293,15 +296,16 @@ fn day_and_todo_sync_their_choices_and_keep_this_pcs() {
     }
     // c changes a choice; a takes it, keeps its glass.
     std::fs::write(
-        c.cfg.join("todo/settings.json"),
+        pc_c.cfg.join("todo/settings.json"),
         r#"{"v":1,"lang":"ko","new_bottom":true,"remind":"-1h","data_dir":"/c/todo"}"#,
     )
     .unwrap();
-    c.sync(&d);
-    a.sync(&d);
-    let todo: Value =
-        serde_json::from_str(&std::fs::read_to_string(a.cfg.join("todo/settings.json")).unwrap())
-            .unwrap();
+    pc_c.sync(&drive);
+    pc_a.sync(&drive);
+    let todo: Value = serde_json::from_str(
+        &std::fs::read_to_string(pc_a.cfg.join("todo/settings.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         (todo["lang"].as_str(), todo["data_dir"].as_str()),
         (Some("ko"), Some("/a/todo"))
@@ -334,26 +338,27 @@ fn following_the_system_language_is_no_endless_change() {
 
 #[test]
 fn two_uploads_at_once_lose_no_key() {
-    let b = base("race");
-    let d = Fake::new();
-    let (a, c) = (Pc::new(&b, "a"), Pc::new(&b, "c"));
-    a.set(|p| p.tint = 1);
-    a.sync(&d);
-    c.sync(&d);
+    let dir = base("race");
+    let drive = Fake::new();
+    let (pc_a, pc_c) = (Pc::new(&dir, "a"), Pc::new(&dir, "c"));
+    pc_a.set(|p| p.tint = 1);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
     // Both change a different key; a's upload lands, then c's lands over
     // the version before it (c never saw a's).
-    a.set(|p| p.look.key_hints = true);
-    let before_c = std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap();
-    a.sync(&d);
+    pc_a.set(|p| p.look.key_hints = true);
+    let before_c = std::fs::read_to_string(pc_c.cfg.join("calc/settings.json")).unwrap();
+    pc_a.sync(&drive);
     {
-        let mut r = d.clone();
-        let (id, old) =
-            d.0.borrow()
-                .files
-                .iter()
-                .find(|(_, (f, _))| f.name == "cfg/calc/settings.json")
-                .map(|(k, (_, t))| (k.clone(), t.clone()))
-                .unwrap();
+        let mut r = drive.clone();
+        let (id, old) = drive
+            .0
+            .borrow()
+            .files
+            .iter()
+            .find(|(_, (f, _))| f.name == "cfg/calc/settings.json")
+            .map(|(k, (_, t))| (k.clone(), t.clone()))
+            .unwrap();
         let _ = old;
         let mut p = Prefs::default();
         p.merge_json(&before_c).unwrap();
@@ -366,15 +371,15 @@ fn two_uploads_at_once_lose_no_key() {
         )]);
         r.update(&id, None, &h, Some(&proj)).unwrap();
     }
-    a.sync(&d);
-    c.sync(&d);
-    a.sync(&d);
+    pc_a.sync(&drive);
+    pc_c.sync(&drive);
+    pc_a.sync(&drive);
     assert!(
-        a.prefs().look.key_hints && !a.prefs().show_tips,
+        pc_a.prefs().look.key_hints && !pc_a.prefs().show_tips,
         "a lost a key"
     );
     assert!(
-        c.prefs().look.key_hints && !c.prefs().show_tips,
+        pc_c.prefs().look.key_hints && !pc_c.prefs().show_tips,
         "c lost a key"
     );
 }

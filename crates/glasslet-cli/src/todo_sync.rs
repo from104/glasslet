@@ -108,7 +108,7 @@ fn now(p: &Paths, allow: bool, join: bool, opts: &GlobalOpts) -> CliResult<()> {
     if let Some(c) = &r.clock {
         return Err(CliError::err(c.clone()));
     }
-    if r.join {
+    if r.halt.join {
         return Err(CliError::err(
             "another Google account: run again with --join-account to join this PC's tasks with it",
         ));

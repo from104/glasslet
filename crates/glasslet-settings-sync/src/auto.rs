@@ -11,6 +11,7 @@
 //! [`Plan`] decides (pure, tested); [`Auto`] watches the files, reads
 //! sync.json and runs the sync on a thread.
 
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, SystemTime};
@@ -162,18 +163,18 @@ pub fn watched(app: &str) -> Vec<&'static Doc> {
 
 /// One run, as the app's thread does it.
 #[must_use]
-pub fn run_once(p: &Paths) -> Outcome {
-    let c = Config::load(p);
-    if !c.google || !c.settings {
+pub fn run_once(paths: &Paths) -> Outcome {
+    let config = Config::load(paths);
+    if !config.google || !config.settings {
         return Outcome::Off;
     }
-    let Ok(_lock) = account::lock(p) else {
+    let Ok(_lock) = account::lock(paths) else {
         return Outcome::Busy;
     };
-    let t = glasslet_google::http::Ureq::default();
+    let net = glasslet_google::http::Ureq::default();
     let now = glasslet_shell::time::now_ms();
-    let mut d = match account::drive(p, &t, now) {
-        Ok(d) => d,
+    let mut drive = match account::drive(paths, &net, now) {
+        Ok(drive) => drive,
         Err(Need::Off) => return Outcome::Off,
         Err(Need::SignIn) => return Outcome::Auth,
         Err(Need::Error(e)) => {
@@ -183,24 +184,24 @@ pub fn run_once(p: &Paths) -> Outcome {
             };
         }
     };
-    let r = crate::sync(
-        &p.config_root,
-        &p.state("settings"),
+    let report = crate::sync(
+        &paths.config_root,
+        &paths.state("settings"),
         DOCS,
-        &mut d,
-        &c.email,
+        &mut drive,
+        &config.email,
         now,
     );
-    if r.auth {
+    if report.auth {
         Outcome::Auth
-    } else if r.ok() {
+    } else if report.ok() {
         Outcome::Done {
-            wrote: !r.down.is_empty(),
+            wrote: !report.down.is_empty(),
         }
     } else {
         Outcome::Failed {
-            offline: r.offline,
-            error: r.errors.join("; "),
+            offline: report.offline,
+            error: report.errors.join("; "),
         }
     }
 }
@@ -346,7 +347,6 @@ impl Auto {
         let key = format!("{}#{:?}", c.email, self.stamps.last().copied().flatten());
         self.who = (c.google && c.settings).then_some(key);
         // Only the synced part counts: a moved window is not a change.
-        use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for (d, f) in self.docs.iter().zip(&files) {
             std::fs::read_to_string(f)
@@ -486,7 +486,7 @@ mod tests {
         p.by_hand();
         assert!(p.tick(2_000, 7, ME, false), "sync now runs through it");
         p.done(3_000, &Outcome::Done { wrote: false }, 7);
-        assert!(run(&mut p, 4_000, 3_000 + 2 * EVERY, 7, ME).is_empty());
+        assert_eq!(run(&mut p, 4_000, 3_000 + 2 * EVERY, 7, ME).len(), 0);
         p.paused = false;
         assert!(
             p.tick(3_000 + 2 * EVERY, 7, ME, false),
@@ -522,7 +522,7 @@ mod tests {
         let mut p = Plan::default();
         p.tick(0, 1, ME, false);
         p.done(1_000, &Outcome::Done { wrote: true }, 2);
-        assert!(run(&mut p, 2_000, 60_000, 2, ME).is_empty());
+        assert_eq!(run(&mut p, 2_000, 60_000, 2, ME).len(), 0);
     }
 
     #[test]
@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn signed_out_or_off_skips_quietly_and_runs_once_on() {
         let mut p = Plan::default();
-        assert!(run(&mut p, 0, 30_000, 1, None).is_empty());
+        assert_eq!(run(&mut p, 0, 30_000, 1, None).len(), 0);
         assert!(
             !p.tick(31_000, 2, None, false),
             "a change while off is not kept"

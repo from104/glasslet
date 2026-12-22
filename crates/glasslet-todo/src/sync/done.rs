@@ -94,13 +94,13 @@ fn set_state(a: &mut App, r: &Report, auth: bool, m_err: Option<&str>, manual: b
             1,
             "",
         );
-    } else if (r.join || r.blocked.is_some()) && !a.confirm.is_empty() {
+    } else if (r.halt.join || r.blocked.is_some()) && !a.confirm.is_empty() {
         // Another question is open: this one comes again at the next run.
         a.sync.error = r.blocked.clone().unwrap_or_default();
-    } else if r.join {
+    } else if r.halt.join {
         a.sync.error = r.blocked.clone().unwrap_or_default();
         ask_join(a);
-    } else if let (Some(b), true) = (&r.blocked, r.can_allow) {
+    } else if let (Some(b), true) = (&r.blocked, r.halt.can_allow) {
         a.sync.error.clone_from(b);
         let text = deletes_text(r, b);
         a.confirm = "sync-deletes".into();
@@ -236,7 +236,7 @@ fn tasks_on(app: &Shared, who: Option<String>, r: Result<(), String>) {
 /// The question before a stopped sync goes on: the many tasks to the
 /// trash when that is the stop, else the stop's own words.
 fn deletes_text(r: &Report, why: &str) -> String {
-    if r.trash_stop {
+    if r.halt.trash_stop {
         tf(
             "This sync sends {} tasks to the trash.",
             &[&r.to_trash.to_string()],
@@ -312,7 +312,7 @@ fn gtasks_finished(a: &mut App, m: &glasslet_todo_sync::gtasks::Report, manual: 
         a.sync.gtasks_note.clear();
         a.sync.gtasks_last = now_ms();
     }
-    if m.cut {
+    if m.pace == glasslet_todo_sync::gtasks::mirror::Pace::Soon {
         // A big first mirror goes on in steps without waiting three minutes
         // (not after a rate limit or the day's cap: those wait).
         a.sync.next = a.sync.next.min(now_ms() + 15_000);
@@ -342,7 +342,10 @@ mod tests {
         assert!(deletes_text(&r, r.blocked.as_deref().unwrap()).contains("50"));
         let r = Report {
             to_trash: 12,
-            trash_stop: true,
+            halt: glasslet_todo_sync::engine::Halt {
+                trash_stop: true,
+                ..Default::default()
+            },
             ..Report::default()
         };
         assert!(deletes_text(&r, "").contains("12"));

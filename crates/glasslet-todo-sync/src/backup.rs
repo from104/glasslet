@@ -28,6 +28,10 @@ fn flat(data: &Path, file: &Path) -> String {
 
 /// Keeps `text` (the file's content before a change). An error means the
 /// change must not be made.
+///
+/// # Errors
+///
+/// The backup file cannot be written.
 pub fn keep(
     root: &Path,
     data: &Path,
@@ -36,8 +40,8 @@ pub fn keep(
     now: i64,
 ) -> std::io::Result<PathBuf> {
     let stamp = Zone::system().rfc3339(now);
-    let (date, time) = (&stamp[..10], stamp[11..19].replace(':', ""));
-    let dir = root.join(date).join("todo");
+    let (day, hms) = (&stamp[..10], stamp[11..19].replace(':', ""));
+    let dir = root.join(day).join("todo");
     let name = flat(data, file);
     let md5 = &md5_hex(text.as_bytes())[..8];
     // The same content of the same file today: already kept.
@@ -49,7 +53,7 @@ pub fn keep(
             }
         }
     }
-    let p = dir.join(format!("{time}-{md5}-{name}"));
+    let p = dir.join(format!("{hms}-{md5}-{name}"));
     glasslet_shell::paths::write_atomic(&p, text)?;
     Ok(p)
 }

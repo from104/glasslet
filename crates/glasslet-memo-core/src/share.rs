@@ -97,6 +97,10 @@ impl Incoming {
     }
 
     /// The memo text to make; `Ok("")` for a blank memo.
+    ///
+    /// # Errors
+    ///
+    /// `Refused::Empty` for a share with nothing in it, `TooBig` or `NotText` for bad content.
     pub fn memo(&self) -> Result<String, Refused> {
         match self {
             Incoming::New { title, text }
@@ -160,6 +164,10 @@ pub fn from_args(args: &[String], stdin: impl FnOnce() -> Vec<u8>) -> Vec<Incomi
 }
 
 /// Text from bytes: UTF-8 without NUL, BOM dropped, CRLF and CR made LF.
+///
+/// # Errors
+///
+/// `Refused::TooBig` over the size limit, `NotText` when the bytes hold a NUL or are not UTF-8.
 pub fn text_of(bytes: &[u8]) -> Result<String, Refused> {
     if bytes.len() > MAX_BYTES {
         return Err(Refused::TooBig);
@@ -175,6 +183,10 @@ pub fn text_of(bytes: &[u8]) -> Result<String, Refused> {
 /// The memo's text for a share: `title` (Android's subject, `--title`) as a
 /// heading over the body unless the body already starts with it. A link
 /// alone stays the body under its page's title.
+///
+/// # Errors
+///
+/// `Refused::TooBig` over the size limit, `Empty` when the body is blank.
 pub fn memo_text(title: Option<&str>, body: &str) -> Result<String, Refused> {
     if body.len() > MAX_BYTES {
         return Err(Refused::TooBig);
@@ -208,6 +220,10 @@ pub fn memo_text(title: Option<&str>, body: &str) -> Result<String, Refused> {
 /// A file's memo text: its text, under its name (without the extension)
 /// unless it starts with a `# ` heading of its own. Only `.md`, `.markdown`,
 /// `.txt` and names without an extension are read.
+///
+/// # Errors
+///
+/// `Refused` when the file cannot be read as text, is too big, or is blank.
 pub fn file_text(path: &Path) -> Result<String, Refused> {
     let (title, text) = file_in(path)?;
     memo_text(title.as_deref(), &text)
@@ -296,7 +312,7 @@ mod tests {
     }
 
     fn args(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+        a.iter().map(ToString::to_string).collect()
     }
 
     #[test]

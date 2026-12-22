@@ -1430,19 +1430,19 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         match (place, &new) {
             (None, Some(_)) => ctx
                 .store
-                .set_parent(&id, new.as_deref(), Place::Bottom, ctx.now)
+                .set_parent(&id, new.as_deref(), &Place::Bottom, ctx.now)
                 .map_err(werr)?,
             // Back to the top level takes the place right after its old parent.
             (None, None) => {
                 if let Some(o) = old.clone() {
                     ctx.store
-                        .set_parent(&id, None, Place::After(o), ctx.now)
+                        .set_parent(&id, None, &Place::After(o), ctx.now)
                         .map_err(werr)?;
                 }
             }
             (Some(pl), _) => ctx
                 .store
-                .set_parent(&id, new.as_deref(), pl, ctx.now)
+                .set_parent(&id, new.as_deref(), &pl, ctx.now)
                 .map_err(werr)?,
         }
         // A place given moves it among its siblings even under the same parent (agy review #19).
@@ -1450,7 +1450,7 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     } else if up || down {
         ctx.store.move_step(&id, up, ctx.now).map_err(werr)?
     } else if let Some(pl) = place {
-        ctx.store.reorder(&id, pl, ctx.now).map_err(werr)?;
+        ctx.store.reorder(&id, &pl, ctx.now).map_err(werr)?;
         true
     } else {
         return Err(CliError::usage(MOVE_USAGE));
@@ -1576,7 +1576,7 @@ fn order(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 .map_err(werr)?,
         )
     };
-    ctx.store.reorder(&id, place, ctx.now).map_err(werr)?;
+    ctx.store.reorder(&id, &place, ctx.now).map_err(werr)?;
     print_out(
         ctx.opts,
         &json!({"v": 1, "item": item(ctx, &id)?}),

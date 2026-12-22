@@ -59,6 +59,11 @@ pub fn task_of(key: &str) -> &str {
 }
 
 impl Pairs {
+    /// Reads the pairs document.
+    ///
+    /// # Errors
+    ///
+    /// The text is not a pairs object, or is from a newer version.
     pub fn parse(text: &str) -> Result<Pairs, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let Value::Object(mut o) = v else {
@@ -381,30 +386,30 @@ mod tests {
 
     #[test]
     fn a_twin_s_home_travels_and_goes_with_the_twin() {
-        let mut a = Pairs::default();
-        a.lists.insert("w0".into(), "T1".into());
-        a.dropped_lists.insert("T2".into(), 5);
-        a.twin_to.insert("T2".into(), "T1".into());
-        let mut b = Pairs::default();
-        b.lists.insert("w1".into(), "T2".into());
-        let m = a.merge(&b, 7);
-        assert_eq!(m, b.merge(&a, 7));
-        assert_eq!(m.twin_to["T2"], "T1");
+        let mut pairs_a = Pairs::default();
+        pairs_a.lists.insert("w0".into(), "T1".into());
+        pairs_a.dropped_lists.insert("T2".into(), 5);
+        pairs_a.twin_to.insert("T2".into(), "T1".into());
+        let mut pairs_b = Pairs::default();
+        pairs_b.lists.insert("w1".into(), "T2".into());
+        let merged = pairs_a.merge(&pairs_b, 7);
+        assert_eq!(merged, pairs_b.merge(&pairs_a, 7));
+        assert_eq!(merged.twin_to["T2"], "T1");
         assert!(
-            !m.lists.contains_key("w1"),
+            !merged.lists.contains_key("w1"),
             "the twin's old pair never comes back"
         );
-        assert_eq!(Pairs::parse(&m.to_text()).unwrap(), m);
+        assert_eq!(Pairs::parse(&merged.to_text()).unwrap(), merged);
         // A stale copy pairs the keeper with the twin (agy fold #4): the twin never wins.
-        let mut c = Pairs::default();
-        c.lists.insert("w0".into(), "T0".into());
-        let mut d = Pairs::default();
-        d.lists.insert("w0".into(), "T1".into());
-        d.dropped_lists.insert("T0".into(), 5);
-        let m2 = c.merge(&d, 7);
+        let mut pairs_c = Pairs::default();
+        pairs_c.lists.insert("w0".into(), "T0".into());
+        let mut pairs_d = Pairs::default();
+        pairs_d.lists.insert("w0".into(), "T1".into());
+        pairs_d.dropped_lists.insert("T0".into(), 5);
+        let m2 = pairs_c.merge(&pairs_d, 7);
         assert_eq!(m2.lists["w0"], "T1");
-        assert_eq!(m2, d.merge(&c, 7));
-        let mut t = m.clone();
+        assert_eq!(m2, pairs_d.merge(&pairs_c, 7));
+        let mut t = merged.clone();
         t.tidy(5 + KEEP_MS + 1);
         assert!(t.dropped_lists.is_empty() && t.twin_to.is_empty());
     }

@@ -215,7 +215,7 @@ impl App {
     /// (MEMO-LOCK-DESIGN §9.2). From the settings, or from settings.json
     /// when `glasslet-cli memo lock --titles` changed it.
     pub fn set_hide_titles(&mut self, hide: bool) {
-        self.prefs.hide_locked_titles = hide;
+        self.prefs.lock.hide_titles = hide;
         self.store.vault.hide_titles = hide;
         if self.store.vault.is_open() {
             let (_, failed) = self.store.reseal_all();
@@ -254,17 +254,17 @@ impl App {
         let changed = p.lang != disk.lang
             || p.view != disk.view
             || p.motion != disk.motion
-            || p.rename_with_title != disk.rename_with_title
+            || p.general.rename_with_title != disk.general.rename_with_title
             || p.list_tint != disk.list_tint;
-        let hide = disk.hide_locked_titles != p.hide_locked_titles;
+        let hide = disk.lock.hide_titles != p.lock.hide_titles;
         p.lang = disk.lang;
         p.view = disk.view;
         p.motion = disk.motion;
-        p.rename_with_title = disk.rename_with_title;
+        p.general.rename_with_title = disk.general.rename_with_title;
         p.list_tint = disk.list_tint;
         // `glasslet-cli memo lock --titles` (not synced between PCs).
         if hide {
-            self.set_hide_titles(disk.hide_locked_titles);
+            self.set_hide_titles(disk.lock.hide_titles);
         }
         changed || hide
     }

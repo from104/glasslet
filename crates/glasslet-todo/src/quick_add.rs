@@ -349,7 +349,7 @@ pub fn add_task(
     match r {
         Ok(id) => {
             if bottom {
-                let _ = app.borrow_mut().store.reorder(&id, Place::Bottom, now);
+                let _ = app.borrow_mut().store.reorder(&id, &Place::Bottom, now);
             }
             let mut undo = vec![Op::Delete(id.clone())];
             let mut redo: Vec<Op> = undo_extra

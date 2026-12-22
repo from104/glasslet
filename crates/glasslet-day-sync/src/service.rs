@@ -264,6 +264,10 @@ fn push_account(config_day: &Path, state_day: &Path, acc: Account) -> Result<(),
 }
 
 /// Adds a CalDAV account after checking it signs in and lists calendars.
+///
+/// # Errors
+///
+/// A message when the account does not sign in, lists no calendars, or cannot be saved.
 pub fn add_caldav(
     store: &mut Store,
     config_day: &Path,
@@ -337,6 +341,10 @@ pub fn add_caldav(
 
 /// Adds a Google account's calendars: signs a Suite account in (a new one,
 /// or one already in Settings) for Day's scopes in the browser.
+///
+/// # Errors
+///
+/// A message when the browser sign-in fails or the account cannot be saved.
 pub fn add_google(
     store: &mut Store,
     config_day: &Path,
@@ -397,6 +405,10 @@ pub fn add_google(
 
 /// Removes an account: its secret and sync state. Its local calendars stay
 /// (no longer synced); nothing on the server changes.
+///
+/// # Errors
+///
+/// A message when the account is unknown or the accounts cannot be saved.
 pub fn remove(config_day: &Path, state_day: &Path, id: &str) -> Result<Account, String> {
     let _lock = sync_lock(state_day)?;
     let mut accounts = Accounts::load(config_day);

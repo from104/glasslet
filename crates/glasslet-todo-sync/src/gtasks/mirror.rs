@@ -29,7 +29,7 @@ use glasslet_todo_core::{
     At, Change, Due, Expect, List, NewTask, Place, Roots, Store, Task, WriteError,
 };
 
-use super::api::{Fields, GList, GTask, NOTES_MAX, Spot, TErr, TITLE_MAX, TasksApi};
+use super::api::{Fields, GList, GTask, NOTES_MAX, Origin, Spot, TErr, TITLE_MAX, TasksApi};
 use super::gstate::{GState, Pending, Proj, Side};
 use super::pairs::{Pair, Pairs, task_of};
 
@@ -78,6 +78,20 @@ pub struct Env<'a> {
     pub sleep: &'a mut dyn FnMut(i64),
 }
 
+/// How a run ended: whether it stopped early, and how soon the next one
+/// goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pace {
+    /// Not stopped.
+    #[default]
+    Done,
+    /// Stopped at a limit (requests, time, rate, the day's requests): the
+    /// next run goes on.
+    Later,
+    /// Stopped at this run's request or time limit only: go on soon.
+    Soon,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     /// Changes sent to Google (fields patched, items made, deleted, moved).
@@ -89,10 +103,8 @@ pub struct Report {
     pub deleted_there: usize,
     pub to_trash: usize,
     pub aside: usize,
-    /// Stopped at a limit (requests, time, rate, the day's requests): the next run goes on.
-    pub more: bool,
-    /// Stopped at this run's request or time limit only: go on soon.
-    pub cut: bool,
+    /// Stopped early or not, and how soon the next run goes on.
+    pub pace: Pace,
     /// Stopped by the mass-delete check: Google's deletes were not taken.
     pub blocked: Option<String>,
     /// The mirror turned itself off: why.
@@ -434,6 +446,172 @@ struct Run<'r, 'a, 'e> {
     g_default: Option<String>,
 }
 
+/// What differs between this PC and Google since the last agreement.
+struct Diff {
+    /// To send to Google.
+    f: Fields,
+    /// To take from Google.
+    take: Change,
+    take_done: Option<bool>,
+    /// Both sides changed one field: the losing value is kept aside.
+    conflict: bool,
+}
+
+/// Compares the two sides against the last agreement (`proj`), if any.
+fn diff_sides(
+    t: &Task,
+    here: &Side,
+    there: &Side,
+    proj: Option<&Proj>,
+    remote_listed: bool,
+) -> Diff {
+    let mut f = Fields::default();
+    let mut take = Change::default();
+    let mut take_done: Option<bool> = None;
+    let mut conflict = false;
+    match proj {
+        None => {
+            // A pair another PC made (§12.2): Glasslet's values go, Google's are kept.
+            if sent(here) != *there {
+                let s = sent(here);
+                if s.title != there.title {
+                    f.title = Some(s.title);
+                }
+                if s.notes != there.notes {
+                    f.notes = Some(s.notes);
+                }
+                if s.due != there.due {
+                    f.due = Some(s.due);
+                }
+                if s.done != there.done {
+                    f.completed = Some(s.done);
+                }
+                conflict = remote_listed;
+            }
+        }
+        Some(p) => {
+            let s = sent(here);
+            let title_in =
+                here.title.chars().count() <= TITLE_MAX && !there.title.trim().is_empty();
+            let notes_in = here.notes.chars().count() <= NOTES_MAX;
+            let due_in = !t.recurring();
+            // title
+            match (here.title != p.here.title, there.title != p.there.title) {
+                (true, false) => f.title = Some(s.title.clone()),
+                (false, true) if title_in => take.title = Some(there.title.trim().to_string()),
+                (true, true) if s.title != there.title => {
+                    f.title = Some(s.title.clone());
+                    conflict = true;
+                }
+                _ => {}
+            }
+            match (here.notes != p.here.notes, there.notes != p.there.notes) {
+                (true, false) => f.notes = Some(s.notes.clone()),
+                (false, true) if notes_in => take.note = Some(there.notes.clone()),
+                (true, true) if s.notes != there.notes => {
+                    f.notes = Some(s.notes.clone());
+                    conflict = true;
+                }
+                _ => {}
+            }
+            match (here.due != p.here.due, there.due != p.there.due) {
+                (true, false) => f.due = Some(s.due.clone()),
+                (false, true) if due_in => {
+                    take.due = Some(there.due.as_deref().and_then(Due::parse).map(|d| Due {
+                        date: d.date,
+                        time: t.due.and_then(|x| x.time),
+                    }));
+                    if there.due.is_some() && take.due == Some(None) {
+                        take.due = None; // a date we cannot read: left alone
+                    }
+                }
+                (true, true) if s.due != there.due => {
+                    f.due = Some(s.due.clone());
+                    conflict = true;
+                }
+                _ => {}
+            }
+            match (here.done != p.here.done, there.done != p.there.done) {
+                (true, false) => f.completed = Some(here.done),
+                (false, true) => take_done = Some(there.done),
+                (true, true) if here.done != there.done => {
+                    f.completed = Some(here.done);
+                    conflict = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    Diff {
+        f,
+        take,
+        take_done,
+        conflict,
+    }
+}
+
+/// The moves that bring Google's order to this PC's: each task out of
+/// place goes right after the one before it, under its parent.
+fn plan_moves(sh: &Shape) -> Vec<(String, Spot)> {
+    let mut moves: Vec<(String, Spot)> = Vec::new();
+    for (parent, kids) in &sh.groups {
+        let gparent = parent.as_ref().map(|p| sh.g[p].clone());
+        let same: Vec<(usize, (String, String))> = kids
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| sh.gparent[*k] == gparent)
+            .map(|(i, k)| (i, sh.gkey[k].clone()))
+            .collect();
+        let stay = keep(&same);
+        let mut prev: Option<String> = None;
+        for (i, k) in kids.iter().enumerate() {
+            if !stay.contains(&i) {
+                moves.push((
+                    k.clone(),
+                    Spot {
+                        parent: gparent.clone(),
+                        previous: prev.clone(),
+                    },
+                ));
+            }
+            prev = Some(sh.g[k].clone());
+        }
+    }
+    moves
+}
+
+/// What a stop says in the report.
+fn note_stop(s: Stop, r: &mut Report) {
+    match s {
+        Stop::Budget(day) => {
+            r.pace = if day { Pace::Later } else { Pace::Soon };
+            if day {
+                r.notes.push(
+                    "Google Tasks: today's requests are used up; the mirror goes on tomorrow"
+                        .into(),
+                );
+            }
+        }
+        Stop::Limit(m) => {
+            r.pace = r.pace.max(Pace::Later);
+            r.errors
+                .push(format!("Google Tasks is busy ({m}); the next sync goes on"));
+        }
+        Stop::Net(m) => r.errors.push(format!("Google Tasks: network: {m}")),
+        Stop::Auth(m) => {
+            r.auth = true;
+            r.off = Some(format!(
+                "Google Tasks no longer accepts this sign-in ({m}); the mirror is off. Sign in again and turn it on."
+            ));
+        }
+        Stop::Denied(m) => {
+            r.off = Some(format!(
+                "Google Tasks refused ({m}); the mirror is off. Check that the Tasks API is enabled and Tasks access was granted, then turn it on again."
+            ));
+        }
+    }
+}
+
 /// One mirror run. `pairs` is the merged `gtasks.json`; `save` keeps it and
 /// `st` (called after every change, so a crash loses at most one step).
 pub fn mirror(
@@ -498,33 +676,8 @@ pub fn mirror(
         }
         Err(s) => {
             run.st.slow_ms = slow;
-            match s {
-                Stop::Budget(day) => {
-                    r.more = true;
-                    r.cut = !day;
-                    if day {
-                        r.notes.push("Google Tasks: today's requests are used up; the mirror goes on tomorrow".into());
-                    }
-                }
-                Stop::Limit(m) => {
-                    r.more = true;
-                    r.errors
-                        .push(format!("Google Tasks is busy ({m}); the next sync goes on"));
-                }
-                Stop::Net(m) => r.errors.push(format!("Google Tasks: network: {m}")),
-                Stop::Auth(m) => {
-                    r.auth = true;
-                    r.off = Some(format!(
-                        "Google Tasks no longer accepts this sign-in ({m}); the mirror is off. Sign in again and turn it on."
-                    ));
-                }
-                Stop::Denied(m) => {
-                    r.off = Some(format!(
-                        "Google Tasks refused ({m}); the mirror is off. Check that the Tasks API is enabled and Tasks access was granted, then turn it on again."
-                    ));
-                }
-            }
-            run.st.more = r.more;
+            note_stop(s, &mut r);
+            run.st.more = r.pace != Pace::Done;
         }
     }
     if let Some(off) = &r.off {
@@ -579,7 +732,7 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    fn local_err(&mut self, what: &str, e: WriteError) {
+    fn local_err(&mut self, what: &str, e: &WriteError) {
         self.r.errors.push(format!("{what}: {e}"));
     }
 
@@ -621,7 +774,7 @@ impl Run<'_, '_, '_> {
         let local = local_of(&self.store);
         self.locals(&local)?;
         self.refresh()?;
-        self.imports()?;
+        self.imports();
         self.order()?;
         self.retired()?;
         // Listed whole: positions are fresh (unless this run moved things there).
@@ -978,7 +1131,7 @@ impl Run<'_, '_, '_> {
                         id
                     }
                     Err(e) => {
-                        self.local_err("a list from Google Tasks", e);
+                        self.local_err("a list from Google Tasks", &e);
                         continue;
                     }
                 }
@@ -989,13 +1142,13 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    fn list_whole_or_since(&mut self, tl: &str, min: Option<String>) -> Result<Vec<GTask>, Stop> {
+    fn list_whole_or_since(&mut self, tl: &str, min: Option<&str>) -> Result<Vec<GTask>, Stop> {
         let mut page: Option<String> = None;
         let mut items = Vec::new();
         loop {
-            let (t, p, m) = (tl.to_string(), page.clone(), min.clone());
+            let (t, p) = (tl.to_string(), page.clone());
             let Some(pg) = self.call(false, "listing Google Tasks", |a| {
-                a.list(&t, m.as_deref(), p.as_deref())
+                a.list(&t, min, p.as_deref())
             })?
             else {
                 return Err(Stop::Net("a list could not be read".into()));
@@ -1026,7 +1179,7 @@ impl Run<'_, '_, '_> {
             } else {
                 self.st.cursor.get(&tl).cloned()
             };
-            let mut items = self.list_whole_or_since(&tl, min.clone())?;
+            let mut items = self.list_whole_or_since(&tl, min.as_deref())?;
             // A paired item in a new place: its siblings' positions may have
             // changed unseen (moves do not stamp them), so read it whole.
             let moved = |g: &GTask| {
@@ -1039,7 +1192,7 @@ impl Run<'_, '_, '_> {
             // again with the cursor's stamp and must not read whole every run.)
             let new_item = |g: &GTask| {
                 !g.deleted
-                    && !g.assigned
+                    && g.origin == Origin::Own
                     && !by_g.contains_key(&g.id)
                     && !self.pairs.dropped.contains_key(&g.id)
                     && min.as_deref().is_some_and(|m| g.updated.as_str() > m)
@@ -1188,15 +1341,16 @@ impl Run<'_, '_, '_> {
                         for kid in kids {
                             let under = if usable {
                                 self.store
-                                    .set_parent(&kid, Some(&kept), Place::Bottom, self.o.now)
+                                    .set_parent(&kid, Some(&kept), &Place::Bottom, self.o.now)
                             } else {
                                 Err(WriteError::Usage(String::new()))
                             };
                             if under.is_err()
                                 && let Err(e) =
-                                    self.store.set_parent(&kid, None, Place::Bottom, self.o.now)
+                                    self.store
+                                        .set_parent(&kid, None, &Place::Bottom, self.o.now)
                             {
-                                self.local_err("a twin task's subtask", e);
+                                self.local_err("a twin task's subtask", &e);
                                 stuck = true;
                             }
                         }
@@ -1209,7 +1363,7 @@ impl Run<'_, '_, '_> {
                                 self.r.to_trash += 1;
                                 self.r.changed_here = true;
                             }
-                            Err(e) => self.local_err("a twin task", e),
+                            Err(e) => self.local_err("a twin task", &e),
                         }
                     }
                 }
@@ -1343,12 +1497,12 @@ impl Run<'_, '_, '_> {
                 None => match self.store.set_parent(
                     &c.id,
                     None,
-                    Place::After(id.to_string()),
+                    &Place::After(id.to_string()),
                     self.o.now,
                 ) {
                     Ok(()) => self.r.changed_here = true,
                     Err(e) => {
-                        self.local_err("keeping a subtask of a task deleted in Google Tasks", e);
+                        self.local_err("keeping a subtask of a task deleted in Google Tasks", &e);
                         return None;
                     }
                 },
@@ -1371,35 +1525,35 @@ impl Run<'_, '_, '_> {
     }
 
     /// Google's values, kept whole as a task in `trash/conflicts/`.
-    fn aside(&mut self, t: &Task, there: &Side, g: &str) {
-        let mut v = t.to_json();
-        v["title"] = serde_json::json!(there.title);
-        v["note"] = serde_json::json!(there.notes);
-        v["due"] = serde_json::json!(there.due);
-        v["done"] = serde_json::json!(there.done);
-        v["from"] = serde_json::json!("google-tasks");
-        v["g"] = serde_json::json!(g);
+    fn aside(&mut self, task: &Task, there: &Side, gid: &str) {
+        let mut json = task.to_json();
+        json["title"] = serde_json::json!(there.title);
+        json["note"] = serde_json::json!(there.notes);
+        json["due"] = serde_json::json!(there.due);
+        json["done"] = serde_json::json!(there.done);
+        json["from"] = serde_json::json!("google-tasks");
+        json["g"] = serde_json::json!(gid);
         let dir = self.roots.trash().join("conflicts");
-        let mut n = 0;
+        let mut attempt = 0;
         let path = loop {
-            let p = dir.join(format!(
+            let candidate = dir.join(format!(
                 "gtasks-{}-{}{}.json",
-                t.id,
+                task.id,
                 self.o.now,
-                if n == 0 {
+                if attempt == 0 {
                     String::new()
                 } else {
-                    format!("-{n}")
+                    format!("-{attempt}")
                 }
             ));
-            if !p.exists() {
-                break p;
+            if !candidate.exists() {
+                break candidate;
             }
-            n += 1;
+            attempt += 1;
         };
         match glasslet_shell::paths::write_atomic(
             &path,
-            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+            &(serde_json::to_string_pretty(&json).unwrap_or_default() + "\n"),
         ) {
             Ok(()) => self.r.aside += 1,
             Err(e) => self
@@ -1409,21 +1563,21 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    fn insert_there(&mut self, key: &str, tl: &str, t: &Task, at: &Spot) -> Result<(), Stop> {
-        let h = here_of(t);
+    fn insert_there(&mut self, key: &str, tl: &str, task: &Task, at: &Spot) -> Result<(), Stop> {
+        let here = here_of(task);
         self.st.pending.insert(
             key.to_string(),
             Pending {
                 l: tl.to_string(),
-                title: cut(&h.title, TITLE_MAX),
+                title: cut(&here.title, TITLE_MAX),
             },
         );
         self.save();
-        let (l, f) = (tl.to_string(), all_fields(&h));
+        let (l, fields) = (tl.to_string(), all_fields(&here));
         let mut made = None;
         if *at != Spot::default() {
-            let a = at.clone();
-            match self.net.call(true, |x| x.insert(&l, &f, &a)) {
+            let spot = at.clone();
+            match self.net.call(true, |api| api.insert(&l, &fields, &spot)) {
                 Ok(g) => made = Some(g),
                 Err(CallErr::Stop(s)) => return Err(s),
                 // The place was refused: first at the top level; the order pass moves it.
@@ -1434,7 +1588,9 @@ impl Run<'_, '_, '_> {
             g
         } else {
             let top = Spot::default();
-            let Some(g) = self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))?
+            let Some(g) = self.call(true, "adding to Google Tasks", |spot| {
+                spot.insert(&l, &fields, &top)
+            })?
             else {
                 self.st.pending.remove(key);
                 return Ok(());
@@ -1459,7 +1615,7 @@ impl Run<'_, '_, '_> {
                 l: tl.to_string(),
                 g: g.id.clone(),
                 etag: g.etag.clone(),
-                here: h,
+                here,
                 there: there_of(&g),
                 gone: false,
                 gp: g.parent.clone(),
@@ -1471,44 +1627,129 @@ impl Run<'_, '_, '_> {
         Ok(())
     }
 
+    /// A pair whose task is gone from the mirror: the pair goes when
+    /// Google deleted the item too, else the item is deleted there.
+    fn retire_pair(&mut self, key: &str, pair: &Pair, tl_now: &str) -> Result<(), Stop> {
+        if self.seen.get(&pair.g).is_some_and(|(_, g)| g.deleted) {
+            self.drop_pair(key, &pair.g);
+        } else {
+            self.delete_there(key, tl_now, &pair.g)?;
+        }
+        Ok(())
+    }
+
+    /// The Google list a pair's item is in now (as last listed).
+    fn list_now(&self, pair: &Pair) -> String {
+        self.seen
+            .get(&pair.g)
+            .map_or_else(|| pair.l.clone(), |(l, _)| l.clone())
+    }
+
+    /// A pair whose task Google deleted: made again at the next occurrence,
+    /// sent to the trash here, or made again there.
+    fn pair_deleted_there(
+        &mut self,
+        key: &str,
+        pair: &Pair,
+        t: &Task,
+        target: &str,
+        proj: Option<&Proj>,
+        block: bool,
+    ) -> Result<(), Stop> {
+        let id = task_of(key).to_string();
+        let tl_now = self.list_now(pair);
+        if t.recurring() {
+            // Not "skip this time" from a window that holds less: made again at the next occurrence.
+            let mut p = proj.cloned().unwrap_or_else(|| Proj {
+                l: tl_now.clone(),
+                g: pair.g.clone(),
+                here: here_of(t),
+                ..Proj::default()
+            });
+            if !p.gone {
+                p.gone = true;
+                self.st.proj.insert(key.to_string(), p);
+                self.save();
+            }
+            return Ok(());
+        }
+        let unchanged = proj.is_some_and(|p| p.here == here_of(t));
+        if unchanged {
+            if block {
+                return Ok(());
+            }
+            // Deleting here takes the subtasks along: only those Google
+            // deleted too and unchanged here; the rest stay, top level.
+            let Some(with) = self.kids_for_delete(&id) else {
+                return Ok(()); // a subtask could not be kept: the parent stays this time
+            };
+            match self.store.delete(&id, self.o.now) {
+                Ok(()) => {
+                    self.r.to_trash += 1;
+                    self.r.received += 1;
+                    self.r.changed_here = true;
+                    self.drop_pair(key, &pair.g);
+                    for (ck, cg) in with {
+                        self.r.to_trash += 1;
+                        self.r.received += 1;
+                        self.drop_pair(&ck, &cg);
+                    }
+                }
+                Err(e) => {
+                    self.local_err("moving a task deleted in Google Tasks to the trash", &e);
+                }
+            }
+        } else {
+            // Changed here since: the edit wins, made again in Google.
+            self.drop_pair(key, &pair.g);
+            self.insert_there(key, target, t, &Spot::default())?;
+        }
+        Ok(())
+    }
+
+    /// A pair whose task is in no list: in the trash, deleted for good, or
+    /// not readable now.
+    fn pair_not_listed(
+        &mut self,
+        key: &str,
+        pair: &Pair,
+        tl_now: &str,
+        local: &Local,
+    ) -> Result<(), Stop> {
+        let id = task_of(key);
+        // Not in any list: in the trash, deleted for good, or not readable now.
+        if !self.in_mirror(tl_now) {
+            return Ok(());
+        }
+        let gone_here = local.trash.contains_key(id) || read_purged(self.roots).contains_key(id);
+        if gone_here {
+            if let (Some(t), Some(p), Some((_, g))) = (
+                local.trash.get(id).cloned(),
+                self.st.proj.get(key).cloned(),
+                self.seen.get(&pair.g).cloned(),
+            ) && !g.deleted
+                && there_of(&g) != p.there
+            {
+                self.aside(&t, &there_of(&g), &pair.g);
+            }
+            self.retire_pair(key, pair, tl_now)?;
+        }
+        Ok(())
+    }
+
+    /// Whether a Google list is one this run mirrors (or a twin of one).
+    fn in_mirror(&self, tl: &str) -> bool {
+        self.mirrored.values().any(|x| x == tl) || self.live_twins.contains(tl)
+    }
+
     fn pair(&mut self, key: &str, local: &Local, block: bool) -> Result<(), Stop> {
         let Some(pair) = self.pairs.tasks.get(key).cloned() else {
             return Ok(());
         };
         let id = task_of(key).to_string();
-        let tl_now = self
-            .seen
-            .get(&pair.g)
-            .map_or_else(|| pair.l.clone(), |(l, _)| l.clone());
-        // A twin list's items go too (agy fold #3): it is emptied, not left.
-        let twins = &self.live_twins;
-        let in_mirror = |tl: &str, m: &BTreeMap<String, String>| {
-            m.values().any(|x| x == tl) || twins.contains(tl)
-        };
+        let tl_now = self.list_now(&pair);
         let Some((list, _, t)) = local.tasks.get(&id).cloned() else {
-            // Not in any list: in the trash, deleted for good, or not readable now.
-            if !in_mirror(&tl_now, &self.mirrored) {
-                return Ok(());
-            }
-            let gone_here =
-                local.trash.contains_key(&id) || read_purged(self.roots).contains_key(&id);
-            if gone_here {
-                if let (Some(t), Some(p), Some((_, g))) = (
-                    local.trash.get(&id).cloned(),
-                    self.st.proj.get(key).cloned(),
-                    self.seen.get(&pair.g).cloned(),
-                ) && !g.deleted
-                    && there_of(&g) != p.there
-                {
-                    self.aside(&t, &there_of(&g), &pair.g);
-                }
-                if self.seen.get(&pair.g).is_some_and(|(_, g)| g.deleted) {
-                    self.drop_pair(key, &pair.g);
-                } else {
-                    self.delete_there(key, &tl_now, &pair.g)?;
-                }
-            }
-            return Ok(());
+            return self.pair_not_listed(key, &pair, &tl_now, local);
         };
         if t.recurring() && key_of(&t) != key {
             return Ok(()); // a finished or old occurrence: see `locals`
@@ -1519,14 +1760,9 @@ impl Run<'_, '_, '_> {
         let target = self.mirrored.get(&list).cloned();
         if target.is_none() {
             // Moved to a list that is not mirrored (or this list is off).
-            if in_mirror(&tl_now, &self.mirrored)
-                && self.pairs.lists.get(&list).is_none_or(|tl| *tl != tl_now)
+            if self.in_mirror(&tl_now) && self.pairs.lists.get(&list).is_none_or(|tl| *tl != tl_now)
             {
-                if self.seen.get(&pair.g).is_some_and(|(_, g)| g.deleted) {
-                    self.drop_pair(key, &pair.g);
-                } else {
-                    self.delete_there(key, &tl_now, &pair.g)?;
-                }
+                self.retire_pair(key, &pair, &tl_now)?;
             }
             return Ok(());
         }
@@ -1536,53 +1772,7 @@ impl Run<'_, '_, '_> {
         // A base for another item (a twin dropped since) is no base.
         let proj = self.st.proj.get(key).cloned().filter(|p| p.g == pair.g);
         if remote.as_ref().is_some_and(|g| g.deleted) {
-            if t.recurring() {
-                // Not "skip this time" from a window that holds less: made again at the next occurrence.
-                let mut p = proj.unwrap_or_else(|| Proj {
-                    l: tl_now.clone(),
-                    g: pair.g.clone(),
-                    here: here_of(&t),
-                    ..Proj::default()
-                });
-                if !p.gone {
-                    p.gone = true;
-                    self.st.proj.insert(key.to_string(), p);
-                    self.save();
-                }
-                return Ok(());
-            }
-            let unchanged = proj.as_ref().is_some_and(|p| p.here == here_of(&t));
-            if unchanged {
-                if block {
-                    return Ok(());
-                }
-                // Deleting here takes the subtasks along: only those Google
-                // deleted too and unchanged here; the rest stay, top level.
-                let Some(with) = self.kids_for_delete(&id) else {
-                    return Ok(()); // a subtask could not be kept: the parent stays this time
-                };
-                match self.store.delete(&id, self.o.now) {
-                    Ok(()) => {
-                        self.r.to_trash += 1;
-                        self.r.received += 1;
-                        self.r.changed_here = true;
-                        self.drop_pair(key, &pair.g);
-                        for (ck, cg) in with {
-                            self.r.to_trash += 1;
-                            self.r.received += 1;
-                            self.drop_pair(&ck, &cg);
-                        }
-                    }
-                    Err(e) => {
-                        self.local_err("moving a task deleted in Google Tasks to the trash", e);
-                    }
-                }
-            } else {
-                // Changed here since: the edit wins, made again in Google.
-                self.drop_pair(key, &pair.g);
-                self.insert_there(key, &target, &t, &Spot::default())?;
-            }
-            return Ok(());
+            return self.pair_deleted_there(key, &pair, &t, &target, proj.as_ref(), block);
         }
         if proj.as_ref().is_some_and(|p| p.gone) {
             return Ok(());
@@ -1608,7 +1798,7 @@ impl Run<'_, '_, '_> {
                         self.r.changed_here = true;
                     }
                     Err(e) => {
-                        self.local_err("moving a task as in Google Tasks", e);
+                        self.local_err("moving a task as in Google Tasks", &e);
                         return Ok(());
                     }
                 }
@@ -1659,7 +1849,7 @@ impl Run<'_, '_, '_> {
             .get(key)
             .map(|p| p.g.clone())
             .unwrap_or(pair.g);
-        self.fields(key, &tl_now, &g_id, &t, remote.as_ref(), proj)
+        self.fields(key, &tl_now, &g_id, &t, remote.as_ref(), proj.as_ref())
     }
 
     /// Google moves a task's subtasks to another list with it (agy 2차 #2):
@@ -1716,113 +1906,21 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    /// Three-way per field (base = `proj`).
-    fn fields(
-        &mut self,
-        key: &str,
-        tl: &str,
-        g: &str,
-        t: &Task,
-        remote: Option<&GTask>,
-        proj: Option<Proj>,
-    ) -> Result<(), Stop> {
-        let here = here_of(t);
-        // Not listed (incremental) or the same etag: Google did not change it.
-        let there = match (remote, &proj) {
-            (Some(r), Some(p)) if r.etag == p.etag && !p.etag.is_empty() => p.there.clone(),
-            (Some(r), _) => there_of(r),
-            (None, Some(p)) => p.there.clone(),
-            (None, None) => return Ok(()), // nothing known yet: the next full listing
-        };
-        let mut f = Fields::default();
-        let mut take = Change::default();
-        let mut take_done: Option<bool> = None;
-        let mut conflict = false;
-        match &proj {
-            None => {
-                // A pair another PC made (§12.2): Glasslet's values go, Google's are kept.
-                if sent(&here) != there {
-                    let s = sent(&here);
-                    if s.title != there.title {
-                        f.title = Some(s.title);
-                    }
-                    if s.notes != there.notes {
-                        f.notes = Some(s.notes);
-                    }
-                    if s.due != there.due {
-                        f.due = Some(s.due);
-                    }
-                    if s.done != there.done {
-                        f.completed = Some(s.done);
-                    }
-                    conflict = remote.is_some();
-                }
-            }
-            Some(p) => {
-                let s = sent(&here);
-                let title_in =
-                    here.title.chars().count() <= TITLE_MAX && !there.title.trim().is_empty();
-                let notes_in = here.notes.chars().count() <= NOTES_MAX;
-                let due_in = !t.recurring();
-                // title
-                match (here.title != p.here.title, there.title != p.there.title) {
-                    (true, false) => f.title = Some(s.title.clone()),
-                    (false, true) if title_in => take.title = Some(there.title.trim().to_string()),
-                    (true, true) if s.title != there.title => {
-                        f.title = Some(s.title.clone());
-                        conflict = true;
-                    }
-                    _ => {}
-                }
-                match (here.notes != p.here.notes, there.notes != p.there.notes) {
-                    (true, false) => f.notes = Some(s.notes.clone()),
-                    (false, true) if notes_in => take.note = Some(there.notes.clone()),
-                    (true, true) if s.notes != there.notes => {
-                        f.notes = Some(s.notes.clone());
-                        conflict = true;
-                    }
-                    _ => {}
-                }
-                match (here.due != p.here.due, there.due != p.there.due) {
-                    (true, false) => f.due = Some(s.due.clone()),
-                    (false, true) if due_in => {
-                        take.due = Some(there.due.as_deref().and_then(Due::parse).map(|d| Due {
-                            date: d.date,
-                            time: t.due.and_then(|x| x.time),
-                        }));
-                        if there.due.is_some() && take.due == Some(None) {
-                            take.due = None; // a date we cannot read: left alone
-                        }
-                    }
-                    (true, true) if s.due != there.due => {
-                        f.due = Some(s.due.clone());
-                        conflict = true;
-                    }
-                    _ => {}
-                }
-                match (here.done != p.here.done, there.done != p.there.done) {
-                    (true, false) => f.completed = Some(here.done),
-                    (false, true) => take_done = Some(there.done),
-                    (true, true) if here.done != there.done => {
-                        f.completed = Some(here.done);
-                        conflict = true;
-                    }
-                    _ => {}
-                }
-            }
-        }
+    /// Takes Google's changes into this PC's task. `false`: one was
+    /// refused, nothing more is done for this task this time.
+    fn take_from_google(&mut self, t: &Task, take: &Change, take_done: Option<bool>) -> bool {
         let id = t.id.clone();
         // This PC first (a crash after it reads as "both the same" next time).
         let edits = take.title.is_some() || take.note.is_some() || take.due.is_some();
         if edits {
-            match self.store.edit(&id, &take, self.o.now) {
+            match self.store.edit(&id, take, self.o.now) {
                 Ok(()) => {
                     self.r.received += 1;
                     self.r.changed_here = true;
                 }
                 Err(e) => {
-                    self.local_err("a change from Google Tasks", e);
-                    return Ok(());
+                    self.local_err("a change from Google Tasks", &e);
+                    return false;
                 }
             }
         }
@@ -1843,21 +1941,55 @@ impl Run<'_, '_, '_> {
                     self.r.changed_here = true;
                 }
                 Err(e) => {
-                    self.local_err("finishing as in Google Tasks", e);
-                    return Ok(());
+                    self.local_err("finishing as in Google Tasks", &e);
+                    return false;
                 }
             }
         }
+        true
+    }
+
+    /// Three-way per field (base = `proj`).
+    fn fields(
+        &mut self,
+        key: &str,
+        tl: &str,
+        gid: &str,
+        task: &Task,
+        remote: Option<&GTask>,
+        proj: Option<&Proj>,
+    ) -> Result<(), Stop> {
+        let here = here_of(task);
+        // Not listed (incremental) or the same etag: Google did not change it.
+        let there = match (remote, proj) {
+            (Some(r), Some(entry)) if r.etag == entry.etag && !entry.etag.is_empty() => {
+                entry.there.clone()
+            }
+            (Some(r), _) => there_of(r),
+            (None, Some(entry)) => entry.there.clone(),
+            (None, None) => return Ok(()), // nothing known yet: the next full listing
+        };
+        let Diff {
+            f,
+            take,
+            take_done,
+            conflict,
+        } = diff_sides(task, &here, &there, proj, remote.is_some());
+        if !self.take_from_google(task, &take, take_done) {
+            return Ok(());
+        }
         if conflict && remote.is_some() {
-            self.aside(t, &there, g);
+            self.aside(task, &there, gid);
         }
         let mut echo = remote.cloned();
         if !f.is_empty() {
-            let (l, i, ff) = (tl.to_string(), g.to_string(), f.clone());
-            match self.call(true, "changing in Google Tasks", |a| a.patch(&l, &i, &ff))? {
+            let (list_id, item_id, ff) = (tl.to_string(), gid.to_string(), f.clone());
+            match self.call(true, "changing in Google Tasks", |a| {
+                a.patch(&list_id, &item_id, &ff)
+            })? {
                 Some(x) => {
                     self.r.sent += 1;
-                    if let Some((_, old)) = self.seen.get_mut(g) {
+                    if let Some((_, old)) = self.seen.get_mut(gid) {
                         *old = x.clone();
                     }
                     echo = Some(x);
@@ -1884,19 +2016,18 @@ impl Run<'_, '_, '_> {
         let etag = echo
             .as_ref()
             .map(|e| e.etag.clone())
-            .or(proj.as_ref().map(|p| p.etag.clone()))
+            .or(proj.map(|entry| entry.etag.clone()))
             .unwrap_or_default();
         let (gp, pos) = match &echo {
             Some(e) => (e.parent.clone(), e.position.clone()),
             None => proj
-                .as_ref()
-                .map(|p| (p.gp.clone(), p.pos.clone()))
+                .map(|entry| (entry.gp.clone(), entry.pos.clone()))
                 .unwrap_or_default(),
         };
-        let base = proj.as_ref().and_then(|p| p.base.clone());
-        let p = Proj {
+        let base = proj.and_then(|entry| entry.base.clone());
+        let entry = Proj {
             l: tl.to_string(),
-            g: g.to_string(),
+            g: gid.to_string(),
             etag,
             here: now_here,
             there: there_now,
@@ -1905,8 +2036,8 @@ impl Run<'_, '_, '_> {
             pos,
             base,
         };
-        if self.st.proj.get(key) != Some(&p) {
-            self.st.proj.insert(key.to_string(), p);
+        if self.st.proj.get(key) != Some(&entry) {
+            self.st.proj.insert(key.to_string(), entry);
             self.save();
         }
         Ok(())
@@ -1983,30 +2114,30 @@ impl Run<'_, '_, '_> {
     /// A repeat's other pairs (§12.5): finished occurrences stay (made
     /// finished in Google if not yet), an open old one is moved to the
     /// current occurrence instead of making a new item, others go.
-    fn occurrences(&mut self, key: &str, t: &Task, local: &Local) -> Result<(), Stop> {
+    fn occurrences(&mut self, key: &str, task: &Task, local: &Local) -> Result<(), Stop> {
         let mut others: Vec<String> = self
             .pairs
-            .keys_of(&t.id)
+            .keys_of(&task.id)
             .into_iter()
-            .filter(|k| k != key)
+            .filter(|other_key| other_key != key)
             .collect();
         others.sort();
         let mut open = Vec::new();
-        for k in others {
-            let p = self.pairs.tasks[&k].clone();
-            let pr = self.st.proj.get(&k).cloned();
-            if local.history.contains(&k) {
+        for other_key in others {
+            let pair = self.pairs.tasks[&other_key].clone();
+            let pr = self.st.proj.get(&other_key).cloned();
+            if local.history.contains(&other_key) {
                 if pr.as_ref().is_some_and(|x| !x.there.done && !x.gone) {
-                    let (l, g) = (p.l.clone(), p.g.clone());
-                    let f = Fields {
+                    let (l, g) = (pair.l.clone(), pair.g.clone());
+                    let fields = Fields {
                         completed: Some(true),
                         ..Fields::default()
                     };
-                    if let Some(e) =
-                        self.call(true, "finishing in Google Tasks", |a| a.patch(&l, &g, &f))?
-                    {
+                    if let Some(e) = self.call(true, "finishing in Google Tasks", |a| {
+                        a.patch(&l, &g, &fields)
+                    })? {
                         self.r.sent += 1;
-                        if let Some(x) = self.st.proj.get_mut(&k) {
+                        if let Some(x) = self.st.proj.get_mut(&other_key) {
                             x.there = there_of(&e);
                             x.etag = e.etag;
                             x.here.done = true;
@@ -2015,27 +2146,27 @@ impl Run<'_, '_, '_> {
                     }
                 }
             } else if pr.as_ref().is_some_and(|x| x.gone) {
-                self.pairs.tasks.remove(&k);
-                self.forget_proj(&k);
+                self.pairs.tasks.remove(&other_key);
+                self.forget_proj(&other_key);
                 self.save();
             } else {
-                open.push(k);
+                open.push(other_key);
             }
         }
         if !self.pairs.tasks.contains_key(key)
             && let Some(old) = open.pop()
         {
             // Moved on without finishing: the same item gets the new date.
-            let p = self.pairs.tasks[&old].clone();
-            let h = here_of(t);
-            let f = Fields {
-                due: Some(h.due.clone()),
+            let pair = self.pairs.tasks[&old].clone();
+            let here = here_of(task);
+            let fields = Fields {
+                due: Some(here.due.clone()),
                 completed: Some(false),
                 ..Fields::default()
             };
-            let (l, g) = (p.l.clone(), p.g.clone());
+            let (l, g) = (pair.l.clone(), pair.g.clone());
             if let Some(e) = self.call(true, "moving a repeat's date in Google Tasks", |a| {
-                a.patch(&l, &g, &f)
+                a.patch(&l, &g, &fields)
             })? {
                 self.r.sent += 1;
                 self.pairs.tasks.remove(&old);
@@ -2044,22 +2175,22 @@ impl Run<'_, '_, '_> {
                 self.pairs.tasks.insert(
                     key.to_string(),
                     Pair {
-                        l: p.l.clone(),
+                        l: pair.l.clone(),
                         g: e.id.clone(),
-                        m: p.m,
+                        m: pair.m,
                     },
                 );
-                pr.l.clone_from(&p.l);
+                pr.l.clone_from(&pair.l);
                 pr.g.clone_from(&e.id);
                 pr.etag.clone_from(&e.etag);
                 pr.there = there_of(&e);
                 pr.here = Side {
-                    due: h.due.clone(),
+                    due: here.due.clone(),
                     done: false,
                     ..pr.here
                 };
                 if pr.here.title.is_empty() {
-                    pr.here = h;
+                    pr.here = here;
                 }
                 self.st.proj.insert(key.to_string(), pr);
                 self.save();
@@ -2067,9 +2198,9 @@ impl Run<'_, '_, '_> {
                 open.push(old);
             }
         }
-        for k in open {
-            let p = self.pairs.tasks[&k].clone();
-            self.delete_there(&k, &p.l, &p.g)?;
+        for other_key in open {
+            let pair = self.pairs.tasks[&other_key].clone();
+            self.delete_there(&other_key, &pair.l, &pair.g)?;
         }
         Ok(())
     }
@@ -2136,7 +2267,7 @@ impl Run<'_, '_, '_> {
         (parent, place)
     }
 
-    fn imports(&mut self) -> Result<(), Stop> {
+    fn imports(&mut self) {
         let paired: BTreeSet<String> = self.pairs.tasks.values().map(|p| p.g.clone()).collect();
         let mut items: Vec<(String, GTask)> = self
             .seen
@@ -2146,7 +2277,7 @@ impl Run<'_, '_, '_> {
                     .list_of(tl)
                     .is_some_and(|l| self.mirrored.contains_key(l))
                     && !g.deleted
-                    && !g.assigned
+                    && g.origin == Origin::Own
                     && !paired.contains(&g.id)
                     && !self.pairs.dropped.contains_key(&g.id)
             })
@@ -2180,22 +2311,25 @@ impl Run<'_, '_, '_> {
                     ..NewTask::default()
                 };
                 if let Err(e) = self.store.create_with_id(Some(&list), &id, new, self.o.now) {
-                    self.local_err("a new task from Google Tasks", e);
+                    self.local_err("a new task from Google Tasks", &e);
                     continue;
                 }
                 if parent.is_some() || place != Place::Top {
-                    let res = match self
-                        .store
-                        .set_parent(&id, parent.as_deref(), place, self.o.now)
-                    {
-                        Err(WriteError::NotFound(_)) => {
-                            self.store
-                                .set_parent(&id, parent.as_deref(), Place::Top, self.o.now)
-                        }
-                        r => r,
-                    };
+                    let res =
+                        match self
+                            .store
+                            .set_parent(&id, parent.as_deref(), &place, self.o.now)
+                        {
+                            Err(WriteError::NotFound(_)) => self.store.set_parent(
+                                &id,
+                                parent.as_deref(),
+                                &Place::Top,
+                                self.o.now,
+                            ),
+                            r => r,
+                        };
                     if let Err(e) = res {
-                        self.local_err("placing a task from Google Tasks", e);
+                        self.local_err("placing a task from Google Tasks", &e);
                     }
                 }
                 if g.completed || g.hidden {
@@ -2231,7 +2365,6 @@ impl Run<'_, '_, '_> {
             }
             self.save();
         }
-        Ok(())
     }
 
     // ------------------------------------------------- subtasks and order
@@ -2377,11 +2510,11 @@ impl Run<'_, '_, '_> {
             let place = there.1.clone().map_or(Place::Top, Place::After);
             let res = match self
                 .store
-                .set_parent(id, there.0.as_deref(), place, self.o.now)
+                .set_parent(id, there.0.as_deref(), &place, self.o.now)
             {
                 Err(WriteError::NotFound(_)) => {
                     self.store
-                        .set_parent(id, there.0.as_deref(), Place::Top, self.o.now)
+                        .set_parent(id, there.0.as_deref(), &Place::Top, self.o.now)
                 }
                 r => r,
             };
@@ -2391,49 +2524,20 @@ impl Run<'_, '_, '_> {
                     self.r.received += 1;
                     self.r.changed_here = true;
                 }
-                Err(e) => self.local_err("placing a task as in Google Tasks", e),
+                Err(e) => self.local_err("placing a task as in Google Tasks", &e),
             }
         }
     }
 
-    /// Google made to match this PC: per group, the tasks not in a longest
-    /// run already in order (or under another parent) are moved, in this
-    /// PC's order, each after its previous sibling. Then every task's place
-    /// is the new base.
-    fn push(&mut self, list: &str, tl: &str) -> Result<(), Stop> {
-        let Some(sh) = self.shape(list, tl) else {
-            return Ok(());
-        };
-        let mut moves: Vec<(String, Spot)> = Vec::new();
-        for (parent, kids) in &sh.groups {
-            let gparent = parent.as_ref().map(|p| sh.g[p].clone());
-            let same: Vec<(usize, (String, String))> = kids
-                .iter()
-                .enumerate()
-                .filter(|(_, k)| sh.gparent[*k] == gparent)
-                .map(|(i, k)| (i, sh.gkey[k].clone()))
-                .collect();
-            let stay = keep(&same);
-            let mut prev: Option<String> = None;
-            for (i, k) in kids.iter().enumerate() {
-                if !stay.contains(&i) {
-                    moves.push((
-                        k.clone(),
-                        Spot {
-                            parent: gparent.clone(),
-                            previous: prev.clone(),
-                        },
-                    ));
-                }
-                prev = Some(sh.g[k].clone());
-            }
-        }
+    /// The Google subtasks to lift to the top level before their parent
+    /// goes under another task.
+    fn evacuations(&self, sh: &Shape, moves: &[(String, Spot)], tl: &str) -> Vec<(String, Spot)> {
         // Google refuses a task with subtasks as a subtask (agy review #3):
         // the Google subtasks of a task about to go under a parent go to
         // the top level, right after it, first (open ones then have their
         // own move below; finished ones stay there).
         let mut evacuate: Vec<(String, Spot)> = Vec::new();
-        for (k, at) in &moves {
+        for (k, at) in moves {
             if at.parent.is_none() {
                 continue;
             }
@@ -2478,6 +2582,19 @@ impl Run<'_, '_, '_> {
                 ));
             }
         }
+        evacuate
+    }
+
+    /// Google made to match this PC: per group, the tasks not in a longest
+    /// run already in order (or under another parent) are moved, in this
+    /// PC's order, each after its previous sibling. Then every task's place
+    /// is the new base.
+    fn push(&mut self, list: &str, tl: &str) -> Result<(), Stop> {
+        let Some(sh) = self.shape(list, tl) else {
+            return Ok(());
+        };
+        let moves = plan_moves(&sh);
+        let evacuate = self.evacuations(&sh, &moves, tl);
         if !moves.is_empty() {
             self.st.pushing.insert(tl.to_string());
             self.moved.insert(tl.to_string());

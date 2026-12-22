@@ -439,7 +439,7 @@ pub fn lock_if_idle(app: &Shared) {
             a.lock.due = false;
             return;
         }
-        if a.prefs.lock_after == 0 && !a.lock.due {
+        if a.prefs.lock.after == 0 && !a.lock.due {
             return;
         }
         // A recovery key on screen is in use.
@@ -461,7 +461,7 @@ pub fn lock_if_idle(app: &Shared) {
             a.lock.used = t;
         }
         if !a.lock.due
-            && a.lock.used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock_after) * 60)
+            && a.lock.used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock.after) * 60)
         {
             return;
         }
@@ -521,7 +521,7 @@ pub fn screen_lock_check(app: &Shared) {
             return;
         }
         a.screen_locks = n;
-        a.prefs.lock_on_screen_lock && a.store.vault.is_open()
+        a.prefs.lock.on_screen_lock && a.store.vault.is_open()
     };
     if due {
         hide_locked_now(app);

@@ -2,6 +2,7 @@
 //! sync now, status, on and off (TODO-SYNC-DESIGN §11, §14). Signing in
 //! is the Suite's (`glasslet_drive::account`): one sign-in for every app.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -72,6 +73,10 @@ pub fn status(p: &Paths) -> Status {
 }
 
 /// Turns Todo's part of Drive sync on or off (the sign-in stays).
+///
+/// # Errors
+///
+/// Returns the config error when the setting cannot be saved.
 pub fn set_on(p: &Paths, on: bool) -> Result<(), String> {
     let mut c = Config::load(p);
     c.todo_sync.todo = on;
@@ -96,6 +101,10 @@ pub fn clear(p: &Paths) {
 /// Sync now (the Suite's sync lock held for the whole run), the Google
 /// Tasks mirror included when it is on. With the Drive sync of tasks off
 /// and the mirror on, only the mirror runs (S9).
+///
+/// # Errors
+///
+/// Returns the reason the sync did not run or stopped: a sign-in that no longer works, a held lock, the network, an unreadable data folder.
 pub fn sync_now(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<Report, String> {
     sync_all(p, allow_deletes, join_account).map(|(r, _)| r)
 }
@@ -104,26 +113,33 @@ pub fn sync_now(p: &Paths, allow_deletes: bool, join_account: bool) -> Result<Re
 /// The mirror runs only after a Drive round that got to the end with
 /// nothing frozen or stopped (TODO-SYNC-DESIGN §12.3 step 0), and the
 /// Drive round runs once more when the mirror changed this PC.
+///
+/// # Errors
+///
+/// Returns the reason the sync did not run: Google sync or the Drive sync of tasks is off, no data folder, a held account lock, or a failed run.
 pub fn sync_all(
-    p: &Paths,
+    paths: &Paths,
     allow_deletes: bool,
     join_account: bool,
 ) -> Result<(Report, Option<crate::gtasks::Report>), String> {
-    let c = Config::load(p);
-    if !c.google {
+    let config = Config::load(paths);
+    if !config.google {
         return Err("Google sync is off on this PC (glasslet-cli sync google)".into());
     }
-    if !c.todo_sync.todo && !c.todo_sync.gtasks && !c.accounts.iter().any(|a| a.tasks) {
+    if !config.todo_sync.todo
+        && !config.todo_sync.gtasks
+        && !config.accounts.iter().any(|a| a.tasks)
+    {
         return Err("Google Drive sync of tasks is off (glasslet-cli todo sync on)".into());
     }
-    let roots = roots(p).ok_or("no data folder")?;
-    let _lock = account::lock(p)?;
-    let t = Clocked {
+    let roots = roots(paths).ok_or("no data folder")?;
+    let _lock = account::lock(paths)?;
+    let transport = Clocked {
         inner: Ureq::default(),
         date: std::cell::Cell::new(None),
     };
     let now = glasslet_shell::time::now_ms();
-    let source = match account::token_source(p) {
+    let source = match account::token_source(paths) {
         Ok(s) => s,
         Err(Need::SignIn) => {
             return Ok((
@@ -137,53 +153,65 @@ pub fn sync_all(
         }
         Err(e) => return Err(e.to_string()),
     };
-    let mut d = Timed {
-        d: glasslet_google::drive::Drive::with_source(&t, Box::new(source), now),
-        clock: &t,
+    let mut timed = Timed {
+        d: glasslet_google::drive::Drive::with_source(&transport, Box::new(source), now),
+        clock: &transport,
     };
-    let mut r = if c.todo_sync.todo {
-        drive_round(p, &roots, &mut d, &c, now, allow_deletes, join_account)
+    let mut report = if config.todo_sync.todo {
+        drive_round(
+            paths,
+            &roots,
+            &mut timed,
+            &config,
+            now,
+            allow_deletes,
+            join_account,
+        )
     } else {
         Report::default()
     };
-    let mut m = None;
-    if mirror_may_run(&c, &r) {
-        let remote: Option<&mut dyn Remote> = if c.todo_sync.todo { Some(&mut d) } else { None };
+    let mut mirrored = None;
+    if mirror_may_run(&config, &report) {
+        let remote: Option<&mut dyn Remote> = if config.todo_sync.todo {
+            Some(&mut timed)
+        } else {
+            None
+        };
         let mr = crate::gtasks::service::run(
-            p,
+            paths,
             &roots,
             remote,
-            &t,
+            &transport,
             glasslet_shell::time::now_ms(),
             allow_deletes,
         );
-        r.changed |= mr.changed_here;
-        if mr.changed_here && c.todo_sync.todo {
+        report.changed |= mr.changed_here;
+        if mr.changed_here && config.todo_sync.todo {
             let r2 = drive_round(
-                p,
+                paths,
                 &roots,
-                &mut d,
-                &c,
+                &mut timed,
+                &config,
                 glasslet_shell::time::now_ms(),
                 allow_deletes,
                 join_account,
             );
-            r.up += r2.up;
-            r.down += r2.down;
-            r.to_trash += r2.to_trash;
-            r.purged += r2.purged;
-            r.changed = true;
-            r.aside.extend(r2.aside);
-            r.frozen.extend(r2.frozen);
-            r.blocked = r.blocked.or(r2.blocked);
-            r.can_allow |= r2.can_allow;
-            r.auth |= r2.auth;
-            r.clock = r.clock.or(r2.clock);
-            r.errors.extend(r2.errors);
+            report.up += r2.up;
+            report.down += r2.down;
+            report.to_trash += r2.to_trash;
+            report.purged += r2.purged;
+            report.changed = true;
+            report.aside.extend(r2.aside);
+            report.frozen.extend(r2.frozen);
+            report.blocked = report.blocked.or(r2.blocked);
+            report.halt.can_allow |= r2.halt.can_allow;
+            report.auth |= r2.auth;
+            report.clock = report.clock.or(r2.clock);
+            report.errors.extend(r2.errors);
         }
-        m = Some(mr);
+        mirrored = Some(mr);
     }
-    Ok((r, m))
+    Ok((report, mirrored))
 }
 
 /// The mirror runs only after a Drive round that got to the end: nothing
@@ -194,7 +222,7 @@ pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
     (c.todo_sync.gtasks || c.accounts.iter().any(|a| a.tasks))
         && r.ok()
         && r.frozen.is_empty()
-        && !r.join
+        && !r.halt.join
         && r.blocked.is_none()
 }
 
@@ -281,38 +309,40 @@ impl Remote for Timed<'_> {
 }
 
 fn drive_round(
-    p: &Paths,
+    paths: &Paths,
     roots: &Roots,
-    d: &mut dyn glasslet_drive::Remote,
-    c: &Config,
+    remote: &mut dyn glasslet_drive::Remote,
+    config: &Config,
     now: i64,
     allow_deletes: bool,
     join_account: bool,
 ) -> Report {
-    let dir = state_dir(p);
+    let dir = state_dir(paths);
     let mut st = State::load(&dir);
     let mut save_err = None;
-    let mut save = |s: &State| {
-        if let Err(e) = s.save(&dir) {
+    let mut save = |state: &State| {
+        if let Err(e) = state.save(&dir) {
             save_err = Some(e.to_string());
         }
     };
-    let o = Opts {
+    let opts = Opts {
         now,
-        account: c.email.clone(),
+        account: config.email.clone(),
         allow_deletes,
         join_account,
         server_now: None,
         lock_wait: LOCK_WAIT,
-        state_dir: state_dir(p),
-        backup_root: crate::backup::root(&p.state_root),
+        state_dir: state_dir(paths),
+        backup_root: crate::backup::root(&paths.state_root),
         crash_after: None,
     };
-    let mut r = engine::sync(roots, &mut st, &mut save, d, &o);
+    let mut report = engine::sync(roots, &mut st, &mut save, remote, &opts);
     if let Some(e) = save_err {
-        r.errors.push(format!("could not save the sync state: {e}"));
+        report
+            .errors
+            .push(format!("could not save the sync state: {e}"));
     }
-    r
+    report
 }
 
 /// One line for people.
@@ -320,27 +350,27 @@ fn drive_round(
 pub fn line(r: &Report) -> String {
     let mut s = format!("↑{} ↓{}", r.up, r.down);
     if r.to_trash > 0 {
-        s += &format!(" · to trash {}", r.to_trash);
+        let _ = write!(s, " · to trash {}", r.to_trash);
     }
     if !r.aside.is_empty() {
-        s += &format!(" · kept aside {}", r.aside.len());
+        let _ = write!(s, " · kept aside {}", r.aside.len());
     }
     if !r.restored_lists.is_empty() {
-        s += &format!(" · lists back {}", r.restored_lists.len());
+        let _ = write!(s, " · lists back {}", r.restored_lists.len());
     }
     if !r.frozen.is_empty() {
-        s += &format!(" · frozen {}", r.frozen.len());
+        let _ = write!(s, " · frozen {}", r.frozen.len());
     }
     if let Some(c) = &r.clock {
-        s += &format!(" · stopped: {c}");
+        let _ = write!(s, " · stopped: {c}");
     } else if let Some(b) = &r.blocked {
-        s += &format!(" · stopped: {b}");
+        let _ = write!(s, " · stopped: {b}");
     }
     if let Some(w) = &r.clock_warn {
-        s += &format!(" · {w}");
+        let _ = write!(s, " · {w}");
     }
     for e in &r.errors {
-        s += &format!(" · {e}");
+        let _ = write!(s, " · {e}");
     }
     s
 }
@@ -350,7 +380,7 @@ pub fn json(r: &Report) -> serde_json::Value {
     serde_json::json!({
         "up": r.up, "down": r.down, "to_trash": r.to_trash, "purged": r.purged, "aside": r.aside,
         "restored_lists": r.restored_lists, "same_names": r.same_names, "frozen": r.frozen,
-        "blocked": r.clock.clone().or(r.blocked.clone()), "join_account": r.join, "clock_warn": r.clock_warn,
+        "blocked": r.clock.clone().or(r.blocked.clone()), "join_account": r.halt.join, "clock_warn": r.clock_warn,
         "auth": r.auth, "errors": r.errors, "changed": r.changed,
     })
 }
@@ -380,9 +410,9 @@ impl glasslet_drive::Part for TodoPart {
                 let mut line = line(&r);
                 let mut js = json(&r);
                 let (mut ok, mut blocked, mut auth) =
-                    (r.ok(), r.blocked.is_some() && r.can_allow, r.auth);
+                    (r.ok(), r.blocked.is_some() && r.halt.can_allow, r.auth);
                 if let Some(m) = &m {
-                    line += &format!(" · {}", crate::gtasks::service::line(m));
+                    let _ = write!(line, " · {}", crate::gtasks::service::line(m));
                     js["gtasks"] = crate::gtasks::service::json(m);
                     ok &= m.ok();
                     blocked |= m.blocked.is_some();

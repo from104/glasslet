@@ -67,7 +67,7 @@ pub fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
             a.wins[i].failed = false;
             ui.set_notice("".into());
         }
-        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.hide_locked_titles, &text).into());
+        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.lock.hide_titles, &text).into());
         a.stale.list = true;
         a.stale.board = true;
     }

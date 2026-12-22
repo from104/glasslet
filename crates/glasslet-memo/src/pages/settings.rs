@@ -67,7 +67,7 @@ fn lock_rows(p: &Prefs, bio_on: bool) -> Vec<SettingRow> {
             "Locked memos close after",
             2,
             false,
-            &lock_after_words(p.lock_after),
+            &lock_after_words(p.lock.after),
             &[],
             0,
         ),
@@ -75,7 +75,7 @@ fn lock_rows(p: &Prefs, bio_on: bool) -> Vec<SettingRow> {
             "lock-screen",
             "Lock them when the screen locks",
             1,
-            p.lock_on_screen_lock,
+            p.lock.on_screen_lock,
             "",
             &[],
             0,
@@ -84,7 +84,7 @@ fn lock_rows(p: &Prefs, bio_on: bool) -> Vec<SettingRow> {
             "lock-titles",
             "Hide locked memos' titles",
             1,
-            p.hide_locked_titles,
+            p.lock.hide_titles,
             "",
             &[],
             0,
@@ -229,7 +229,7 @@ pub fn refresh_settings(app: &Shared) {
         "autostart",
         "Start at login",
         1,
-        p.autostart,
+        p.general.autostart,
         "",
         &[],
         0,
@@ -277,7 +277,7 @@ fn next_choice(a: &App, key: &str) -> Option<usize> {
         "lock-after" => Some(
             (LOCK_AFTER
                 .iter()
-                .position(|m| *m == a.prefs.lock_after)
+                .position(|m| *m == a.prefs.lock.after)
                 .unwrap_or(1)
                 + 1)
                 % LOCK_AFTER.len(),
@@ -340,9 +340,9 @@ pub fn setting(app: &Shared, id: &str) {
             ("look", Some(i)) => crate::platform::look::set_mode(to_int::<i32>(i.min(2))),
             ("view", Some(i)) => set_view_pref(&mut a, i),
             ("autostart", _) => {
-                a.prefs.autostart = !a.prefs.autostart;
+                a.prefs.general.autostart = !a.prefs.general.autostart;
                 if !a.scratch {
-                    autostart::set(a.prefs.autostart);
+                    autostart::set(a.prefs.general.autostart);
                 }
             }
             ("motion", _) => {
@@ -354,17 +354,17 @@ pub fn setting(app: &Shared, id: &str) {
                 a.boards.iter().for_each(|b| b.ui.set_motion(m));
             }
             ("lock-after", Some(i)) => {
-                a.prefs.lock_after = LOCK_AFTER[i.min(LOCK_AFTER.len() - 1)];
+                a.prefs.lock.after = LOCK_AFTER[i.min(LOCK_AFTER.len() - 1)];
                 a.lock.used = Instant::now();
             }
-            ("lock-screen", _) => a.prefs.lock_on_screen_lock = !a.prefs.lock_on_screen_lock,
+            ("lock-screen", _) => a.prefs.lock.on_screen_lock = !a.prefs.lock.on_screen_lock,
             ("lock-titles", _) => {
                 // A change on disk first (another PC, the CLI): the save
                 // after this must not take this choice back.
                 if a.absorb_prefs() {
                     a.stale.prefs = true;
                 }
-                let hide = !a.prefs.hide_locked_titles;
+                let hide = !a.prefs.lock.hide_titles;
                 a.set_hide_titles(hide);
             }
             ("lock-password", _) => {

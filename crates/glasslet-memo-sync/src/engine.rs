@@ -237,7 +237,7 @@ impl Run<'_> {
         self.save();
     }
 
-    fn io(&mut self, what: &str, e: std::io::Error) {
+    fn io(&mut self, what: &str, e: &std::io::Error) {
         self.rep.errors.push(format!("{what}: {e}"));
     }
 
@@ -464,7 +464,7 @@ fn dirs_create(
         .collect();
     for it in new {
         if let Err(e) = std::fs::create_dir_all(local::abs(run.root, &it.f.name)) {
-            run.io(&it.f.name, e);
+            run.io(&it.f.name, &e);
             continue;
         }
         run.track(&it.f.id, Kind::Dir, &it.f.name, EMPTY_MD5, "");
@@ -570,40 +570,7 @@ fn memos(
         if let Some(p) = &lpath {
             used.insert(p.clone());
         }
-        let act = match (&lpath, &r) {
-            (Some(lp), Some(it)) => {
-                let lm = &loc.memos[lp].md5;
-                let lc = *lm != e.md5;
-                if it.live() {
-                    let rc = it.md5() != e.md5;
-                    match (lc, rc) {
-                        (false, false) => Act::Keep { lpath: lp.clone() },
-                        (true, false) => Act::Upload { lpath: lp.clone() },
-                        // Drive's text was written by a PC that never saw this
-                        // PC's last upload (two uploads at once): keep both.
-                        (false, true) if lost_update(it, &e.md5) => {
-                            Act::Conflict { lpath: lp.clone() }
-                        }
-                        (false, true) => Act::Download { lpath: lp.clone() },
-                        (true, true) if lm == it.md5() => Act::Settle { lpath: lp.clone() },
-                        (true, true) => Act::Conflict { lpath: lp.clone() },
-                    }
-                } else if lc {
-                    Act::Revive { lpath: lp.clone() }
-                } else {
-                    Act::Trash { lpath: lp.clone() }
-                }
-            }
-            (Some(lp), None) => Act::Recreate { lpath: lp.clone() },
-            (None, Some(it)) if it.live() => {
-                if it.md5() == e.md5 {
-                    Act::Tombstone
-                } else {
-                    Act::Restore
-                }
-            }
-            (None, _) => Act::Forget,
-        };
+        let act = plan_act(loc, &e, lpath.as_ref(), r.as_ref());
         // An emptied memo is not an edit to send everywhere (I10).
         let act = match act {
             Act::Upload { lpath } | Act::Conflict { lpath }
@@ -648,7 +615,51 @@ fn memos(
         new_local(run, loc, remote, &p, first)?;
     }
 
-    // Memos new on Drive.
+    memos_new_on_drive(run, loc, remote)
+}
+
+/// What to do with a tracked memo, from its local file and its Drive item.
+fn plan_act(loc: &Local, e: &Entry, lpath: Option<&String>, r: Option<&Item>) -> Act {
+    match (lpath, r) {
+        (Some(lp), Some(it)) => {
+            let lm = &loc.memos[lp].md5;
+            let lc = *lm != e.md5;
+            if it.live() {
+                let rc = it.md5() != e.md5;
+                match (lc, rc) {
+                    (false, false) => Act::Keep { lpath: lp.clone() },
+                    (true, false) => Act::Upload { lpath: lp.clone() },
+                    // Drive's text was written by a PC that never saw this
+                    // PC's last upload (two uploads at once): keep both.
+                    (false, true) if lost_update(it, &e.md5) => Act::Conflict { lpath: lp.clone() },
+                    (false, true) => Act::Download { lpath: lp.clone() },
+                    (true, true) if lm == it.md5() => Act::Settle { lpath: lp.clone() },
+                    (true, true) => Act::Conflict { lpath: lp.clone() },
+                }
+            } else if lc {
+                Act::Revive { lpath: lp.clone() }
+            } else {
+                Act::Trash { lpath: lp.clone() }
+            }
+        }
+        (Some(lp), None) => Act::Recreate { lpath: lp.clone() },
+        (None, Some(it)) if it.live() => {
+            if it.md5() == e.md5 {
+                Act::Tombstone
+            } else {
+                Act::Restore
+            }
+        }
+        (None, _) => Act::Forget,
+    }
+}
+
+/// Memos new on Drive: written here unless a file of that name is in the way.
+fn memos_new_on_drive(
+    run: &mut Run,
+    loc: &Local,
+    remote: &mut BTreeMap<String, Item>,
+) -> Result<(), Stop> {
     let tracked_ids: BTreeSet<String> = run.st.items.keys().cloned().collect();
     let new: Vec<Item> = remote
         .values()
@@ -687,14 +698,14 @@ fn memos(
                             w
                         }
                         Err(e) => {
-                            run.io(&path, e);
+                            run.io(&path, &e);
                             false
                         }
                     }
                 }
             }
             Err(e) => {
-                run.io(&path, e);
+                run.io(&path, &e);
                 false
             }
         };
@@ -736,7 +747,7 @@ fn new_local(
                 run.track(&f.id, Kind::Memo, &dest, &lf.md5, "");
             }
             Ok(None) => {}
-            Err(e) => run.io(p, e),
+            Err(e) => run.io(p, &e),
         }
         return Ok(());
     }
@@ -753,7 +764,7 @@ fn new_local(
                     run.save();
                 }
                 Ok(None) => {}
-                Err(e) => run.io(p, e),
+                Err(e) => run.io(p, &e),
             }
             return Ok(());
         }
@@ -784,214 +795,296 @@ fn apply(
     e: &Entry,
     act: Act,
 ) -> Result<(), Stop> {
-    let lfile = |run: &Run, p: &str| -> Option<(String, String)> {
-        let bytes = std::fs::read(local::abs(run.root, p)).ok()?;
-        let md5 = md5_hex(&bytes);
-        String::from_utf8(bytes).ok().map(|t| (t, md5))
-    };
     match act {
         Act::Freeze(why) => run.rep.frozen.push(why),
         Act::Forget => run.untrack(id),
-        Act::Keep { lpath } | Act::Settle { lpath } => {
-            let it = remote[id].clone();
+        Act::Keep { lpath } | Act::Settle { lpath } => apply_keep(run, remote, id, e, &lpath)?,
+        Act::Upload { lpath } => apply_upload(run, remote, id, e, &lpath)?,
+        Act::Download { lpath } => apply_download(run, remote, id, e, &lpath)?,
+        Act::Conflict { lpath } => apply_conflict(run, remote, id, e, &lpath)?,
+        Act::Trash { lpath } => apply_trash(run, remote, id, e, &lpath),
+        Act::Revive { lpath } => apply_revive(run, remote, id, e, &lpath)?,
+        Act::Recreate { lpath } => apply_recreate(run, remote, id, &lpath)?,
+        Act::Tombstone => apply_tombstone(run, remote, id)?,
+        Act::Restore => apply_restore(run, remote, id)?,
+    }
+    Ok(())
+}
+
+/// A file's text and its MD5; `None` when it cannot be read or is not UTF-8.
+fn local_file(run: &Run, p: &str) -> Option<(String, String)> {
+    let bytes = std::fs::read(local::abs(run.root, p)).ok()?;
+    let md5 = md5_hex(&bytes);
+    String::from_utf8(bytes).ok().map(|t| (t, md5))
+}
+
+/// What `Act::Keep` does.
+fn apply_keep(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let it = remote[id].clone();
+    let md5 = it.md5().to_string();
+    let final_path = paths(run, remote, id, e, lpath, &it, &md5)?;
+    run.track(id, Kind::Memo, &final_path, &md5, "");
+    Ok(())
+}
+
+/// What `Act::Upload` does.
+fn apply_upload(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let Some((text, md5)) = local_file(run, lpath) else {
+        return Ok(());
+    };
+    if text.is_empty() && e.md5 != EMPTY_MD5 {
+        run.rep
+            .frozen
+            .push(format!("{lpath}: empty now; not sent (edit it to send)"));
+        return Ok(());
+    }
+    // Drive has no If-Match: look again just before (§4).
+    if !run.fresh(remote, id)? {
+        return Ok(()); // changed meanwhile: the next run sorts it out
+    }
+    let it = remote[id].clone();
+    let name = path_choice(e, lpath, &it);
+    let f = run.upd(
+        remote,
+        id,
+        (name != it.f.name).then_some(name.as_str()),
+        &history_after(&it),
+        Some(&text),
+    )?;
+    run.rep.up += 1;
+    let rmd5 = if f.md5.is_empty() {
+        md5.clone()
+    } else {
+        f.md5.clone()
+    };
+    let final_path = local_path_follow(run, lpath, &name, &rmd5);
+    run.track(id, Kind::Memo, &final_path, &rmd5, "");
+    Ok(())
+}
+
+/// What `Act::Download` does.
+fn apply_download(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let it = remote[id].clone();
+    let text = run.r.download(id)?;
+    if md5_hex(text.as_bytes()) != it.md5() {
+        run.rep
+            .errors
+            .push(format!("{lpath}: download did not match Drive's checksum"));
+        return Ok(());
+    }
+    match local::write_if(run.root, lpath, Some(&e.md5), &text) {
+        Ok(true) => {
+            run.rep.down += 1;
             let md5 = it.md5().to_string();
-            let final_path = paths(run, remote, id, e, &lpath, &it, &md5)?;
+            let final_path = paths(run, remote, id, e, lpath, &it, &md5)?;
             run.track(id, Kind::Memo, &final_path, &md5, "");
         }
-        Act::Upload { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else {
-                return Ok(());
-            };
-            if text.is_empty() && e.md5 != EMPTY_MD5 {
-                run.rep
-                    .frozen
-                    .push(format!("{lpath}: empty now; not sent (edit it to send)"));
-                return Ok(());
-            }
-            // Drive has no If-Match: look again just before (§4).
-            if !run.fresh(remote, id)? {
-                return Ok(()); // changed meanwhile: the next run sorts it out
-            }
-            let it = remote[id].clone();
-            let name = path_choice(e, &lpath, &it);
-            let f = run.upd(
-                remote,
-                id,
-                (name != it.f.name).then_some(name.as_str()),
-                &history_after(&it),
-                Some(&text),
-            )?;
-            run.rep.up += 1;
-            let rmd5 = if f.md5.is_empty() {
-                md5.clone()
-            } else {
-                f.md5.clone()
-            };
-            let final_path = local_path_follow(run, &lpath, &name, &rmd5);
-            run.track(id, Kind::Memo, &final_path, &rmd5, "");
-        }
-        Act::Download { lpath } => {
-            let it = remote[id].clone();
-            let text = run.r.download(id)?;
-            if md5_hex(text.as_bytes()) != it.md5() {
-                run.rep
-                    .errors
-                    .push(format!("{lpath}: download did not match Drive's checksum"));
-                return Ok(());
-            }
-            match local::write_if(run.root, &lpath, Some(&e.md5), &text) {
-                Ok(true) => {
-                    run.rep.down += 1;
-                    let md5 = it.md5().to_string();
-                    let final_path = paths(run, remote, id, e, &lpath, &it, &md5)?;
-                    run.track(id, Kind::Memo, &final_path, &md5, "");
-                }
-                Ok(false) => {} // the window saved meanwhile: a conflict next run
-                Err(err) => run.io(&lpath, err),
-            }
-        }
-        Act::Conflict { lpath } => {
-            let it = remote[id].clone();
-            let rtext = run.r.download(id)?;
-            let rmd5 = md5_hex(rtext.as_bytes());
-            if rmd5 != it.md5() {
+        Ok(false) => {} // the window saved meanwhile: a conflict next run
+        Err(err) => run.io(lpath, &err),
+    }
+    Ok(())
+}
+
+/// What `Act::Conflict` does.
+fn apply_conflict(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let it = remote[id].clone();
+    let rtext = run.r.download(id)?;
+    let rmd5 = md5_hex(rtext.as_bytes());
+    if rmd5 != it.md5() {
+        run.rep
+            .errors
+            .push(format!("{lpath}: download did not match Drive's checksum"));
+        return Ok(());
+    }
+    let Some((ltext, lmd5)) = local_file(run, lpath) else {
+        return Ok(());
+    };
+    // Drive's text becomes a conflict copy: on Drive first, then here.
+    let mut cpath = local::conflict_path(lpath, &rmd5);
+    let have = local::md5_of(run.root, &cpath).ok().flatten();
+    if have.as_deref().is_some_and(|m| m != rmd5) {
+        cpath = local::free_path(
+            run.root,
+            parent_of(&cpath),
+            cpath.rsplit('/').next().unwrap_or(""),
+        );
+    }
+    let cf = run.create(remote, Kind::Memo, &cpath, &rtext)?;
+    if have.as_deref() != Some(rmd5.as_str()) {
+        match local::write_if(run.root, &cpath, None, &rtext) {
+            Ok(true) => {}
+            Ok(false) => {
                 run.rep
                     .errors
-                    .push(format!("{lpath}: download did not match Drive's checksum"));
+                    .push(format!("{cpath}: could not write the conflict copy"));
                 return Ok(());
             }
-            let Some((ltext, lmd5)) = lfile(run, &lpath) else {
+            Err(err) => {
+                run.io(&cpath, &err);
                 return Ok(());
-            };
-            // Drive's text becomes a conflict copy: on Drive first, then here.
-            let mut cpath = local::conflict_path(&lpath, &rmd5);
-            let have = local::md5_of(run.root, &cpath).ok().flatten();
-            if have.as_deref().is_some_and(|m| m != rmd5) {
-                cpath = local::free_path(
-                    run.root,
-                    parent_of(&cpath),
-                    cpath.rsplit('/').next().unwrap_or(""),
-                );
-            }
-            let cf = run.create(remote, Kind::Memo, &cpath, &rtext)?;
-            if have.as_deref() != Some(rmd5.as_str()) {
-                match local::write_if(run.root, &cpath, None, &rtext) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        run.rep
-                            .errors
-                            .push(format!("{cpath}: could not write the conflict copy"));
-                        return Ok(());
-                    }
-                    Err(err) => {
-                        run.io(&cpath, err);
-                        return Ok(());
-                    }
-                }
-            }
-            run.track(&cf.id, Kind::Memo, &cpath, &rmd5, "");
-            run.rep.conflicts.push(cpath);
-            // Only now this PC's text goes over Drive's (unless a third PC
-            // changed it meanwhile: then the next run makes another copy).
-            if !run.fresh(remote, id)? {
-                return Ok(());
-            }
-            let name = path_choice(e, &lpath, &it);
-            let f = run.upd(
-                remote,
-                id,
-                (name != it.f.name).then_some(name.as_str()),
-                &history_after(&it),
-                Some(&ltext),
-            )?;
-            run.rep.up += 1;
-            let md5 = if f.md5.is_empty() {
-                lmd5
-            } else {
-                f.md5.clone()
-            };
-            let final_path = local_path_follow(run, &lpath, &name, &md5);
-            run.track(id, Kind::Memo, &final_path, &md5, "");
-        }
-        Act::Trash { lpath } => {
-            let it = remote[id].clone();
-            match local::trash_if(run.root, &lpath, &e.md5) {
-                Ok(Some(_)) => {
-                    run.rep.trashed += 1;
-                    run.st.seen_gone.push(it.f.id.clone());
-                    run.untrack(id);
-                }
-                Ok(None) => {} // edited meanwhile: revived next run
-                Err(err) => run.io(&lpath, err),
             }
         }
-        Act::Revive { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else {
-                return Ok(());
-            };
-            if text.is_empty() && e.md5 != EMPTY_MD5 {
-                run.rep
-                    .frozen
-                    .push(format!("{lpath}: empty now; not sent (edit it to send)"));
-                return Ok(());
-            }
-            if !run.fresh(remote, id)? {
-                return Ok(());
-            }
-            let mut props = history_after(&remote[id]);
-            props.insert("gone".into(), None);
-            let f = run.upd(remote, id, Some(&lpath), &props, Some(&text))?;
-            run.rep.up += 1;
-            let md5 = if f.md5.is_empty() { md5 } else { f.md5.clone() };
-            run.track(id, Kind::Memo, &lpath, &md5, "");
-        }
-        Act::Recreate { lpath } => {
-            let Some((text, md5)) = lfile(run, &lpath) else {
-                return Ok(());
-            };
-            let f = run.create(remote, Kind::Memo, &lpath, &text)?;
-            run.rep.up += 1;
-            run.st.items.remove(id);
-            run.track(&f.id, Kind::Memo, &lpath, &md5, "");
-        }
-        Act::Tombstone => {
-            if !run.fresh(remote, id)? {
-                return Ok(()); // edited elsewhere meanwhile: restored next run
-            }
-            run.upd(remote, id, None, &gone_now(run.now), None)?;
-            run.rep.tombstoned += 1;
+    }
+    run.track(&cf.id, Kind::Memo, &cpath, &rmd5, "");
+    run.rep.conflicts.push(cpath);
+    // Only now this PC's text goes over Drive's (unless a third PC
+    // changed it meanwhile: then the next run makes another copy).
+    if !run.fresh(remote, id)? {
+        return Ok(());
+    }
+    let name = path_choice(e, lpath, &it);
+    let f = run.upd(
+        remote,
+        id,
+        (name != it.f.name).then_some(name.as_str()),
+        &history_after(&it),
+        Some(&ltext),
+    )?;
+    run.rep.up += 1;
+    let md5 = if f.md5.is_empty() {
+        lmd5
+    } else {
+        f.md5.clone()
+    };
+    let final_path = local_path_follow(run, lpath, &name, &md5);
+    run.track(id, Kind::Memo, &final_path, &md5, "");
+    Ok(())
+}
+
+/// What `Act::Trash` does.
+fn apply_trash(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) {
+    let it = remote[id].clone();
+    match local::trash_if(run.root, lpath, &e.md5) {
+        Ok(Some(_)) => {
+            run.rep.trashed += 1;
+            run.st.seen_gone.push(it.f.id.clone());
             run.untrack(id);
         }
-        Act::Restore => {
-            let it = remote[id].clone();
-            let text = run.r.download(id)?;
-            if md5_hex(text.as_bytes()) != it.md5() {
-                run.rep.errors.push(format!(
-                    "{}: download did not match Drive's checksum",
-                    it.f.name
-                ));
-                return Ok(());
+        Ok(None) => {} // edited meanwhile: revived next run
+        Err(err) => run.io(lpath, &err),
+    }
+}
+
+/// What `Act::Revive` does.
+fn apply_revive(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    e: &Entry,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let Some((text, md5)) = local_file(run, lpath) else {
+        return Ok(());
+    };
+    if text.is_empty() && e.md5 != EMPTY_MD5 {
+        run.rep
+            .frozen
+            .push(format!("{lpath}: empty now; not sent (edit it to send)"));
+        return Ok(());
+    }
+    if !run.fresh(remote, id)? {
+        return Ok(());
+    }
+    let mut props = history_after(&remote[id]);
+    props.insert("gone".into(), None);
+    let f = run.upd(remote, id, Some(lpath), &props, Some(&text))?;
+    run.rep.up += 1;
+    let md5 = if f.md5.is_empty() { md5 } else { f.md5.clone() };
+    run.track(id, Kind::Memo, lpath, &md5, "");
+    Ok(())
+}
+
+/// What `Act::Recreate` does.
+fn apply_recreate(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+    lpath: &str,
+) -> Result<(), Stop> {
+    let Some((text, md5)) = local_file(run, lpath) else {
+        return Ok(());
+    };
+    let f = run.create(remote, Kind::Memo, lpath, &text)?;
+    run.rep.up += 1;
+    run.st.items.remove(id);
+    run.track(&f.id, Kind::Memo, lpath, &md5, "");
+    Ok(())
+}
+
+/// What `Act::Tombstone` does.
+fn apply_tombstone(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    id: &str,
+) -> Result<(), Stop> {
+    if !run.fresh(remote, id)? {
+        return Ok(()); // edited elsewhere meanwhile: restored next run
+    }
+    run.upd(remote, id, None, &gone_now(run.now), None)?;
+    run.rep.tombstoned += 1;
+    run.untrack(id);
+    Ok(())
+}
+
+/// What `Act::Restore` does.
+fn apply_restore(run: &mut Run, remote: &mut BTreeMap<String, Item>, id: &str) -> Result<(), Stop> {
+    let it = remote[id].clone();
+    let text = run.r.download(id)?;
+    if md5_hex(text.as_bytes()) != it.md5() {
+        run.rep.errors.push(format!(
+            "{}: download did not match Drive's checksum",
+            it.f.name
+        ));
+        return Ok(());
+    }
+    let mut path = it.f.name.clone();
+    if local::abs(run.root, &path).exists() {
+        path = local::free_path(
+            run.root,
+            parent_of(&path),
+            path.rsplit('/').next().unwrap_or(""),
+        );
+    }
+    match local::write_if(run.root, &path, None, &text) {
+        Ok(true) => {
+            if path != it.f.name {
+                run.upd(remote, id, Some(&path), &BTreeMap::new(), None)?;
             }
-            let mut path = it.f.name.clone();
-            if local::abs(run.root, &path).exists() {
-                path = local::free_path(
-                    run.root,
-                    parent_of(&path),
-                    path.rsplit('/').next().unwrap_or(""),
-                );
-            }
-            match local::write_if(run.root, &path, None, &text) {
-                Ok(true) => {
-                    if path != it.f.name {
-                        run.upd(remote, id, Some(&path), &BTreeMap::new(), None)?;
-                    }
-                    run.rep.down += 1;
-                    run.track(id, Kind::Memo, &path, it.md5(), "");
-                }
-                Ok(false) => {}
-                Err(err) => run.io(&path, err),
-            }
+            run.rep.down += 1;
+            run.track(id, Kind::Memo, &path, it.md5(), "");
         }
+        Ok(false) => {}
+        Err(err) => run.io(&path, &err),
     }
     Ok(())
 }
@@ -1104,10 +1197,22 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
     let loc = match local::scan(run.root) {
         Ok(l) => l,
         Err(e) => {
-            run.io("boards", e);
+            run.io("boards", &e);
             return Ok(());
         }
     };
+    let done = board_tracked(run, remote, &loc)?;
+    board_new_local(run, remote, &loc, &done)?;
+    board_new_remote(run, remote, &loc)
+}
+
+/// Boards the state knows: both sides compared, merged or carried over.
+/// Returns the folders handled.
+fn board_tracked(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    loc: &local::Local,
+) -> Result<BTreeSet<String>, Stop> {
     let entries: Vec<(String, Entry)> = run
         .st
         .items
@@ -1182,7 +1287,17 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
             (None, _) => run.untrack(&id),
         }
     }
-    // New ones.
+    Ok(done)
+}
+
+/// Local boards the state does not know yet: joined to a twin on Drive or
+/// uploaded.
+fn board_new_local(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    loc: &local::Local,
+    done: &BTreeSet<String>,
+) -> Result<(), Stop> {
     let tracked: BTreeSet<String> = run.st.items.keys().cloned().collect();
     for (folder, l) in &loc.boards {
         if done.contains(folder) {
@@ -1218,6 +1333,15 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
             run.track(&f.id, Kind::Board, &bp, &l.md5, &l.text);
         }
     }
+    Ok(())
+}
+
+/// Boards on Drive that are not here yet.
+fn board_new_remote(
+    run: &mut Run,
+    remote: &mut BTreeMap<String, Item>,
+    loc: &local::Local,
+) -> Result<(), Stop> {
     let tracked: BTreeSet<String> = run.st.items.keys().cloned().collect();
     let new: Vec<Item> = remote
         .values()

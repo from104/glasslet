@@ -119,7 +119,7 @@ pub fn unique_name(stem: &str, ext: &str, taken: impl Fn(&str) -> bool) -> Strin
     if !taken(&first) {
         return first;
     }
-    (2..)
+    (2..=u32::MAX)
         .map(|n| format!("{stem} ({n}){ext}"))
         .find(|n| !taken(n))
         .unwrap_or(first)

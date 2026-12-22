@@ -87,6 +87,10 @@ impl Store {
     /// Clock's "완료" on a ringing: finishes `open_id` (`<id>[@<occ>]`) when
     /// that occurrence is still open, and records `ack_key` in the same
     /// write. Returns whether a task was finished.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` when `open_id` is not an occurrence of the task; `Busy`, `Changed` or `Io` when the file cannot be written.
     pub fn done_from_clock(
         &mut self,
         open_id: &str,
@@ -111,6 +115,10 @@ impl Store {
 
     /// Applies this PC's `done` acks not recorded yet; returns how many
     /// finished a task. Writes nothing when there is nothing new.
+    ///
+    /// # Errors
+    ///
+    /// `WriteError` when an acknowledged change cannot be written (a read-only list or a missing task is skipped).
     pub fn apply_acks(&mut self, now: i64) -> Result<usize, WriteError> {
         let Some(dev) = device(self.roots()) else {
             return Ok(0);

@@ -103,7 +103,7 @@ impl Settings {
                 .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             on_top: b("onTop", false),
             view: match s("view", &d.view) {
-                v if v == "list" || crate::view::is_grid(&v) => v,
+                view if view == "list" || crate::view::is_grid(&view) => view,
                 _ => "month".into(),
             },
             hidden: o

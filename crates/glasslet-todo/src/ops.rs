@@ -49,7 +49,7 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
         Op::Create { list, new, bottom } => {
             let id = store.create(list.as_deref(), new.clone(), now)?;
             if *bottom {
-                store.reorder(&id, Place::Bottom, now)?;
+                store.reorder(&id, &Place::Bottom, now)?;
             }
             Ok(())
         }
@@ -71,13 +71,13 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
         Op::Restore(id) => store.restore(id, now),
         Op::Edit(id, ch) => store.edit(id, ch, now),
         Op::Move(id, l) => store.move_to(id, l, now),
-        Op::Order(id, p) => store.reorder(id, p.clone(), now),
-        Op::Parent(id, p, at) => store.set_parent(id, p.as_deref(), at.clone(), now),
+        Op::Order(id, p) => store.reorder(id, p, now),
+        Op::Parent(id, p, at) => store.set_parent(id, p.as_deref(), at, now),
         Op::ListRemove(l) => store.list_remove(l, now).map(|_| ()),
         Op::ListRestore(l) => store.list_restore(l, now),
         Op::ListName(l, n) => store.list_rename(l, n, now),
         Op::ListTint(l, ti) => store.list_tint(l, ti, now),
-        Op::ListOrder(l, p) => store.list_reorder(l, p.clone(), now),
+        Op::ListOrder(l, p) => store.list_reorder(l, p, now),
     }
 }
 

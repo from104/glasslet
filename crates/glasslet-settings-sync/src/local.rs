@@ -55,6 +55,10 @@ impl SettingsFile {
 
     /// Saves `mine` (the app's whole settings as text). Returns what was
     /// written: `mine` with outside changes kept when there were any.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or a file cannot be read or written.
     pub fn save(&mut self, mine: &str) -> std::io::Result<String> {
         std::fs::create_dir_all(&self.dir)?;
         let _lock =

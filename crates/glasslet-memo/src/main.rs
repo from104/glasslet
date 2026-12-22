@@ -339,7 +339,7 @@ fn first_run(app: &Shared) {
     }
     let mut a = app.borrow_mut();
     if !a.scratch && !platform::MOBILE {
-        autostart::set(a.prefs.autostart);
+        autostart::set(a.prefs.general.autostart);
     }
     a.save_prefs();
 }
@@ -616,7 +616,7 @@ fn start() -> Result<(), slint::PlatformError> {
             return Ok(());
         }
     };
-    store.vault.hide_titles = prefs.hide_locked_titles;
+    store.vault.hide_titles = prefs.lock.hide_titles;
     if let Some(st) = glasslet_shell::paths::state_root() {
         store.pin_recovery(&st.join("memo"));
     }

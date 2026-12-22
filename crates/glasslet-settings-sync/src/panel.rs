@@ -70,6 +70,10 @@ pub fn settings_on(p: &Paths) {
 
 /// Changes sync.json (read again first under its lock: another app may
 /// have saved).
+///
+/// # Errors
+///
+/// A message when the settings cannot be saved.
 pub fn set_flag(p: &Paths, f: impl FnOnce(&mut Config)) -> Result<(), String> {
     Config::update(p, f)
 }
@@ -139,11 +143,44 @@ pub enum Pressed {
     Failed(String),
 }
 
+fn sync_row(id: String, label: String, kind: Kind, on: bool, value: String) -> Row {
+    Row {
+        id,
+        label,
+        kind,
+        on,
+        value,
+    }
+}
+
+/// The modified time of sync.json as last read.
+#[derive(Clone, Copy, PartialEq)]
+enum Stamp {
+    /// Not read yet (or to be read again).
+    Unread,
+    /// Read, and the file was not there.
+    Missing,
+    At(SystemTime),
+}
+
+impl Stamp {
+    fn of(time: Option<SystemTime>) -> Self {
+        time.map_or(Stamp::Missing, Stamp::At)
+    }
+
+    fn time(self) -> Option<SystemTime> {
+        match self {
+            Stamp::At(time) => Some(time),
+            Stamp::Unread | Stamp::Missing => None,
+        }
+    }
+}
+
 /// The shared Google block's state: sync.json as last read, a job in
 /// flight, the open account, a waiting "press again", and the last word.
 pub struct Panel {
     paths: Option<Paths>,
-    stamp: Option<Option<SystemTime>>,
+    stamp: Stamp,
     pub config: Config,
     client: bool,
     job: Option<Job>,
@@ -168,7 +205,7 @@ impl Panel {
     pub fn new(paths: Option<Paths>) -> Panel {
         let mut p = Panel {
             paths,
-            stamp: None,
+            stamp: Stamp::Unread,
             config: Config::default(),
             client: false,
             job: None,
@@ -203,10 +240,10 @@ impl Panel {
     fn look(&mut self) -> bool {
         let Some(p) = &self.paths else { return false };
         let stamp = glasslet_shell::paths::mtime(&p.config_root.join("sync.json"));
-        if self.stamp == Some(stamp) {
+        if self.stamp == Stamp::of(stamp) {
             return false;
         }
-        self.stamp = Some(stamp);
+        self.stamp = Stamp::of(stamp);
         let c = Config::load(p);
         self.client = client_text(p).is_some();
         let changed = c != self.config;
@@ -292,7 +329,7 @@ impl Panel {
             }
             self.news = (!cancelled).then_some(d);
             // Force a read: the thread wrote sync.json.
-            self.stamp = None;
+            self.stamp = Stamp::Unread;
         }
         if self.armed_until != 0 && now >= self.armed_until {
             self.armed_until = 0;
@@ -306,7 +343,7 @@ impl Panel {
     /// (an app's own sync paused for a stopped sign-in tries again then).
     #[must_use]
     pub fn config_time(&self) -> Option<SystemTime> {
-        self.stamp.flatten()
+        self.stamp.time()
     }
 
     /// The last job's words for a toast, once: `(a problem, words)`.
@@ -520,7 +557,7 @@ impl Panel {
         };
         match set_flag(&p, f) {
             Ok(()) => {
-                self.stamp = None;
+                self.stamp = Stamp::Unread;
                 self.look();
                 Pressed::Changed
             }
@@ -694,123 +731,79 @@ impl Panel {
         rows
     }
 
-    fn sync_rows(
+    fn is_waiting(&self, row: &str) -> bool {
+        self.signing_in() && self.job.as_ref().is_some_and(|j| j.row == row)
+    }
+
+    /// The rows of one Google account: its own, and its actions when open.
+    fn account_rows(
         &self,
         lang: &str,
         now: i64,
         shown: &Shown,
-        running: bool,
         auth_lost: bool,
+        a: &Account,
     ) -> Vec<Row> {
         let w = |en: &'static str| word(lang, en);
-        let row = |id: String, label: String, kind: Kind, on: bool, value: String| Row {
-            id,
-            label,
-            kind,
-            on,
-            value,
-        };
-        let gap = row(
-            String::new(),
-            String::new(),
-            Kind::Gap,
-            false,
-            String::new(),
-        );
-        if !self.client && self.config.accounts.is_empty() {
-            return vec![
-                gap,
-                row(
-                    "sync-account".into(),
-                    w("Google Drive sync"),
-                    Kind::Info,
-                    false,
-                    w("Google sign-in is not available in this build"),
-                ),
-            ];
-        }
-        let waiting = |r: &str| self.signing_in() && self.job.as_ref().is_some_and(|j| j.row == r);
+        let row = sync_row;
+        let waiting = |r: &str| self.is_waiting(r);
         let armed = |r: &str| self.armed == r && now < self.armed_until;
-        let mut rows = vec![gap];
-        if self.config.accounts.is_empty() {
-            let v = if waiting("sync-account") {
-                w("Waiting for the browser (press to cancel)")
+        let mut rows = Vec::new();
+        let open = self.open == a.id;
+        let is_drive = a.id == self.config.drive;
+        let value = if is_drive && self.needs_sign_in(shown, auth_lost) {
+            w("Sign in again")
+        } else {
+            self.uses(lang, a)
+        };
+        rows.push(row(
+            format!("gacct:{}", a.id),
+            a.email.clone(),
+            Kind::Account,
+            open,
+            value,
+        ));
+        if !is_drive {
+            let id = format!("gacct-drive:{}", a.id);
+            let v = if armed(&id) {
+                wf(
+                    lang,
+                    "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.",
+                    &a.email,
+                )
             } else {
-                w("Sign in")
-            };
-            rows.push(row(
-                "sync-account".into(),
-                w("Google account"),
-                Kind::Choice,
-                false,
-                v,
-            ));
-        }
-        for a in &self.config.accounts {
-            let open = self.open == a.id;
-            let is_drive = a.id == self.config.drive;
-            let value = if is_drive && self.needs_sign_in(shown, auth_lost) {
-                w("Sign in again")
-            } else {
-                self.uses(lang, a)
-            };
-            rows.push(row(
-                format!("gacct:{}", a.id),
-                a.email.clone(),
-                Kind::Account,
-                open,
-                value,
-            ));
-            if !is_drive {
-                let id = format!("gacct-drive:{}", a.id);
-                let v = if armed(&id) {
-                    wf(
-                        lang,
-                        "Press again: Drive sync moves to {}. This PC's memos and tasks join that Drive, settings become the ones kept there (if any); nothing leaves the old one.",
-                        &a.email,
-                    )
-                } else {
-                    String::new()
-                };
-                let label = if waiting(&id) {
-                    w("Waiting for the browser (press to cancel)")
-                } else {
-                    w("Use for Drive sync")
-                };
-                rows.push(row(id, label, Kind::Action, open, v));
-            }
-            let again = format!("gacct-again:{}", a.id);
-            let label = if waiting(&again) {
-                w("Waiting for the browser (press to cancel)")
-            } else {
-                w("Sign in again")
-            };
-            rows.push(row(again, label, Kind::Action, open, String::new()));
-            let id = format!("gacct-remove:{}", a.id);
-            let v = if !armed(&id) {
                 String::new()
-            } else if is_drive {
-                w("Press again to remove. Drive sync turns off; nothing is deleted.")
-            } else {
-                w("Press again to remove. What it syncs stops; nothing is deleted.")
             };
-            rows.push(row(id, w("Remove from this PC"), Kind::Action, open, v));
-        }
-        if !self.config.accounts.is_empty() {
-            let label = if waiting("gacct-add") {
+            let label = if waiting(&id) {
                 w("Waiting for the browser (press to cancel)")
             } else {
-                w("Add a Google account")
+                w("Use for Drive sync")
             };
-            rows.push(row(
-                "gacct-add".into(),
-                label,
-                Kind::Button,
-                false,
-                String::new(),
-            ));
+            rows.push(row(id, label, Kind::Action, open, v));
         }
-        let status = if let Some(e) = self.problem.strip_prefix("in:") {
+        let again = format!("gacct-again:{}", a.id);
+        let label = if waiting(&again) {
+            w("Waiting for the browser (press to cancel)")
+        } else {
+            w("Sign in again")
+        };
+        rows.push(row(again, label, Kind::Action, open, String::new()));
+        let id = format!("gacct-remove:{}", a.id);
+        let v = if !armed(&id) {
+            String::new()
+        } else if is_drive {
+            w("Press again to remove. Drive sync turns off; nothing is deleted.")
+        } else {
+            w("Press again to remove. What it syncs stops; nothing is deleted.")
+        };
+        rows.push(row(id, w("Remove from this PC"), Kind::Action, open, v));
+        rows
+    }
+
+    /// The "Last sync" line.
+    fn status_text(&self, lang: &str, now: i64, shown: &Shown, running: bool) -> String {
+        let w = |en: &'static str| word(lang, en);
+        if let Some(e) = self.problem.strip_prefix("in:") {
             wf(
                 lang,
                 "Google sign-in failed: {}",
@@ -841,7 +834,72 @@ impl Panel {
                 Shown::Synced(at) => wf(lang, "Synced {}", &ago(lang, now - at)),
                 Shown::Hidden => w("Not synced yet"),
             }
-        };
+        }
+    }
+
+    fn sync_rows(
+        &self,
+        lang: &str,
+        now: i64,
+        shown: &Shown,
+        running: bool,
+        auth_lost: bool,
+    ) -> Vec<Row> {
+        let w = |en: &'static str| word(lang, en);
+        let row = sync_row;
+        let gap = row(
+            String::new(),
+            String::new(),
+            Kind::Gap,
+            false,
+            String::new(),
+        );
+        if !self.client && self.config.accounts.is_empty() {
+            return vec![
+                gap,
+                row(
+                    "sync-account".into(),
+                    w("Google Drive sync"),
+                    Kind::Info,
+                    false,
+                    w("Google sign-in is not available in this build"),
+                ),
+            ];
+        }
+        let waiting = |r: &str| self.is_waiting(r);
+        let mut rows = vec![gap];
+        if self.config.accounts.is_empty() {
+            let v = if waiting("sync-account") {
+                w("Waiting for the browser (press to cancel)")
+            } else {
+                w("Sign in")
+            };
+            rows.push(row(
+                "sync-account".into(),
+                w("Google account"),
+                Kind::Choice,
+                false,
+                v,
+            ));
+        }
+        for account in &self.config.accounts {
+            rows.extend(self.account_rows(lang, now, shown, auth_lost, account));
+        }
+        if !self.config.accounts.is_empty() {
+            let label = if waiting("gacct-add") {
+                w("Waiting for the browser (press to cancel)")
+            } else {
+                w("Add a Google account")
+            };
+            rows.push(row(
+                "gacct-add".into(),
+                label,
+                Kind::Button,
+                false,
+                String::new(),
+            ));
+        }
+        let status = self.status_text(lang, now, shown, running);
         rows.push(row(
             "sync-settings".into(),
             w("Sync settings and history"),
@@ -885,6 +943,10 @@ pub fn is_account_row(id: &str) -> bool {
 
 /// Removes an account from this PC; when it was the Drive account, every
 /// part's sync state is forgotten too (as signing out did).
+///
+/// # Errors
+///
+/// A message when the account is unknown or the accounts cannot be saved.
 pub fn remove_account(p: &Paths, id: &str) -> Result<Removed, String> {
     account::remove(p, id, &forget_parts)
 }
@@ -893,6 +955,10 @@ pub fn remove_account(p: &Paths, id: &str) -> Result<Removed, String> {
 /// each part starts over as a first sync with that Drive (inside the sync
 /// lock). Todo's Google Tasks pairs follow on Todo's next run
 /// (`gtasks::service::follow_drive`).
+///
+/// # Errors
+///
+/// A message when the account is unknown or the settings cannot be saved.
 pub fn use_for_drive(p: &Paths, id: &str) -> Result<(), String> {
     account::set_drive(p, id, &|p, _, _| forget_parts(p))
 }
@@ -903,6 +969,10 @@ fn keep(_: &Paths) {}
 /// Signs out of the Suite and forgets every part's sync state here, so the
 /// next sign-in starts each part over as a first sync (a union). Nothing on
 /// Drive or in the data folders is deleted.
+///
+/// # Errors
+///
+/// A message when the sign-in cannot be forgotten.
 pub fn sign_out_all(p: &Paths) -> Result<(), String> {
     account::sign_out(p, &forget_parts)
 }
@@ -955,7 +1025,8 @@ pub fn client_text(p: &Paths) -> Option<Option<String>> {
         .flatten()
         .filter(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with("client_secret") && n.ends_with(".json")
+            n.starts_with("client_secret")
+                && std::path::Path::new(&n).extension() == Some("json".as_ref())
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
@@ -1259,15 +1330,15 @@ mod tests {
     static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
     fn fake_in_asking(
-        p: &Paths,
-        c: Option<&str>,
+        paths: &Paths,
+        client: Option<&str>,
         who: &For,
-        x: &[&str],
-        o: &dyn Fn(&str),
-        s: &AtomicBool,
+        scopes: &[&str],
+        open: &dyn Fn(&str),
+        cancel: &AtomicBool,
     ) -> Result<Signed, String> {
-        *ASKED.lock().unwrap() = x.iter().map(|x| x.to_string()).collect();
-        fake_in(p, c, who, x, o, s)
+        *ASKED.lock().unwrap() = scopes.iter().map(ToString::to_string).collect();
+        fake_in(paths, client, who, scopes, open, cancel)
     }
 
     #[test]
@@ -1416,7 +1487,7 @@ mod tests {
             let mut a = c.account(id).cloned().unwrap();
             a.keys.push(Key {
                 k: format!("google-{id}-2"),
-                scopes: x.iter().map(|s| s.to_string()).collect(),
+                scopes: x.iter().map(ToString::to_string).collect(),
             });
             c.accounts.retain(|b| b.id != *id);
             c.accounts.push(a.clone());
@@ -1444,7 +1515,7 @@ mod tests {
                     scopes: vec![account::SCOPE_TASKS.into()],
                 }],
                 tasks: false,
-            })
+            });
         })
         .unwrap();
         let mut a = Panel::with_fakes(Some(p.clone()), fake_grant, fake_remove);
@@ -1517,7 +1588,7 @@ mod tests {
         let on = !b.settings();
         assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Changed);
         // Times can be equal within a coarse clock: force the read like a later tick would.
-        b.stamp = None;
+        b.stamp = Stamp::Unread;
         assert!(b.poll(0));
         assert_eq!(b.settings(), on);
     }
@@ -1533,7 +1604,7 @@ mod tests {
         let rows = a.head("ko", 0, &Shown::Hidden, false, false);
         assert_eq!(ids(&rows), ["", "sync-account", "logs-open"]);
         assert_eq!(rows[1].value, "이 빌드에서는 구글 로그인을 쓸 수 없습니다");
-        assert!(a.tail("ko").is_empty());
+        assert_eq!(a.tail("ko").len(), 0);
     }
 
     #[test]
@@ -1559,7 +1630,7 @@ mod tests {
             "logs-open",
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
         .collect();
         assert_eq!(ids(&r), want);
         assert_eq!(

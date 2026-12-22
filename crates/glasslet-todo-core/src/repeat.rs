@@ -72,11 +72,11 @@ mod tests {
         Date::parse(s).unwrap()
     }
     fn task(due: Due, rrule: &str, from: RepeatFrom) -> Task {
-        let rule = Rule::parse(rrule).unwrap();
+        let parsed = Rule::parse(rrule).unwrap();
         Task {
             id: "T".into(),
             due: Some(due),
-            repeat: Some(Repeat::new(&rule, from, Some(due.date))),
+            repeat: Some(Repeat::new(&parsed, from, Some(due.date))),
             ..Task::default()
         }
     }

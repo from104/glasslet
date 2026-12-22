@@ -34,6 +34,10 @@ pub fn steps(note: &str) -> (usize, usize) {
 impl Store {
     /// Moves a conflict copy to `trash/conflicts/` (never deletes it) and
     /// forgets it; the user closed its notice.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `file` is not there, `Busy` when the lock stays busy, `Io` when it cannot be moved.
     pub fn put_aside(&mut self, file: &Path) -> Result<(), WriteError> {
         if !self.conflicts.iter().any(|c| c.file == file) {
             return Err(WriteError::NotFound(file.display().to_string()));

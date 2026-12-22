@@ -81,7 +81,7 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                         ui.set_edit_line(-1);
                         ui.set_lines(view::md_lines(&text, ui.get_tint().accent, 400));
                         sync_src_lines(&ui);
-                        let hide = app.borrow().prefs.hide_locked_titles;
+                        let hide = app.borrow().prefs.lock.hide_titles;
                         ui.set_memo_title(win_title(ui.get_locked(), hide, &text).into());
                     }
                 }

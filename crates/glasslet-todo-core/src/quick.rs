@@ -313,7 +313,7 @@ mod tests {
         let line = "보고서 내일 3시 @업무 #보고 #주간 !";
         for c in &x.chips {
             for r in &c.ranges {
-                assert!(!line[r.clone()].trim().is_empty());
+                assert_ne!(line[r.clone()].trim().len(), 0);
             }
         }
         let list_chip = x
@@ -348,7 +348,7 @@ mod tests {
         let x = q("\"3월 보고서 #초안\" 쓰기");
         assert_eq!(x.title, "3월 보고서 #초안 쓰기");
         assert_eq!(x.due, None);
-        assert!(x.tags.is_empty());
+        assert_eq!(x.tags.len(), 0);
         // 1–6 o'clock alone is the afternoon; 9 o'clock the nearest ahead.
         assert_eq!(q("전화 5시").due, Some(Due::at(d("2026-12-03"), 17, 0)));
         assert_eq!(q("전화 9시").due, Some(Due::at(d("2026-12-03"), 21, 0)));

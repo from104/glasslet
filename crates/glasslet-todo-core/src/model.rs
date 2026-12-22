@@ -9,6 +9,7 @@ use glasslet_cal_core::rule::Rule;
 use serde_json::{Map, Value, json};
 
 use crate::time::{Due, Zone};
+use std::fmt::Write as _;
 
 /// The file format version written.
 pub const VERSION: u64 = 1;
@@ -193,7 +194,7 @@ fn pct_encode(s: &str) -> String {
         if b.is_ascii_alphanumeric() || b"-._~@:/".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out
@@ -506,6 +507,11 @@ pub struct List {
 }
 
 impl List {
+    /// Reads a list file's text.
+    ///
+    /// # Errors
+    ///
+    /// A message when the text is not JSON, not an object, or of a newer format.
     pub fn parse(text: &str) -> Result<List, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let o = v.as_object().ok_or("not an object")?;
@@ -610,6 +616,11 @@ pub struct DoneFile {
 }
 
 impl DoneFile {
+    /// Reads a done file's text.
+    ///
+    /// # Errors
+    ///
+    /// A message when the text is not JSON, not an object, or of a newer format.
     pub fn parse(text: &str) -> Result<DoneFile, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let o = v.as_object().ok_or("not an object")?;

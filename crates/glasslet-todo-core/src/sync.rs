@@ -24,8 +24,8 @@ use crate::merge::{
 };
 use crate::model::{VERSION, ms_of};
 use crate::store::{
-    PURGED_FILE, Roots, Store, WriteError, free_name, is_conflict_name, purged_text, read_purged,
-    safe_name,
+    PURGED_FILE, Roots, Store, WriteError, free_name, has_ext, is_conflict_name, purged_text,
+    read_purged, safe_name,
 };
 use crate::time::Zone;
 
@@ -68,10 +68,10 @@ fn hash(text: &str) -> u64 {
 fn skipped(name: &str) -> bool {
     name.starts_with('.')
         || name.ends_with('~')
-        || name.ends_with(".tmp")
-        || name.ends_with(".bad")
+        || has_ext(name, "tmp")
+        || has_ext(name, "bad")
         || is_conflict_name(name)
-        || !name.ends_with(".json")
+        || !has_ext(name, "json")
 }
 
 fn file_ms(path: &Path) -> Option<i64> {
@@ -105,33 +105,15 @@ fn names(dir: &Path) -> io::Result<Vec<(String, bool)>> {
     Ok(out)
 }
 
-/// Reads the data folder as documents. The caller holds Todo's lock. A
-/// folder that cannot be listed is an error (a sync stops: §7.2 step 3).
-pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
-    let mut l = LocalDocs::default();
-    for (name, dir) in names(&roots.lists())? {
-        if dir || skipped(&name) {
-            continue;
-        }
-        let doc = format!("todo/lists/{name}");
-        if parse_name(&doc).is_none() {
-            continue;
-        }
-        let path = roots.lists().join(&name);
-        match read(&path, &mut l.files) {
-            Ok(text) => {
-                l.docs.insert(
-                    doc,
-                    Doc {
-                        text,
-                        deleted: None,
-                    },
-                );
-            }
-            Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))),
-        }
-    }
-    // The trash: task files, deleted lists, purge records.
+/// Task items by id, and deleted lists' folders by id with their time.
+type TrashFiles = (
+    BTreeMap<String, TrashEntry>,
+    BTreeMap<String, (i64, PathBuf)>,
+);
+
+/// The trash's files: task items by id, and deleted lists' folders with
+/// their time. What does not read goes to `l.problems`.
+fn read_trash_files(roots: &Roots, l: &mut LocalDocs) -> io::Result<TrashFiles> {
     let mut items: BTreeMap<String, TrashEntry> = BTreeMap::new();
     let mut dead: BTreeMap<String, (i64, PathBuf)> = BTreeMap::new();
     for (name, is_dir) in names(&roots.trash())? {
@@ -211,6 +193,41 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
             }
         }
     }
+    Ok((items, dead))
+}
+
+/// Reads the data folder as documents. The caller holds Todo's lock. A
+/// folder that cannot be listed is an error (a sync stops: §7.2 step 3).
+///
+/// # Errors
+///
+/// When a file of the data folder cannot be read (named in the message).
+pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
+    let mut l = LocalDocs::default();
+    for (name, dir) in names(&roots.lists())? {
+        if dir || skipped(&name) {
+            continue;
+        }
+        let doc = format!("todo/lists/{name}");
+        if parse_name(&doc).is_none() {
+            continue;
+        }
+        let path = roots.lists().join(&name);
+        match read(&path, &mut l.files) {
+            Ok(text) => {
+                l.docs.insert(
+                    doc,
+                    Doc {
+                        text,
+                        deleted: None,
+                    },
+                );
+            }
+            Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))),
+        }
+    }
+    // The trash: task files, deleted lists, purge records.
+    let (items, dead) = read_trash_files(roots, &mut l)?;
     for (id, (at, dir)) in dead {
         if l.docs.contains_key(&list_doc(&id)) {
             continue; // live again: the folder is an old copy
@@ -277,6 +294,10 @@ enum Op {
 
 impl Store {
     /// Reads the data folder as documents under Todo's lock (§7.2 step 3).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy for `wait`, `Io` when the files cannot be read.
     pub fn read_sync(roots: &Roots, wait: Duration) -> Result<LocalDocs, WriteError> {
         let _l = DirLock::try_acquire_for(&roots.state, wait)?.ok_or(WriteError::Busy)?;
         Ok(read_local(roots)?)
@@ -288,6 +309,10 @@ impl Store {
     /// in the same lock. Returns the folder as read again in that lock (what
     /// to upload). `WriteError::Changed` when the files are not what
     /// [`Apply::before`] read (an app saved meanwhile: merge again).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy for `wait`, `Changed` when the folder changed since `read_sync`, `Io` when a file or its backup cannot be written.
     pub fn apply_sync(
         roots: &Roots,
         wait: Duration,
@@ -367,6 +392,124 @@ fn ids_of(name: &str, text: &str) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// What the folder needs for one list and its done file.
+#[derive(Default)]
+struct Puts {
+    trash_put: Vec<Op>,
+    dirs_put: Vec<Op>,
+    done_put: Vec<Op>,
+    gain_put: Vec<Op>,
+    list_put: Vec<Op>,
+    removes: Vec<Op>,
+    remove_dirs: Vec<PathBuf>,
+}
+
+/// One list (and its done file): written, or moved into the trash, or
+/// removed for good.
+fn plan_list(
+    roots: &Roots,
+    a: &Apply,
+    lid: &str,
+    purged_lists: &BTreeSet<String>,
+    zone: &Zone,
+    puts: &mut Puts,
+) -> Result<(), WriteError> {
+    let before = &a.before.docs;
+    let after = a.after;
+    let (ln, dn) = (list_doc(lid), done_doc(lid));
+    let (bl, bd) = (before.get(&ln), before.get(&dn));
+    let (al, ad) = (after.get(&ln), after.get(&dn));
+    let was_live = bl.is_some_and(|d| d.deleted.is_none());
+    let old_dir = a.before.list_dirs.get(lid);
+    let older = a
+        .before
+        .old_list_dirs
+        .get(lid)
+        .into_iter()
+        .flatten()
+        .cloned();
+    match al {
+        None => {
+            if was_live {
+                if !purged_lists.contains(lid) {
+                    return Err(WriteError::Usage(format!(
+                        "the merge dropped the live list {lid}"
+                    )));
+                }
+                puts.removes.push(Op::Remove(roots.list_file(lid)));
+                if roots.done_file(lid).exists() {
+                    puts.removes.push(Op::Remove(roots.done_file(lid)));
+                }
+            }
+            if let Some(d) = old_dir {
+                puts.remove_dirs.push(d.clone());
+            }
+            puts.remove_dirs.extend(older);
+        }
+        Some(al) if al.deleted.is_none() => {
+            let same_list = was_live && bl.is_some_and(|b| same(&ln, &b.text, &al.text));
+            if !same_list {
+                let gains = !ids_of(&ln, &al.text)
+                    .is_subset(&bl.map(|b| ids_of(&ln, &b.text)).unwrap_or_default());
+                let op = Op::Write(roots.list_file(lid), al.text.clone());
+                if gains {
+                    puts.gain_put.push(op);
+                } else {
+                    puts.list_put.push(op);
+                }
+            }
+            if let Some(ad) = ad {
+                let same_done = was_live && bd.is_some_and(|b| same(&dn, &b.text, &ad.text));
+                if !same_done {
+                    puts.done_put
+                        .push(Op::Write(roots.done_file(lid), ad.text.clone()));
+                }
+            }
+            if let Some(d) = old_dir {
+                puts.remove_dirs.push(d.clone());
+            }
+            puts.remove_dirs.extend(older);
+        }
+        Some(al) => {
+            let at = al.deleted.unwrap_or(a.now);
+            let dir = match old_dir {
+                Some(d) => d.clone(),
+                None => free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}"))),
+            };
+            let meta = serde_json::to_string_pretty(
+                &json!({"v": VERSION, "id": lid, "deleted_at": zone.rfc3339(at)}),
+            )
+            .unwrap_or_default()
+                + "\n";
+            // A later deletion elsewhere moves the time (else this PC
+            // sends its older time back up, and again).
+            if old_dir.is_none() || bl.and_then(|b| b.deleted) != Some(at) {
+                puts.dirs_put
+                    .push(Op::Write(dir.join("deleted.json"), meta));
+            }
+            if !(old_dir.is_some() && bl.is_some_and(|b| same(&ln, &b.text, &al.text))) {
+                puts.dirs_put
+                    .push(Op::Write(dir.join(format!("{lid}.json")), al.text.clone()));
+            }
+            if let Some(ad) = ad
+                && !(old_dir.is_some() && bd.is_some_and(|b| same(&dn, &b.text, &ad.text)))
+            {
+                puts.dirs_put.push(Op::Write(
+                    dir.join(format!("{lid}.done.json")),
+                    ad.text.clone(),
+                ));
+            }
+            if was_live {
+                puts.removes.push(Op::Remove(roots.list_file(lid)));
+                if roots.done_file(lid).exists() {
+                    puts.removes.push(Op::Remove(roots.done_file(lid)));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The file changes, in order: new trash files, deleted lists' folders,
 /// done files, lists that gain, other lists; then what goes (lists now in
 /// the trash, trash files, folders), the purge records last.
@@ -374,13 +517,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
     let zone = Zone::system();
     let before = &a.before.docs;
     let after = a.after;
-    let mut trash_put = Vec::new();
-    let mut dirs_put = Vec::new();
-    let mut done_put = Vec::new();
-    let mut gain_put = Vec::new();
-    let mut list_put = Vec::new();
-    let mut removes = Vec::new();
-    let mut remove_dirs = Vec::new();
+    let mut puts = Puts::default();
     let mut lids: BTreeSet<String> = BTreeSet::new();
     for n in before.keys().chain(after.keys()) {
         if let Some(DocName::List(id) | DocName::Done(id)) = parse_name(n) {
@@ -398,94 +535,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
         })
         .unwrap_or_default();
     for lid in lids.difference(a.frozen) {
-        let (ln, dn) = (list_doc(lid), done_doc(lid));
-        let (bl, bd) = (before.get(&ln), before.get(&dn));
-        let (al, ad) = (after.get(&ln), after.get(&dn));
-        let was_live = bl.is_some_and(|d| d.deleted.is_none());
-        let old_dir = a.before.list_dirs.get(lid);
-        let older = a
-            .before
-            .old_list_dirs
-            .get(lid)
-            .into_iter()
-            .flatten()
-            .cloned();
-        match al {
-            None => {
-                if was_live {
-                    if !purged_lists.contains(lid) {
-                        return Err(WriteError::Usage(format!(
-                            "the merge dropped the live list {lid}"
-                        )));
-                    }
-                    removes.push(Op::Remove(roots.list_file(lid)));
-                    if roots.done_file(lid).exists() {
-                        removes.push(Op::Remove(roots.done_file(lid)));
-                    }
-                }
-                if let Some(d) = old_dir {
-                    remove_dirs.push(d.clone());
-                }
-                remove_dirs.extend(older);
-            }
-            Some(al) if al.deleted.is_none() => {
-                let same_list = was_live && bl.is_some_and(|b| same(&ln, &b.text, &al.text));
-                if !same_list {
-                    let gains = !ids_of(&ln, &al.text)
-                        .is_subset(&bl.map(|b| ids_of(&ln, &b.text)).unwrap_or_default());
-                    let op = Op::Write(roots.list_file(lid), al.text.clone());
-                    if gains {
-                        gain_put.push(op);
-                    } else {
-                        list_put.push(op);
-                    }
-                }
-                if let Some(ad) = ad {
-                    let same_done = was_live && bd.is_some_and(|b| same(&dn, &b.text, &ad.text));
-                    if !same_done {
-                        done_put.push(Op::Write(roots.done_file(lid), ad.text.clone()));
-                    }
-                }
-                if let Some(d) = old_dir {
-                    remove_dirs.push(d.clone());
-                }
-                remove_dirs.extend(older);
-            }
-            Some(al) => {
-                let at = al.deleted.unwrap_or(a.now);
-                let dir = match old_dir {
-                    Some(d) => d.clone(),
-                    None => free_name(&roots.trash(), &roots.trash().join(format!("list-{lid}"))),
-                };
-                let meta = serde_json::to_string_pretty(
-                    &json!({"v": VERSION, "id": lid, "deleted_at": zone.rfc3339(at)}),
-                )
-                .unwrap_or_default()
-                    + "\n";
-                // A later deletion elsewhere moves the time (else this PC
-                // sends its older time back up, and again).
-                if old_dir.is_none() || bl.and_then(|b| b.deleted) != Some(at) {
-                    dirs_put.push(Op::Write(dir.join("deleted.json"), meta));
-                }
-                if !(old_dir.is_some() && bl.is_some_and(|b| same(&ln, &b.text, &al.text))) {
-                    dirs_put.push(Op::Write(dir.join(format!("{lid}.json")), al.text.clone()));
-                }
-                if let Some(ad) = ad
-                    && !(old_dir.is_some() && bd.is_some_and(|b| same(&dn, &b.text, &ad.text)))
-                {
-                    dirs_put.push(Op::Write(
-                        dir.join(format!("{lid}.done.json")),
-                        ad.text.clone(),
-                    ));
-                }
-                if was_live {
-                    removes.push(Op::Remove(roots.list_file(lid)));
-                    if roots.done_file(lid).exists() {
-                        removes.push(Op::Remove(roots.done_file(lid)));
-                    }
-                }
-            }
-        }
+        plan_list(roots, a, lid, &purged_lists, &zone, &mut puts)?;
     }
     // Trash items and purge records.
     let parse = |d: Option<&Doc>| {
@@ -499,7 +549,7 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
     };
     for (id, e) in &ai {
         if bi.get(id) != Some(e) {
-            trash_put.push(Op::Write(
+            puts.trash_put.push(Op::Write(
                 roots.trash().join(format!("{}.json", safe_name(id))),
                 e.file_text(),
             ));
@@ -513,14 +563,14 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
             ));
         }
     }
-    let mut ops = trash_put;
-    ops.extend(dirs_put);
-    ops.extend(done_put);
-    ops.extend(gain_put);
-    ops.extend(list_put);
-    ops.extend(removes);
+    let mut ops = puts.trash_put;
+    ops.extend(puts.dirs_put);
+    ops.extend(puts.done_put);
+    ops.extend(puts.gain_put);
+    ops.extend(puts.list_put);
+    ops.extend(puts.removes);
     ops.extend(trash_rm);
-    ops.extend(remove_dirs.into_iter().map(Op::RemoveDir));
+    ops.extend(puts.remove_dirs.into_iter().map(Op::RemoveDir));
     if ap != bp {
         let cur = read_purged(roots);
         if cur != ap {

@@ -7,6 +7,7 @@
 //! shown as written.
 
 use glasslet_num::{to_index, to_int};
+use std::fmt::Write as _;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Text,
@@ -18,7 +19,7 @@ pub enum Kind {
     Number(String),
     Task(bool),
     Quote,
-    /// A line inside a ``` fence (the fence lines themselves are Fence).
+    /// A line inside a fenced code block (the fence lines themselves are Fence).
     Code,
     Fence,
     Rule,
@@ -174,6 +175,38 @@ fn task(s: &str) -> Option<(bool, &str)> {
         .then(|| (checked, rest.strip_prefix(' ').unwrap_or(rest)))
 }
 
+/// The kind of a line outside fences and tables, and its text.
+fn line_kind(s: &str) -> (Kind, &str) {
+    if s.is_empty() {
+        return (Kind::Blank, "");
+    }
+    if let Some(level) =
+        Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
+        && (s.len() == level || s[level..].starts_with(' '))
+    {
+        return (Kind::Heading(to_int::<u8>(level)), s[level..].trim());
+    }
+    if is_rule(s) {
+        return (Kind::Rule, "");
+    }
+    if let Some(rest) = s.strip_prefix('>') {
+        return (Kind::Quote, rest.trim_start());
+    }
+    if let Some(rest) = bullet(s) {
+        return match task(rest) {
+            Some((c, r)) => (Kind::Task(c), r),
+            None => (Kind::Bullet, rest),
+        };
+    }
+    if let Some((mark, rest)) = number(s) {
+        return match task(rest) {
+            Some((c, r)) => (Kind::Task(c), r),
+            None => (Kind::Number(mark.into()), rest),
+        };
+    }
+    (Kind::Text, s)
+}
+
 /// The blocks of a memo, one per source line.
 #[must_use]
 pub fn blocks(src: &str) -> Vec<Block> {
@@ -264,30 +297,8 @@ pub fn blocks(src: &str) -> Vec<Block> {
         if table.is_some() {
             table = None;
         }
-        if s.is_empty() {
-            out.push(b(Kind::Blank, ""));
-        } else if let Some(level) =
-            Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
-            && (s.len() == level || s[level..].starts_with(' '))
-        {
-            out.push(b(Kind::Heading(to_int::<u8>(level)), s[level..].trim()));
-        } else if is_rule(s) {
-            out.push(b(Kind::Rule, ""));
-        } else if let Some(rest) = s.strip_prefix('>') {
-            out.push(b(Kind::Quote, rest.trim_start()));
-        } else if let Some(rest) = bullet(s) {
-            match task(rest) {
-                Some((c, r)) => out.push(b(Kind::Task(c), r)),
-                None => out.push(b(Kind::Bullet, rest)),
-            }
-        } else if let Some((mark, rest)) = number(s) {
-            match task(rest) {
-                Some((c, r)) => out.push(b(Kind::Task(c), r)),
-                None => out.push(b(Kind::Number(mark.into()), rest)),
-            }
-        } else {
-            out.push(b(Kind::Text, s));
-        }
+        let (kind, text) = line_kind(s);
+        out.push(b(kind, text));
     }
     out
 }
@@ -386,7 +397,7 @@ pub fn inline_with_tags(text: &str, color: &str) -> String {
             && c == '#'
             && let Some(end) = tag_at(text, i, prev)
         {
-            out.push_str(&format!("<font color=\"{color}\">{}</font>", &text[i..end]));
+            let _ = write!(out, "<font color=\"{color}\">{}</font>", &text[i..end]);
             while chars.peek().is_some_and(|(j, _)| *j < end) {
                 chars.next();
             }

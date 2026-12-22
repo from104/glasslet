@@ -20,6 +20,7 @@
 use glasslet_google::http::{NetError, Transport};
 use glasslet_google::oauth::TokenSource;
 use serde_json::{Map, Value, json};
+use std::fmt::Write as _;
 
 pub const BASE: &str = "https://tasks.googleapis.com/tasks/v1";
 /// The scope the mirror needs (added to the Suite's sign-in).
@@ -27,6 +28,17 @@ pub const SCOPE: &str = glasslet_drive::account::SCOPE_TASKS;
 /// Longest title and notes Google keeps (characters).
 pub const TITLE_MAX: usize = 1024;
 pub const NOTES_MAX: usize = 8192;
+
+/// Where a Google task comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// Made in Google Tasks.
+    #[default]
+    Own,
+    /// Assigned from Docs or Chat: never mirrored (deleting it deletes the
+    /// original).
+    Assigned,
+}
 
 /// A Google task, as far as the mirror reads it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -42,8 +54,8 @@ pub struct GTask {
     pub hidden: bool,
     /// Server time, RFC 3339.
     pub updated: String,
-    /// Assigned from Docs or Chat: never mirrored (deleting it deletes the original).
-    pub assigned: bool,
+    /// Where the task comes from: assigned ones are never mirrored.
+    pub origin: Origin,
     /// The parent item's id (one level only).
     pub parent: Option<String>,
     /// Order among its siblings (compared as strings).
@@ -161,8 +173,7 @@ impl std::fmt::Display for TErr {
             TErr::Denied(e) => write!(f, "Google Tasks refused: {e}"),
             TErr::NotFound => write!(f, "not found in Google Tasks"),
             TErr::Limit(e) => write!(f, "Google Tasks rate limit: {e}"),
-            TErr::Server(s, e) => write!(f, "Google Tasks answered {s}: {e}"),
-            TErr::Bad(s, e) => write!(f, "Google Tasks answered {s}: {e}"),
+            TErr::Server(s, e) | TErr::Bad(s, e) => write!(f, "Google Tasks answered {s}: {e}"),
             TErr::Net(e) => write!(f, "network: {e}"),
         }
     }
@@ -170,23 +181,70 @@ impl std::fmt::Display for TErr {
 
 /// The calls the mirror makes. Lists are read whole (every page).
 pub trait TasksApi {
+    /// All the account's lists.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn tasklists(&mut self) -> Result<Vec<GList>, TErr>;
+    /// Makes a list.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn insert_tasklist(&mut self, title: &str) -> Result<GList, TErr>;
+    /// Deletes a list with its tasks.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn delete_tasklist(&mut self, list: &str) -> Result<(), TErr>;
     /// One page: completed, hidden and deleted tasks included, assigned ones not.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn list(
         &mut self,
         list: &str,
         updated_min: Option<&str>,
         page: Option<&str>,
     ) -> Result<Page, TErr>;
+    /// One task.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr>;
+    /// Makes a task at a place.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr>;
+    /// Changes the given fields of a task.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr>;
+    /// Deletes a task.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn delete(&mut self, list: &str, id: &str) -> Result<(), TErr>;
     /// To another list: there at the top level, first.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr>;
     /// Within its list: under a parent and after a sibling.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TErr` when Google refuses the call or the network fails.
     fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr>;
 }
 
@@ -212,7 +270,11 @@ pub fn task_of(v: &Value) -> Option<GTask> {
         deleted: v.get("deleted").and_then(Value::as_bool).unwrap_or(false),
         hidden: v.get("hidden").and_then(Value::as_bool).unwrap_or(false),
         updated: s("updated"),
-        assigned: v.get("assignmentInfo").is_some_and(|a| !a.is_null()),
+        origin: if v.get("assignmentInfo").is_some_and(|a| !a.is_null()) {
+            Origin::Assigned
+        } else {
+            Origin::Own
+        },
         parent: v
             .get("parent")
             .and_then(Value::as_str)
@@ -230,7 +292,7 @@ pub fn enc(s: &str) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out
@@ -334,12 +396,10 @@ pub fn status_err(status: u16, body: &str) -> TErr {
     };
     match status {
         401 => TErr::Auth(m),
-        429 => TErr::Limit(m),
-        403 if rate => TErr::Limit(m),
         // Only a refused permission turns the mirror off; any other 403
         // (a quota whose shape is not known) waits and goes on.
-        403 if refused => TErr::Denied(m),
-        403 => TErr::Limit(m),
+        403 if !rate && refused => TErr::Denied(m),
+        429 | 403 => TErr::Limit(m),
         404 | 410 => TErr::NotFound,
         s if s >= 500 => TErr::Server(s, m),
         s => TErr::Bad(s, m),
@@ -353,7 +413,7 @@ impl TasksApi for Google<'_> {
         loop {
             let mut url = format!("{}/users/@me/lists?maxResults=1000", self.base);
             if let Some(p) = &page {
-                url += &format!("&pageToken={}", enc(p));
+                let _ = write!(url, "&pageToken={}", enc(p));
             }
             let v = self.call("GET", &url, None)?;
             for i in v
@@ -412,10 +472,10 @@ impl TasksApi for Google<'_> {
             self.url(list, None)
         );
         if let Some(m) = updated_min {
-            url += &format!("&updatedMin={}", enc(m));
+            let _ = write!(url, "&updatedMin={}", enc(m));
         }
         if let Some(p) = page {
-            url += &format!("&pageToken={}", enc(p));
+            let _ = write!(url, "&pageToken={}", enc(p));
         }
         let v = self.call("GET", &url, None)?;
         let items = v
@@ -524,19 +584,19 @@ mod tests {
 
     #[test]
     fn list_asks_for_everything_a_page_of_100_and_reads_the_fields() {
-        let t = T(
+        let transport = T(
             RefCell::new(vec![]),
             RefCell::new(vec![resp(
                 200,
                 r#"{"items":[{"id":"a","etag":"e","title":"t","notes":"n","status":"completed","due":"2026-12-24T00:00:00.000Z","hidden":true,"updated":"2026-12-03T00:00:00.000Z"}],"nextPageToken":"p2"}"#,
             )]),
         );
-        let mut g = Google::new(&t, Box::new(Tok));
-        let p = g
+        let mut google = Google::new(&transport, Box::new(Tok));
+        let page = google
             .list("L/1", Some("2026-12-03T00:00:00.000Z"), Some("p+1"))
             .unwrap();
-        let (m, url, _) = t.0.borrow()[0].clone();
-        assert_eq!(m, "GET");
+        let (method, url, _) = transport.0.borrow()[0].clone();
+        assert_eq!(method, "GET");
         assert!(url.starts_with("https://tasks.googleapis.com/tasks/v1/lists/L%2F1/tasks?maxResults=100&showCompleted=true&showHidden=true&showDeleted=true"), "{url}");
         assert!(
             url.contains("updatedMin=2026-12-03T00%3A00%3A00.000Z")
@@ -544,10 +604,15 @@ mod tests {
                 && !url.contains("showAssigned"),
             "{url}"
         );
-        assert_eq!(p.next.as_deref(), Some("p2"));
-        let a = &p.items[0];
+        assert_eq!(page.next.as_deref(), Some("p2"));
+        let item = &page.items[0];
         assert_eq!(
-            (a.due.as_deref(), a.completed, a.hidden, a.notes.as_str()),
+            (
+                item.due.as_deref(),
+                item.completed,
+                item.hidden,
+                item.notes.as_str()
+            ),
             (Some("2026-12-24"), true, true, "n")
         );
     }

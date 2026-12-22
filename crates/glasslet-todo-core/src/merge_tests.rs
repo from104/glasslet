@@ -67,7 +67,7 @@ fn m(base: Option<&Snapshot>, a: &Snapshot, b: &Snapshot) -> Merged {
     assert_eq!(x.aside, y.aside);
     let again = merge(Some(&x.result), &x.result, &x.result, &opts()).unwrap();
     assert_eq!(encode(&again.result), encode(&x.result), "not idempotent");
-    assert!(again.aside.is_empty());
+    assert_eq!(again.aside.len(), 0);
     let nobase = merge(None, &x.result, &x.result, &opts()).unwrap();
     assert_eq!(encode(&nobase.result), encode(&x.result));
     x
@@ -141,7 +141,7 @@ fn one_side_changed_wins_whatever_the_clocks() {
     });
     let r = m(Some(&base), &a, &base);
     assert_eq!(get(&r.result, "A").unwrap().1.title, "new");
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn delete_against_nothing_deletes() {
     assert!(get(&r.result, "A").is_none());
     assert!(r.result.trash.contains_key("A"));
     assert_eq!(r.result.lists["tasks"].list.gone.len(), 1);
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn first_sync_of_two_pcs_with_data_is_a_union_in_one_default_list() {
         .map(|t| t.id.as_str())
         .collect();
     assert_eq!(tasks, ["A1", "B1"]);
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -630,20 +630,20 @@ fn random_edits(s: &mut Snapshot, r: &mut Lcg, tag: &str, t0: i64) {
         match r.pick(6) {
             0 => {
                 let id = format!("{tag}{when}");
-                let mut t = task(&id, "new", when);
-                t.order = format!("{}", (b'a' + to_int::<u8>(r.pick(20))) as char);
-                s.lists.get_mut(&lid).unwrap().list.items.push(t);
+                let mut picked = task(&id, "new", when);
+                picked.order = format!("{}", (b'a' + to_int::<u8>(r.pick(20))) as char);
+                s.lists.get_mut(&lid).unwrap().list.items.push(picked);
             }
             1 | 2 if n > 0 => {
-                let i = r.pick(n);
-                let t = &mut s.lists.get_mut(&lid).unwrap().list.items[i];
+                let index = r.pick(n);
+                let picked = &mut s.lists.get_mut(&lid).unwrap().list.items[index];
                 if r.pick(2) == 0 {
-                    t.title = format!("{tag} {when}");
+                    picked.title = format!("{tag} {when}");
                 } else {
-                    t.done = !t.done;
-                    t.done_at = Some(at(when));
+                    picked.done = !picked.done;
+                    picked.done_at = Some(at(when));
                 }
-                t.updated = at(when);
+                picked.updated = at(when);
             }
             3 if n > 0 => {
                 let id = s.lists[&lid].list.items[r.pick(n)].id.clone();
@@ -659,17 +659,17 @@ fn random_edits(s: &mut Snapshot, r: &mut Lcg, tag: &str, t0: i64) {
             5 if !s.trash.is_empty() => {
                 // Restore one.
                 let id = s.trash.keys().nth(r.pick(s.trash.len())).unwrap().clone();
-                let e = s.trash.remove(&id).unwrap();
-                let mut t = e.task;
-                t.updated = at(when);
-                let to = if s.lists.contains_key(&e.list) {
-                    e.list
+                let entry = s.trash.remove(&id).unwrap();
+                let mut picked = entry.task;
+                picked.updated = at(when);
+                let to = if s.lists.contains_key(&entry.list) {
+                    entry.list
                 } else {
                     "tasks".into()
                 };
-                let l = s.lists.get_mut(&to).unwrap();
-                l.list.gone.retain(|g| g.id != id);
-                l.list.items.push(t);
+                let list = s.lists.get_mut(&to).unwrap();
+                list.list.gone.retain(|gone| gone.id != id);
+                list.list.items.push(picked);
             }
             _ => {}
         }
@@ -693,9 +693,9 @@ fn random_edits_on_two_pcs_meet_and_lose_nothing() {
         let t0 = 100 + to_int::<i64>(r.pick(3));
         random_edits(&mut b, &mut r, "b", t0);
         for bs in [Some(&base), None] {
-            let x = m(bs, &a, &b);
-            let ids = all_ids(&x.result);
-            let aside: BTreeSet<String> = x.aside.iter().map(|a| a.id.clone()).collect();
+            let task_x = m(bs, &a, &b);
+            let ids = all_ids(&task_x.result);
+            let aside: BTreeSet<String> = task_x.aside.iter().map(|a| a.id.clone()).collect();
             for id in all_ids(&a).union(&all_ids(&b)) {
                 assert!(
                     ids.contains(id) || aside.contains(id),
@@ -703,8 +703,8 @@ fn random_edits_on_two_pcs_meet_and_lose_nothing() {
                 );
             }
             // Both PCs take the result: the next sync changes nothing.
-            let y = m(Some(&x.result), &x.result, &x.result);
-            assert_eq!(encode(&y.result), encode(&x.result));
+            let y = m(Some(&task_x.result), &task_x.result, &task_x.result);
+            assert_eq!(encode(&y.result), encode(&task_x.result));
         }
     }
 }
@@ -737,22 +737,22 @@ fn done_list(lid: &str, items: Vec<Task>, done: Vec<Task>) -> ListSet {
 #[test]
 fn a_task_in_both_files_reads_as_todo_core_does() {
     // #7: undone after done (same list): the list copy wins, not the done file.
-    let mut d = task("T", "t", 10);
-    d.done = true;
-    d.done_at = Some(at(10));
+    let mut done = task("T", "t", 10);
+    done.done = true;
+    done.done_at = Some(at(10));
     let mut u = task("T", "t", 20);
     u.undone_at = Some(at(20));
-    let s = snap(vec![done_list("tasks", vec![u], vec![d.clone()])]);
+    let s = snap(vec![done_list("tasks", vec![u], vec![done.clone()])]);
     let r = m(None, &s, &s);
-    let (lid, t) = get(&r.result, "T").unwrap();
-    assert!(lid == "tasks" && !t.done, "the undone copy shows");
+    let (lid, found) = get(&r.result, "T").unwrap();
+    assert!(lid == "tasks" && !found.done, "the undone copy shows");
     // Moved out of work's done file into tasks (newer): it stays in tasks.
     let mut mv = task("T", "t", 30);
     mv.done = true;
     mv.done_at = Some(at(10));
     let s = snap(vec![
         list("tasks", vec![mv]),
-        done_list("work", vec![], vec![d]),
+        done_list("work", vec![], vec![done]),
     ]);
     let r = m(None, &s, &s);
     assert_eq!(get(&r.result, "T").unwrap().0, "tasks");
@@ -854,7 +854,7 @@ fn a_reminder_or_repeat_never_loses_its_due() {
     assert!(
         r.aside
             .iter()
-            .any(|x| x.task.get("due").is_none_or(|d| d.is_null())),
+            .any(|x| x.task.get("due").is_none_or(serde_json::Value::is_null)),
         "the cleared copy is kept"
     );
 }
@@ -989,37 +989,37 @@ fn parent_merges_by_field_and_old_files_have_no_key() {
     )]);
     let (mut a, mut b) = (base.clone(), base.clone());
     // One PC indents A under P, the other renames it: both stay.
-    edit(&mut a, "A", |t| {
-        t.parent = Some("P".into());
-        t.updated = at(20);
+    edit(&mut a, "A", |task| {
+        task.parent = Some("P".into());
+        task.updated = at(20);
     });
-    edit(&mut b, "A", |t| {
-        t.title = "renamed".into();
-        t.updated = at(30);
+    edit(&mut b, "A", |task| {
+        task.title = "renamed".into();
+        task.updated = at(30);
     });
-    let r = m(Some(&base), &a, &b);
-    let t = get(&r.result, "A").unwrap().1;
+    let merged = m(Some(&base), &a, &b);
+    let task = get(&merged.result, "A").unwrap().1;
     assert_eq!(
-        (t.parent.as_deref(), t.title.as_str()),
+        (task.parent.as_deref(), task.title.as_str()),
         (Some("P"), "renamed")
     );
-    assert!(r.aside.is_empty());
+    assert_eq!(merged.aside.len(), 0);
     // Outdent on one side (key gone) beats an unchanged other side.
     let r2 = m(
-        Some(&r.result),
+        Some(&merged.result),
         &{
-            let mut x = r.result.clone();
-            edit(&mut x, "A", |t| {
-                t.parent = None;
-                t.updated = at(40);
+            let mut outdented = merged.result.clone();
+            edit(&mut outdented, "A", |task| {
+                task.parent = None;
+                task.updated = at(40);
             });
-            x
+            outdented
         },
-        &r.result,
+        &merged.result,
     );
     assert!(get(&r2.result, "A").unwrap().1.parent.is_none());
     // An older Glasslet (no `parent` field) keeps the key in `extra`: it reads
     // and writes the same JSON, so it never drops a subtask.
-    let j = get(&r.result, "A").unwrap().1.to_json();
-    assert_eq!(j["parent"], serde_json::json!("P"));
+    let json = get(&merged.result, "A").unwrap().1.to_json();
+    assert_eq!(json["parent"], serde_json::json!("P"));
 }

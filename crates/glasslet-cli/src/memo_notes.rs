@@ -423,7 +423,7 @@ impl<'a> Ctx<'a> {
     pub fn open(opts: &'a GlobalOpts, root: &Path) -> CliResult<Ctx<'a>> {
         let mut store =
             Store::open(root).map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
-        store.vault.hide_titles = crate::memo::prefs(opts).hide_locked_titles;
+        store.vault.hide_titles = crate::memo::prefs(opts).lock.hide_titles;
         store.pin_recovery(&crate::memo::paths(opts)?.state);
         Ok(Ctx { opts, store })
     }

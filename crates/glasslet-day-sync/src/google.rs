@@ -22,6 +22,10 @@ pub const SCOPES: &str = "https://www.googleapis.com/auth/calendar.events https:
 pub use glasslet_google::oauth::{Client, Tokens, refresh, sha256, verifier};
 
 /// Signs in for Day's calendar scopes.
+///
+/// # Errors
+///
+/// `NetError` when the sign-in fails, is refused, or runs out of time.
 pub fn sign_in(
     t: &dyn Transport,
     c: &Client,
@@ -76,6 +80,10 @@ impl Google<'_> {
     /// The account's address: the primary calendar's id is the account's
     /// email (lower case). Used once, to link an older Day sign-in to its
     /// Suite account (docs/GOOGLE-ACCOUNTS-DESIGN.md §4.2).
+    ///
+    /// # Errors
+    ///
+    /// `NetError` when the request fails or the answer has no email.
     pub fn primary_email(&mut self) -> Result<String, NetError> {
         let (status, v) = self.call("GET", &format!("{API}/calendars/primary"), None, &[])?;
         if status != 200 {
@@ -636,43 +644,6 @@ impl Remote for Google<'_> {
         };
         let mut body = master_json(&ev);
         body["extendedProperties"] = extras_json(&extra_of(""));
-        let patch = |me: &mut Self,
-                     id: &str,
-                     body: &Value,
-                     if_match: Option<&str>,
-                     master: bool|
-         -> Result<(), RemoteError> {
-            let url = format!("{API}/calendars/{}/events/{}", pct(cal), pct(id));
-            let mut body = body.clone();
-            let mut if_match = if_match.map(str::to_string);
-            // A series or single event: Google's copy first, for the pieces it
-            // holds now. Not for an occurrence: Google shows it with the
-            // series' pieces, which are not the occurrence's own.
-            if master {
-                let (st, now) = me.call("GET", &url, None, &[])?;
-                match st {
-                    404 | 410 => return Err(RemoteError::Gone),
-                    200..=299 => {}
-                    _ => return Err(RemoteError::Net(NetError::Status(st, now.to_string()))),
-                }
-                clear_stale(&mut body, &now);
-                // Changed between the GET and the PATCH: a conflict, not a 400.
-                if if_match.is_none() {
-                    if_match = now.get("etag").and_then(Value::as_str).map(str::to_string);
-                }
-            }
-            let h: Vec<(&str, &str)> = if_match
-                .as_deref()
-                .map(|e| vec![("If-Match", e)])
-                .unwrap_or_default();
-            let (st, v) = me.call("PATCH", &url, Some(&body), &h)?;
-            match st {
-                412 => Err(RemoteError::Conflict),
-                404 | 410 => Err(RemoteError::Gone),
-                200..=299 => Ok(()),
-                _ => Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
-            }
-        };
         let id = match href {
             None => {
                 let mut b = body.clone();
@@ -691,7 +662,7 @@ impl Remote for Google<'_> {
                         .find(|e| e.get("recurringEventId").is_none())
                         .and_then(|e| e.get("id").and_then(Value::as_str).map(str::to_string));
                     let id = found.ok_or(RemoteError::Conflict)?;
-                    patch(self, &id, &body, None, true)?;
+                    self.patch_event(cal, &id, &body, None, true)?;
                     id
                 } else if (200..300).contains(&st) {
                     v.get("id")
@@ -708,7 +679,7 @@ impl Remote for Google<'_> {
                     .and_then(|e| e.split_once('|'))
                     .map(|(_, m)| m)
                     .filter(|m| !m.is_empty());
-                patch(self, id, &body, master_etag, true)?;
+                self.patch_event(cal, id, &body, master_etag, true)?;
                 id.to_string()
             }
         };
@@ -728,7 +699,7 @@ impl Remote for Google<'_> {
                 .filter(|x| !x.is_empty())
                 .unwrap_or_else(|| instance_id(&id, o.rid, &ev.zone));
             let b = json!({"summary": o.title, "location": o.location, "description": o.note, "start": when_json(o.start, &ev.zone), "end": when_json(o.end, &ev.zone), "extendedProperties": extras_json(&rid_extra)});
-            patch(self, &iid, &b, None, false)?;
+            self.patch_event(cal, &iid, &b, None, false)?;
         }
         // The series as Google has it now: the next listing of our own change matches.
         let group = self.series(cal, uid)?;
@@ -802,6 +773,48 @@ impl Remote for Google<'_> {
 }
 
 impl Google<'_> {
+    /// PATCH one event; a series or single event first reads Google's copy,
+    /// for the pieces it holds now.
+    fn patch_event(
+        &mut self,
+        cal: &str,
+        id: &str,
+        body: &Value,
+        if_match: Option<&str>,
+        master: bool,
+    ) -> Result<(), RemoteError> {
+        let url = format!("{API}/calendars/{}/events/{}", pct(cal), pct(id));
+        let mut body = body.clone();
+        let mut if_match = if_match.map(str::to_string);
+        // A series or single event: Google's copy first, for the pieces it
+        // holds now. Not for an occurrence: Google shows it with the
+        // series' pieces, which are not the occurrence's own.
+        if master {
+            let (st, now) = self.call("GET", &url, None, &[])?;
+            match st {
+                404 | 410 => return Err(RemoteError::Gone),
+                200..=299 => {}
+                _ => return Err(RemoteError::Net(NetError::Status(st, now.to_string()))),
+            }
+            clear_stale(&mut body, &now);
+            // Changed between the GET and the PATCH: a conflict, not a 400.
+            if if_match.is_none() {
+                if_match = now.get("etag").and_then(Value::as_str).map(str::to_string);
+            }
+        }
+        let h: Vec<(&str, &str)> = if_match
+            .as_deref()
+            .map(|e| vec![("If-Match", e)])
+            .unwrap_or_default();
+        let (st, v) = self.call("PATCH", &url, Some(&body), &h)?;
+        match st {
+            412 => Err(RemoteError::Conflict),
+            404 | 410 => Err(RemoteError::Gone),
+            200..=299 => Ok(()),
+            _ => Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
+        }
+    }
+
     /// A series whole: its master and changed or cancelled occurrences.
     fn series(&mut self, cal: &str, uid: &str) -> Result<Vec<Value>, RemoteError> {
         Ok(self
@@ -831,10 +844,16 @@ mod tests {
     use super::*;
     use crate::http::base64url;
     use glasslet_day_core::time::Wall;
+    use std::fmt::Write as _;
 
     #[test]
     fn sha256_known_values() {
-        let hex = |b: [u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let hex = |bytes: [u8; 32]| {
+            bytes.iter().fold(String::new(), |mut out, x| {
+                let _ = write!(out, "{x:02x}");
+                out
+            })
+        };
         assert_eq!(
             hex(sha256(b"abc")),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -967,6 +986,24 @@ mod tests {
         nulls: std::cell::Cell<usize>,
     }
 
+    fn resp(status: u16, body: String) -> crate::http::Resp {
+        crate::http::Resp {
+            status,
+            headers: std::collections::BTreeMap::default(),
+            body,
+        }
+    }
+
+    fn last_segment(u: &str) -> String {
+        u.split('?')
+            .next()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
     impl Transport for FakeGoogle {
         fn send(
             &self,
@@ -975,13 +1012,8 @@ mod tests {
             headers: &[(String, String)],
             body: Option<&str>,
         ) -> Result<crate::http::Resp, NetError> {
-            let ok = |v: Value| {
-                Ok(crate::http::Resp {
-                    status: 200,
-                    headers: std::collections::BTreeMap::default(),
-                    body: v.to_string(),
-                })
-            };
+            let ok = |v: Value| Ok(resp(200, v.to_string()));
+            let id_in = last_segment;
             if url.contains("oauth2.googleapis.com/token") {
                 return ok(json!({"access_token": "acc", "expires_in": 3600}));
             }
@@ -994,15 +1026,6 @@ mod tests {
                 format!("\"e{}\"", self.n.get())
             };
             let mut evs = self.events.borrow_mut();
-            let id_in = |u: &str| {
-                u.split('?')
-                    .next()
-                    .unwrap()
-                    .rsplit('/')
-                    .next()
-                    .unwrap()
-                    .to_string()
-            };
             match method {
                 "GET" if url.contains("/calendarList") => ok(
                     json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]}),
@@ -1011,11 +1034,7 @@ mod tests {
                     let id = id_in(url);
                     match evs.iter().find(|e| e["id"] == id.as_str()) {
                         Some(e) => ok(e.clone()),
-                        None => Ok(crate::http::Resp {
-                            status: 404,
-                            headers: std::collections::BTreeMap::default(),
-                            body: String::new(),
-                        }),
+                        None => Ok(resp(404, String::new())),
                     }
                 }
                 "GET" => {
@@ -1040,20 +1059,12 @@ mod tests {
                 "PATCH" => {
                     let id = id_in(url);
                     let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else {
-                        return Ok(crate::http::Resp {
-                            status: 404,
-                            headers: std::collections::BTreeMap::default(),
-                            body: String::new(),
-                        });
+                        return Ok(resp(404, String::new()));
                     };
                     if let Some((_, m)) = headers.iter().find(|(k, _)| k == "If-Match")
                         && e["etag"] != m.as_str()
                     {
-                        return Ok(crate::http::Resp {
-                            status: 412,
-                            headers: std::collections::BTreeMap::default(),
-                            body: String::new(),
-                        });
+                        return Ok(resp(412, String::new()));
                     }
                     let b: Value = serde_json::from_str(body.unwrap()).unwrap();
                     for (k, v) in b.as_object().unwrap() {
@@ -1072,11 +1083,7 @@ mod tests {
                             .count();
                         if missing > 0 {
                             self.nulls.set(self.nulls.get() + missing);
-                            return Ok(crate::http::Resp {
-                                status: 400,
-                                headers: std::collections::BTreeMap::default(),
-                                body: r#"{"error":{"message":"Required"}}"#.into(),
-                            });
+                            return Ok(resp(400, r#"{"error":{"message":"Required"}}"#.into()));
                         }
                         if !e["extendedProperties"]["private"].is_object() {
                             e["extendedProperties"] = json!({"private": {}});

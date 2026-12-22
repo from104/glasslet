@@ -57,6 +57,10 @@ pub fn abs(root: &Path, rel: &str) -> PathBuf {
 }
 
 /// A file's MD5 now: `None` when it is not there.
+///
+/// # Errors
+///
+/// When the file exists but cannot be read.
 pub fn md5_of(root: &Path, rel: &str) -> io::Result<Option<String>> {
     match std::fs::read(abs(root, rel)) {
         Ok(b) => Ok(Some(md5_hex(&b))),
@@ -71,6 +75,10 @@ const MAX_DEPTH: usize = 8;
 /// Read the data folder. Any folder or file that cannot be read fails the
 /// whole scan: a sync must never take an unreadable file for a deleted one
 /// (MEMO-SYNC-DESIGN §13).
+///
+/// # Errors
+///
+/// When the folder is missing or a folder or file in it cannot be read.
 pub fn scan(root: &Path) -> io::Result<Local> {
     if !root.is_dir() {
         return Err(io::Error::new(
@@ -213,6 +221,10 @@ pub fn prune_backups(root: &Path, days: i64) {
 
 /// Write `text` at `rel` only if the file is still `expect` (`None`: not
 /// there). False when it changed meanwhile (nothing written).
+///
+/// # Errors
+///
+/// When the path is unsafe, or the file cannot be read or written.
 pub fn write_if(root: &Path, rel: &str, expect: Option<&str>, text: &str) -> io::Result<bool> {
     if !is_safe(rel) {
         return Err(io::Error::new(
@@ -247,6 +259,10 @@ pub fn free_path(root: &Path, folder: &str, name: &str) -> String {
 
 /// Move a memo (still `expect`) to `to` (or a free name next to it).
 /// Returns where it went; `None` when it changed meanwhile.
+///
+/// # Errors
+///
+/// When a path is unsafe, or a file cannot be read or moved.
 pub fn move_if(root: &Path, from: &str, to: &str, expect: &str) -> io::Result<Option<String>> {
     if !is_safe(from) || !is_safe(to) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsafe path"));
@@ -271,6 +287,10 @@ pub fn move_if(root: &Path, from: &str, to: &str, expect: &str) -> io::Result<Op
 
 /// Move a memo (still `expect`) to the trash, as the app does:
 /// `.glasslet/trash/<its path>` under a free name. Returns the trash path.
+///
+/// # Errors
+///
+/// When the path is unsafe, or the file cannot be read or moved.
 pub fn trash_if(root: &Path, rel: &str, expect: &str) -> io::Result<Option<String>> {
     if !is_safe(rel) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsafe path"));

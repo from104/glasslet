@@ -3,6 +3,7 @@
 //! kept as it is, so lines Day does not know travel untouched.
 
 use roxmltree::{Document, Node};
+use std::fmt::Write as _;
 
 use crate::http::{NetError, Transport, base64, join, same_site, send_follow};
 use crate::remote::{Changes, Remote, RemoteCal, RemoteError, RemoteItem};
@@ -142,6 +143,10 @@ impl CalDav<'_> {
     }
 
     /// The calendar home: `.well-known/caldav` → principal → home-set.
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError` when the server cannot be reached or answers without a calendar home.
     pub fn home(&self) -> Result<String, RemoteError> {
         let given = self
             .url
@@ -389,10 +394,10 @@ impl CalDav<'_> {
     fn multiget(&self, cal: &str, hrefs: &[String]) -> Result<Vec<RemoteItem>, RemoteError> {
         let mut out = Vec::new();
         for chunk in hrefs.chunks(50) {
-            let list: String = chunk
-                .iter()
-                .map(|h| format!("<d:href>{}</d:href>", xml_escape(&path_of(h))))
-                .collect();
+            let list = chunk.iter().fold(String::new(), |mut out, h| {
+                let _ = write!(out, "<d:href>{}</d:href>", xml_escape(&path_of(h)));
+                out
+            });
             let body = format!(
                 r#"<?xml version="1.0"?><c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop>{list}</c:calendar-multiget>"#
             );
@@ -453,6 +458,19 @@ impl CalDav<'_> {
 mod tests {
     use super::*;
 
+    struct NoNet;
+    impl Transport for NoNet {
+        fn send(
+            &self,
+            _: &str,
+            _: &str,
+            _: &[(String, String)],
+            _: Option<&str>,
+        ) -> Result<crate::http::Resp, NetError> {
+            Err(NetError::Net("no network in tests".into()))
+        }
+    }
+
     #[test]
     fn reads_items_and_paths() {
         let xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/cal/a.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:calendar-data>BEGIN:VCALENDAR
@@ -461,18 +479,6 @@ UID:a
 END:VEVENT
 END:VCALENDAR
 </c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
-        struct NoNet;
-        impl Transport for NoNet {
-            fn send(
-                &self,
-                _: &str,
-                _: &str,
-                _: &[(String, String)],
-                _: Option<&str>,
-            ) -> Result<crate::http::Resp, NetError> {
-                Err(NetError::Net("no network in tests".into()))
-            }
-        }
         let dav = CalDav {
             t: &NoNet,
             url: "https://h.com/".into(),

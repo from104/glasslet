@@ -229,7 +229,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         ui.set_tint(tint);
         ui.set_source(text.into());
         sync_src_lines(&MemoUi::Window(ui.clone_strong()));
-        ui.set_memo_title(win_title(memo.locked, a.prefs.hide_locked_titles, &memo.title()).into());
+        ui.set_memo_title(win_title(memo.locked, a.prefs.lock.hide_titles, &memo.title()).into());
         ui.set_read_only(memo.lossy || sealed);
         if memo.lossy {
             // Say why it cannot be edited (× closes the note).

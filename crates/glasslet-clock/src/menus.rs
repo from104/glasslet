@@ -268,7 +268,7 @@ fn popup_chose(app: &Shared, what: &str) {
                 let mut a = app.borrow_mut();
                 if i < a.presets.len() {
                     a.presets.remove(i);
-                    let _ = store::save_presets(&a.paths, &a.presets);
+                    store::save_presets(&a.paths, &a.presets);
                 }
                 drop(a);
                 view::refresh_timers(app);

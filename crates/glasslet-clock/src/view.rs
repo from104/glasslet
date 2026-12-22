@@ -810,7 +810,7 @@ pub fn undo(app: &Shared) -> bool {
             Undo::World(z, i) => {
                 let i = i.min(a.world.len());
                 a.world.insert(i, z);
-                let _ = store::save_cities(&a.paths, &a.world);
+                store::save_cities(&a.paths, &a.world);
             }
         }
         // The toast that offered this Undo goes.
@@ -959,7 +959,7 @@ pub fn timer_act(app: &Shared, id: &str, act: &str) {
                 if !a.presets.contains(&d) {
                     a.presets.push(d);
                     a.presets.sort_unstable();
-                    let _ = store::save_presets(&a.paths, &a.presets);
+                    store::save_presets(&a.paths, &a.presets);
                 }
             }
             _ => return,
@@ -1179,7 +1179,7 @@ pub fn world_act(app: &Shared, tz: &str, act: &str) {
             "right" if i + 1 < a.world.len() => a.world.swap(i, i + 1),
             _ => return,
         }
-        let _ = store::save_cities(&a.paths, &a.world);
+        store::save_cities(&a.paths, &a.world);
     }
     refresh_face(app);
 }
@@ -1193,7 +1193,7 @@ pub fn add_city(app: &Shared, tz: &str) {
         }
         if !a.world.iter().any(|z| z == tz) {
             a.world.push(tz.into());
-            let _ = store::save_cities(&a.paths, &a.world);
+            store::save_cities(&a.paths, &a.world);
         }
     }
     refresh_face(app);

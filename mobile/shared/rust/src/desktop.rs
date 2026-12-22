@@ -69,6 +69,32 @@ pub mod native {
     pub fn exists(_window: &slint::Window) -> bool {
         true
     }
+
+    pub use glasslet_shell::fullscreen::{Big, Geometry};
+
+    /// The full-screen state the desktop tracks: a phone app is always full
+    /// screen, so there is nothing to track.
+    /// `{}`, not a unit struct: as `drag::Mover`.
+    #[derive(Default)]
+    pub struct Fullscreen {}
+
+    impl Fullscreen {
+        pub fn seed(&self, _g: Geometry) {}
+        #[must_use]
+        pub fn kind(&self) -> Big {
+            Big::Full
+        }
+        pub fn choose(&self, _kind: Big) {}
+        pub fn set(&self, _w: &slint::Window, _on: bool) {}
+        #[must_use]
+        pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
+            super::window::geometry(w)
+        }
+        #[must_use]
+        pub fn sync(&self, _w: &slint::Window) -> Option<bool> {
+            None
+        }
+    }
 }
 
 pub mod drag {

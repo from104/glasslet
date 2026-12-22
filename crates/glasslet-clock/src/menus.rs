@@ -1229,6 +1229,8 @@ pub fn autostart(on: bool) {
 
 #[cfg(windows)]
 pub fn autostart(on: bool) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut cmd = std::process::Command::new("reg");
     if on {
@@ -1252,8 +1254,6 @@ pub fn autostart(on: bool) {
     } else {
         cmd.args(["delete", key, "/v", "Glasslet Clock", "/f"]);
     }
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = cmd.creation_flags(CREATE_NO_WINDOW).output();
 }
 

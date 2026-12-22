@@ -1,5 +1,5 @@
 //! A memo on screen: its own window on the desktop, or (later) a frame in a
-//! board window. main.rs reaches a memo only through this, with the names
+//! board window. The app reaches a memo only through this, with the names
 //! Slint gives `MemoWindow` (docs/MEMO-BOARD-FRAMES-PLAN.md step 2).
 
 use crate::{BoardWindow, FrameCard, MdLine, MemoOuts, MemoWindow, MenuEntry, Tint};

@@ -13,7 +13,7 @@ use glasslet_memo_sync::Report;
 use glasslet_memo_sync::service::{self, Paths};
 use slint::{ComponentHandle, SharedString};
 
-use crate::Shared;
+use crate::app::Shared;
 
 const EVERY: i64 = 3 * 60_000;
 const AFTER_WRITE: i64 = 5_000;
@@ -90,7 +90,7 @@ impl Sync {
 
 /// sync.json as the shared panel read it; a sign-in (again) there ends a
 /// stopped sign-in here and syncs now.
-fn take_panel(a: &mut crate::App) {
+fn take_panel(a: &mut crate::app::App) {
     let c = a.settings_sync.panel.config.clone();
     take_config(&mut a.sync, &c);
     // sync.json changed (here, another app or the CLI): a sync paused for a
@@ -295,7 +295,7 @@ pub fn tick(app: &Shared) {
     };
     if changed {
         show(app);
-        crate::refresh_settings(app);
+        crate::pages::settings::refresh_settings(app);
     }
 }
 
@@ -347,7 +347,7 @@ pub fn start(app: &Shared, manual: bool, allow_deletes: bool) {
     });
     app.borrow_mut().sync.rx = Some(rx);
     show(app);
-    crate::refresh_settings(app);
+    crate::pages::settings::refresh_settings(app);
 }
 
 fn finished(app: &Shared, m: Msg) {
@@ -437,10 +437,10 @@ fn finished(app: &Shared, m: Msg) {
     // background sync must not wait unseen).
     let ask = app.borrow().list.get_confirm_id() == "sync-deletes";
     if ask && !app.borrow().list.window().is_visible() {
-        crate::show_list(app, false);
+        crate::list::show_list(app, false);
     }
     show(app);
-    crate::refresh_settings(app);
+    crate::pages::settings::refresh_settings(app);
 }
 
 /// What a shared row needs from Memo: signing in from Memo turns the memos on.
@@ -471,7 +471,7 @@ fn told(app: &Shared, r: glasslet_settings_sync::panel::Pressed) {
                 1,
                 "",
             );
-            crate::show_page(app, "help");
+            crate::pages::show_page(app, "help");
         }
         Pressed::Failed(e) => {
             let msg = tf("Could not change it: {}", &[&e]);
@@ -533,7 +533,7 @@ fn refresh(app: &Shared) {
         take_panel(&mut a);
     }
     show(app);
-    crate::refresh_settings(app);
+    crate::pages::settings::refresh_settings(app);
 }
 
 /// Quitting: waits a little for a sync in flight, so what it did is
@@ -650,7 +650,7 @@ pub fn move_folder(app: &Shared, to: &str) {
         Some(t) => (true, t),
         None => (false, to),
     };
-    crate::save_all(app);
+    crate::memo::save::save_all(app);
     // Copying a big folder takes a while: on a thread, then back here.
     let (tx, rx) = channel();
     let to_owned = to.to_string();
@@ -709,7 +709,7 @@ fn moved(app: &Shared, to: &str, r: Result<service::Moved, String>) {
                     "",
                 );
             }
-            crate::restart(app);
+            crate::memo::save::restart(app);
         }
         Err(e) => {
             let msg = tf("Could not move the memos: {}", &[&e]);

@@ -1,0 +1,338 @@
+//! Editing: the source's margin, live lines and the edit commands.
+
+use crate::app::Shared;
+use crate::list::show_list;
+use crate::look::look_next;
+use crate::memo::ops::delete_memo;
+use crate::memo::window::with_win;
+use crate::memo_ui::MemoUi;
+use crate::pages::show_page;
+use crate::{sync, view};
+use glasslet_memo_core::md;
+use glasslet_num::{to_index, to_int};
+use slint::{ModelRc, SharedString, VecModel};
+use std::rc::Rc;
+use std::time::Instant;
+
+/// The source view's lines for its margin (kept with the text).
+pub fn sync_src_lines(ui: &MemoUi) {
+    let src = ui.get_source();
+    let lines: Vec<SharedString> = md::source_lines(&src)
+        .into_iter()
+        .map(SharedString::from)
+        .collect();
+    ui.set_src_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+/// A press or drag in the margin at `y`: whole lines selected, from the
+/// line the press was on to the one under the pointer.
+pub fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return };
+    let (ui, row) = {
+        let a = app.borrow();
+        let w = &a.wins[i];
+        let n = w.rows.len();
+        let row = w
+            .rows
+            .iter()
+            .position(|(ry, rh)| y < ry + rh)
+            .unwrap_or(n.saturating_sub(1));
+        (w.ui.clone_strong(), row)
+    };
+    if kind == "down" {
+        app.borrow_mut().wins[i].gutter_from = row;
+    }
+    let from = app.borrow().wins[i].gutter_from;
+    let (a, b) = (from.min(row), from.max(row));
+    // Byte offsets of each line's start.
+    let src = ui.get_source();
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(src.match_indices('\n').map(|(k, _)| k + 1))
+        .collect();
+    let start = starts.get(a).copied().unwrap_or(src.len());
+    let end = starts.get(b + 1).copied().unwrap_or(src.len());
+    ui.invoke_focus_editor();
+    // Dragging up keeps the cursor at the top, as a selection does.
+    if row < from {
+        ui.invoke_select(to_int::<i32>(end), to_int::<i32>(start));
+    } else {
+        ui.invoke_select(to_int::<i32>(start), to_int::<i32>(end));
+    }
+}
+
+/// The live view's lines: rendered, with a row for the line being edited.
+pub fn live_relines(ui: &MemoUi) {
+    let l = ui.get_edit_line();
+    let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(to_index(l));
+    ui.set_lines(view::md_lines_with(
+        &ui.get_source(),
+        ui.get_tint().accent,
+        400,
+        edit,
+    ));
+    sync_src_lines(ui);
+}
+
+/// The offset in the memo's source of a place in a rendered line: `off`
+/// counts in the line's words as shown (no md signs); -1 = the line's start,
+/// past the words = its end.
+pub fn source_offset(ui: &MemoUi, line: i32, off: i32) -> usize {
+    use slint::Model;
+    let src = ui.get_source().to_string();
+    let (start, end) = md::source_line_span(&src, to_int::<usize>(line.max(0)));
+    let row = ui.get_lines().iter().find(|l| l.line == line);
+    let (words, raw) = row
+        .map(|l| (l.plain.to_string(), l.text.raw_text()))
+        .unwrap_or_default();
+    start + md::source_offset_of(&src[start..end], &words, &raw, i64::from(off))
+}
+
+/// Start editing source line `line` (-1: the last) with the cursor at
+/// `cursor` (-1: its end).
+pub fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
+    let src = ui.get_source().to_string();
+    let lines = md::source_lines(&src);
+    let l = if line < 0 {
+        lines.len() - 1
+    } else {
+        to_index(line).min(lines.len() - 1)
+    };
+    let text = lines[l];
+    let mut c = if cursor < 0 {
+        text.len()
+    } else {
+        to_index(cursor).min(text.len())
+    };
+    while !text.is_char_boundary(c) {
+        c -= 1;
+    }
+    ui.set_edit_text(text.into());
+    ui.set_edit_cursor(to_int::<i32>(c));
+    // Another row becomes the editor: the rows are made again so the new
+    // one takes the focus where the cursor goes.
+    ui.set_edit_line(-1);
+    live_relines(ui);
+    ui.set_edit_line(to_int::<i32>(l));
+    live_relines(ui);
+}
+
+/// Put `new` (one or more lines, joined by \n) in place of source lines
+/// `at..at + count` and edit the line holding byte `cursor` of `new`.
+pub fn line_replace(
+    app: &Shared,
+    id: i32,
+    ui: &MemoUi,
+    at: usize,
+    count: usize,
+    new: &str,
+    cursor: usize,
+) {
+    let parts: Vec<&str> = new.split('\n').collect();
+    let src = md::replace_lines(&ui.get_source(), at, count, &parts);
+    ui.set_source(src.into());
+    // Which of the new lines the cursor is on, and where in it.
+    let (mut k, mut c) = (0usize, cursor.min(new.len()));
+    for p in &parts {
+        if c <= p.len() {
+            break;
+        }
+        c -= p.len() + 1;
+        k += 1;
+    }
+    let k = k.min(parts.len() - 1);
+    with_win(&Rc::downgrade(app), id, |a, i| {
+        a.wins[i].dirty = true;
+        a.wins[i].edited_at = Instant::now();
+    });
+    line_start(ui, to_int::<i32>(at + k), to_int::<i32>(c));
+}
+
+pub fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> bool {
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return false };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    let l = ui.get_edit_line();
+    if l < 0 {
+        return false;
+    }
+    let l = to_index(l);
+    let src = ui.get_source().to_string();
+    let lines = md::source_lines(&src);
+    let Some(&cur) = lines.get(l) else {
+        return false;
+    };
+    match key {
+        "enter" => {
+            // A list goes on (or ends on an empty item); else the line splits.
+            // With the next line, so a table row knows whether it is the last.
+            let (with, count) = match lines.get(l + 1) {
+                Some(next) => (format!("{cur}\n{next}"), 2),
+                None => (cur.to_string(), 1),
+            };
+            let e = md::enter(&with, cursor).unwrap_or_else(|| {
+                let c = cursor.min(cur.len());
+                md::Edit {
+                    text: format!("{}\n{}", &with[..c], &with[c..]),
+                    anchor: c + 1,
+                    cursor: c + 1,
+                }
+            });
+            line_replace(app, id, &ui, l, count, &e.text, e.cursor);
+        }
+        "join-up" => {
+            if l == 0 {
+                return false;
+            }
+            let prev = lines[l - 1];
+            let joined = format!("{prev}{cur}");
+            line_replace(app, id, &ui, l - 1, 2, &joined, prev.len());
+        }
+        "join-down" => {
+            if cursor < cur.len() || l + 1 >= lines.len() {
+                return false;
+            }
+            let joined = format!("{cur}{}", lines[l + 1]);
+            line_replace(app, id, &ui, l, 2, &joined, cur.len());
+        }
+        "up" | "down" => {
+            let to = if key == "up" {
+                l.checked_sub(1)
+            } else {
+                Some(l + 1).filter(|n| *n < lines.len())
+            };
+            let Some(to) = to else { return true };
+            // The same column, by letters.
+            let col = cur[..cursor.min(cur.len())].chars().count();
+            let target = lines[to];
+            let c = target
+                .char_indices()
+                .nth(col)
+                .map_or(target.len(), |(b, _)| b);
+            line_start(&ui, to_int::<i32>(to), to_int::<i32>(c));
+        }
+        "done" => {
+            ui.set_edit_line(-1);
+            live_relines(&ui);
+            // The window keeps the keys (Ctrl+E…) once no line is edited.
+            ui.invoke_focus_keys();
+        }
+        cmd => {
+            let e = match cmd {
+                "bold" => md::wrap(cur, anchor, cursor, "**"),
+                "italic" => md::wrap(cur, anchor, cursor, "*"),
+                "code" => md::wrap(cur, anchor, cursor, "`"),
+                "strike" => md::wrap(cur, anchor, cursor, "~~"),
+                "link" => md::link(cur, anchor, cursor),
+                "check" => md::toggle_checkbox(cur, anchor, cursor),
+                "h1" | "h2" | "h3" => md::heading(cur, cursor, cmd.as_bytes()[1] - b'0'),
+                _ => return false,
+            };
+            line_replace(app, id, &ui, l, 1, &e.text, e.cursor);
+        }
+    }
+    true
+}
+
+/// The list's sync button and F5 in every window: sign in again when the
+/// sign-in is lost, sync now when sync is on, else the settings page.
+pub fn sync_key(app: &Shared) {
+    let (auth, on) = (app.borrow().sync.auth, app.borrow().sync.on);
+    if auth {
+        sync::sign_in_again(app);
+    } else if on {
+        sync::start(app, true, false);
+    } else {
+        show_page(app, "settings");
+    }
+}
+
+pub fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) -> bool {
+    let i = app.borrow().win(id);
+    let Some(i) = i else { return false };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    if ui.get_read_only()
+        && !matches!(
+            cmd,
+            "delete" | "find" | "help" | "sync" | "settings" | "look"
+        )
+    {
+        return false;
+    }
+    let src = ui.get_source().to_string();
+    if cmd == "table" {
+        // The source: at the cursor. Rendered: after the edited line, else
+        // at the end; then the header's first cell is edited.
+        let shown = ui.get_source_shown();
+        let at = if shown {
+            cursor
+        } else if ui.get_edit_line() >= 0 {
+            md::source_line_span(&src, to_index(ui.get_edit_line())).1
+        } else {
+            src.len()
+        };
+        let e = md::insert_table(&src, at);
+        ui.set_source(e.text.clone().into());
+        sync_src_lines(&ui);
+        {
+            let mut a = app.borrow_mut();
+            a.wins[i].dirty = true;
+            a.wins[i].edited_at = Instant::now();
+        }
+        if shown {
+            ui.invoke_select(to_int::<i32>(e.cursor), to_int::<i32>(e.cursor));
+        } else {
+            let line = e.text[..e.cursor].matches('\n').count();
+            let start = md::source_line_span(&e.text, line).0;
+            if ui.get_view_mode() == "live" {
+                line_start(&ui, to_int::<i32>(line), to_int::<i32>(e.cursor - start));
+            } else {
+                live_relines(&ui);
+            }
+        }
+        return true;
+    }
+    let edit = match cmd {
+        "enter" => md::enter(&src, cursor),
+        "bold" => Some(md::wrap(&src, anchor, cursor, "**")),
+        "italic" => Some(md::wrap(&src, anchor, cursor, "*")),
+        "code" => Some(md::wrap(&src, anchor, cursor, "`")),
+        "strike" => Some(md::wrap(&src, anchor, cursor, "~~")),
+        "link" => Some(md::link(&src, anchor, cursor)),
+        "check" => Some(md::toggle_checkbox(&src, anchor, cursor)),
+        "h1" | "h2" | "h3" => Some(md::heading(&src, cursor, cmd.as_bytes()[1] - b'0')),
+        "delete" => {
+            delete_memo(app, id);
+            return true;
+        }
+        "help" => {
+            show_page(app, "help");
+            return true;
+        }
+        "settings" => {
+            show_page(app, "settings");
+            return true;
+        }
+        "sync" => {
+            sync_key(app);
+            return true;
+        }
+        "look" => {
+            look_next(app);
+            return true;
+        }
+        "find" => {
+            show_list(app, true);
+            return true;
+        }
+        _ => None,
+    };
+    let Some(e) = edit else { return false };
+    ui.set_source(e.text.into());
+    sync_src_lines(&ui);
+    ui.invoke_select(to_int::<i32>(e.anchor), to_int::<i32>(e.cursor));
+    let mut a = app.borrow_mut();
+    a.wins[i].dirty = true;
+    a.wins[i].edited_at = Instant::now();
+    true
+}

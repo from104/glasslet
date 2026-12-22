@@ -3,7 +3,12 @@
 //! its id and target are the memo's path, kept in step when the memo moves,
 //! is renamed, goes to the trash or comes back.
 
+use crate::MenuEntry;
+use crate::app::Shared;
+use crate::memo::ops::memo_label;
+use glasslet_memo_core::i18n::{t, tf};
 use glasslet_shell::reminders::{self, Item, Open};
+use slint::{ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -172,6 +177,113 @@ pub fn later_day(t: i64) -> bool {
         (x + glasslet_shell::time::local_offset_secs(x / 1000) * 1000).div_euclid(86_400_000)
     };
     d(t) > d(now)
+}
+
+/// A memo window's reminder: the bell's time and the "Remind me" choices.
+pub fn refresh_reminds(app: &Shared, i: usize) {
+    let a = app.borrow();
+    let Some(w) = a.wins.get(i) else { return };
+    let next = next_of(&w.path);
+    let text = next
+        .map(|t| {
+            if later_day(t) {
+                format!("{} {}", t_day(t), hm(t))
+            } else {
+                hm(t)
+            }
+        })
+        .unwrap_or_default();
+    let now = glasslet_shell::time::now_ms();
+    let mut items: Vec<MenuEntry> = choices(now)
+        .into_iter()
+        .map(|(id, at)| {
+            let label = match id.as_str() {
+                "in10" => t("In 10 minutes").to_string(),
+                "in30" => t("In 30 minutes").to_string(),
+                "in60" => t("In an hour").to_string(),
+                "evening" => tf("This evening, {}", &[&hm(at)]),
+                _ => tf("Tomorrow, {}", &[&hm(at)]),
+            };
+            MenuEntry {
+                id: format!("remind:{id}").into(),
+                label: label.into(),
+                ..Default::default()
+            }
+        })
+        .collect();
+    items.push(MenuEntry {
+        id: "remind:other".into(),
+        label: t("Other time or repeat…").into(),
+        ..Default::default()
+    });
+    if next.is_some() {
+        items.push(MenuEntry {
+            id: "remind:off".into(),
+            label: t("No reminder").into(),
+            danger: true,
+            ..Default::default()
+        });
+    }
+    if w.ui.get_remind_text() != text.as_str() {
+        w.ui.set_remind_text(text.into());
+    }
+    w.ui.set_reminds(ModelRc::new(VecModel::from(items)));
+}
+
+/// `12/3` of a day that is not today.
+fn t_day(t: i64) -> String {
+    let d =
+        glasslet_shell::time::date_of(t + glasslet_shell::time::local_offset_secs(t / 1000) * 1000);
+    let (m, dd) = (
+        d.get(5..7).unwrap_or("").trim_start_matches('0'),
+        d.get(8..10).unwrap_or("").trim_start_matches('0'),
+    );
+    format!("{m}/{dd}")
+}
+
+/// "Remind me": a quick choice, Clock's sheet for any time or repeat, or off.
+pub fn remind_chose(app: &Shared, i: usize, what: &str) {
+    let (path, title) = {
+        let a = app.borrow();
+        let Some(w) = a.wins.get(i) else { return };
+        (w.path.clone(), memo_label(&a, &w.path))
+    };
+    match what {
+        "off" => {
+            remove(&path);
+        }
+        "other" => {
+            // Clock's own alarm sheet, with this memo attached.
+            let exe = glasslet_shell::reminders::app_exe("clock");
+            if std::process::Command::new(exe)
+                .args(["--remind-memo", &path])
+                .spawn()
+                .is_err()
+            {
+                app.borrow_mut()
+                    .toast(t("Glasslet Clock is not installed."), 1, "");
+            }
+        }
+        id => {
+            let now = glasslet_shell::time::now_ms();
+            let Some((_, at)) = choices(now).into_iter().find(|(c, _)| c == id) else {
+                return;
+            };
+            set(&path, &title, at);
+            let running = glasslet_shell::paths::state_root()
+                .is_some_and(|d| glasslet_shell::instance::running(&d.join("clock")));
+            let msg = if running {
+                tf("Reminder at {}", &[&hm(at)])
+            } else {
+                tf(
+                    "Reminder at {}. Glasslet Clock rings it; start Clock.",
+                    &[&hm(at)],
+                )
+            };
+            app.borrow_mut().toast(&msg, 0, "");
+        }
+    }
+    refresh_reminds(app, i);
 }
 
 #[cfg(test)]

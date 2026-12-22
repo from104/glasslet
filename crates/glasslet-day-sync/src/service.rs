@@ -139,7 +139,7 @@ fn link_older(t: &dyn Transport, acc: &mut Account, suite: &Paths, now: i64) -> 
         "day",
     )?;
     if acc.name == "Google" || acc.name.is_empty() {
-        acc.name = email.clone();
+        acc.name.clone_from(&email);
     }
     acc.email = email;
     acc.suite = id;
@@ -211,7 +211,7 @@ pub fn sync_with(
             sync_account(store, acc, remote, &mut state, now)
         });
         let rep = r.unwrap_or_else(|(kind, e)| {
-            state.last_error = e.clone();
+            state.last_error.clone_from(&e);
             state.last_error_kind = kind;
             log::warn!("calendar sync: {e}");
             Report {

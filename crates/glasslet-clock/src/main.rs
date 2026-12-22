@@ -1020,13 +1020,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Clock per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = if let Ok(l) = if platform::MOBILE {
+    let Ok(_lock) = (if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&paths.state)
-    } {
-        l
-    } else {
+    }) else {
         let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
         return Ok(());
     };
@@ -1072,7 +1070,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let sw_sel = state.stopwatches.first().map(|s| s.id.clone());
 
     let app: Shared = Rc::new(RefCell::new(App {
-        tips: Default::default(),
+        tips: glasslet_shell::tips::Tips::default(),
         settings_sync: glasslet_settings_sync::auto::Auto::new("clock"),
         paths,
         settings,
@@ -1120,7 +1118,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         toast_seq: 0,
         popup: (String::new(), String::new()),
         confirm: String::new(),
-        upd: Default::default(),
+        upd: update::Upd::default(),
         scratch,
         first_tick: true,
     }));

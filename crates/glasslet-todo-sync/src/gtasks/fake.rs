@@ -183,7 +183,7 @@ impl FakeTasks {
             }
         }
         if let Some(f) = s.tasks.get_mut(id) {
-            f.t.parent = at.parent.clone();
+            f.t.parent.clone_from(&at.parent);
         }
         Ok(())
     }
@@ -212,7 +212,7 @@ impl FakeTasks {
             t.notes = x.chars().take(super::api::NOTES_MAX).collect();
         }
         if let Some(d) = &f.due {
-            t.due = d.clone();
+            t.due.clone_from(d);
         }
         if let Some(c) = f.completed {
             t.completed = c;
@@ -586,8 +586,8 @@ impl TasksApi for FakeTasks {
             return Err(Self::bad("refused"));
         }
         Self::put(&mut s, list, id, at)?;
-        t.parent = s.tasks[id].t.parent.clone();
-        t.position = s.tasks[id].t.position.clone();
+        t.parent.clone_from(&s.tasks[id].t.parent);
+        t.position.clone_from(&s.tasks[id].t.position);
         Self::stamp(&mut s, &mut t);
         s.tasks.get_mut(id).unwrap().t = t.clone();
         Self::end(lost, t)

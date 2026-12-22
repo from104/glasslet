@@ -867,10 +867,10 @@ fn paste(app: &Shared) -> bool {
         Moment::At(w) => Moment::At(w.add_secs(len)),
     };
     let mut n = Event::new("", &ev.title, start, end, ev.zone.clone());
-    n.location = ev.location.clone();
-    n.note = ev.note.clone();
-    n.reminders = ev.reminders.clone();
-    n.tags = ev.tags.clone();
+    n.location.clone_from(&ev.location);
+    n.note.clone_from(&ev.note);
+    n.reminders.clone_from(&ev.reminders);
+    n.tags.clone_from(&ev.tags);
     let cal = {
         let a = app.borrow();
         a.store
@@ -1141,7 +1141,7 @@ fn start_move(app: &Shared, id: &str) {
         Moment::At(_) => occurrence_ms(app, id).map_or(stored, |ms| {
             Moment::At(glasslet_day_core::time::from_ms(ms, &Zone::Floating))
         }),
-        m => m,
+        m @ Moment::Day(_) => m,
     };
     {
         let mut a = app.borrow_mut();
@@ -1499,7 +1499,7 @@ fn quick_done(app: &Shared, ok: bool) {
             a.ui.set_quick_secret(next.as_deref().is_some_and(|n| n.starts_with("dav-pw:")));
         }
         if let Some(n) = next {
-            open_quick(app, &n)
+            open_quick(app, &n);
         } else {
             let mut a = app.borrow_mut();
             a.quick_mode = "add".into();
@@ -1598,7 +1598,7 @@ fn quick_done(app: &Shared, ok: bool) {
         q.end,
         zone,
     );
-    ev.tags = q.tags.clone();
+    ev.tags.clone_from(&q.tags);
     let remind = app.borrow().settings.remind.clone();
     if let Some(r) = glasslet_day_core::Remind::parse(&remind)
         .filter(|_| !remind.is_empty() && matches!(q.start, Moment::At(_)))
@@ -2143,7 +2143,7 @@ fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
         kind,
         on,
         value: value.into(),
-        options: Default::default(),
+        options: slint::ModelRc::default(),
         index: 0,
         enabled: true,
     }
@@ -2159,7 +2159,7 @@ fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
         kind: 2,
         on: false,
         value: t(options[i]).into(),
-        options: Default::default(),
+        options: slint::ModelRc::default(),
         index,
         enabled: true,
     }
@@ -3769,13 +3769,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Day per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = if let Ok(l) = if platform::MOBILE {
+    let Ok(_lock) = (if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&roots.state)
-    } {
-        l
-    } else {
+    }) else {
         let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
         return Ok(());
     };
@@ -3867,7 +3865,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             quick_mode: "add".into(),
             draft: sheet::Draft::default(),
             sheet_timer: Rc::new(slint::Timer::default()),
-            sync: Default::default(),
+            sync: sync::Sync::default(),
             settings_sync: glasslet_settings_sync::auto::Auto::new("day"),
             settings_file,
             sheet_dirty: HashSet::new(),
@@ -3890,10 +3888,10 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             card_click: None,
             clip: None,
             mover: Mover::default(),
-            fullscreen: Default::default(),
+            fullscreen: platform::native::Fullscreen::default(),
             compact: false,
             last_day: today,
-            tips: Default::default(),
+            tips: glasslet_shell::tips::Tips::default(),
             slide_seq: 0,
         })
     });

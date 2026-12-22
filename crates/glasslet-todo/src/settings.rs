@@ -34,7 +34,7 @@ impl Default for Settings {
             no_linger: false,
             remind: String::new(),
             show_tips: None,
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         }
     }
 }

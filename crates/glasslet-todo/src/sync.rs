@@ -331,7 +331,7 @@ fn take_config(s: &mut Sync, c: &Config) {
     s.google = c.google;
     s.on = c.google && c.todo;
     s.gtasks = c.google && c.gtasks;
-    s.email = c.email.clone();
+    s.email.clone_from(&c.email);
 }
 
 /// The question before a stopped sync goes on: the many tasks to the
@@ -447,7 +447,7 @@ fn finished(app: &Shared, m: Msg) {
                     let auth = r.auth || m_auth;
                     a.sync.auth = auth;
                     if let Some(c) = &r.clock {
-                        a.sync.error = c.clone();
+                        a.sync.error.clone_from(c);
                         a.toast(t("Set this PC's clock: it is more than a day off, so tasks do not sync."), 1, "");
                     } else if (r.join || r.blocked.is_some()) && !a.confirm.is_empty() {
                         // Another question is open: this one comes again at the next run.
@@ -469,7 +469,7 @@ fn finished(app: &Shared, m: Msg) {
                         a.ui.set_confirm_yes(false);
                         a.ui.set_confirm_id("sync-join".into());
                     } else if let (Some(b), true) = (&r.blocked, r.can_allow) {
-                        a.sync.error = b.clone();
+                        a.sync.error.clone_from(b);
                         let text = deletes_text(&r, b);
                         a.confirm = "sync-deletes".into();
                         a.ui.set_confirm_title(t("Go on with the sync?").into());
@@ -485,7 +485,7 @@ fn finished(app: &Shared, m: Msg) {
                             "",
                         );
                     } else if let Some(e) = r.errors.first().cloned().or_else(|| m_err.clone()) {
-                        a.sync.error = e.clone();
+                        a.sync.error.clone_from(&e);
                         // The mirror's own toast said it already.
                         if manual && !r.errors.is_empty() {
                             let msg = tf("Sync failed: {}", &[&e]);
@@ -609,7 +609,7 @@ fn finished(app: &Shared, m: Msg) {
 fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, manual: bool) {
     if let Some(off) = &m.off {
         a.sync.gtasks = false;
-        a.sync.gtasks_note = off.clone();
+        a.sync.gtasks_note.clone_from(off);
         a.toast(t("The Google Tasks mirror turned off: Google no longer accepts the sign-in (Settings)."), 1, "");
         return;
     }
@@ -644,7 +644,7 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         a.toast(&msg, 0, "");
     }
     if let Some(b) = &m.blocked {
-        a.sync.gtasks_note = b.clone();
+        a.sync.gtasks_note.clone_from(b);
         if a.confirm.is_empty() {
             a.confirm = "sync-deletes".into();
             a.ui.set_confirm_title(t("Go on with the sync?").into());
@@ -657,7 +657,7 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
             a.ui.set_confirm_id("sync-deletes".into());
         }
     } else if let Some(e) = m.errors.first() {
-        a.sync.gtasks_note = e.clone();
+        a.sync.gtasks_note.clone_from(e);
         if manual {
             let msg = tf("Google Tasks: {}", &[e]);
             a.toast(&msg, 1, "");

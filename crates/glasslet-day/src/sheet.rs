@@ -248,7 +248,7 @@ pub fn show(app: &Shared) {
                     (*label).into()
                 },
                 on: len.to_string() == *id,
-                accent: Default::default(),
+                accent: slint::Color::default(),
             })
             .collect();
         ui.set_s_lengths(model(chips));
@@ -306,13 +306,13 @@ pub fn show(app: &Shared) {
         id: "none".into(),
         label: t("None").into(),
         on: d.reminders.is_empty(),
-        accent: Default::default(),
+        accent: slint::Color::default(),
     }];
     chips.extend(opts.iter().map(|(r, l)| PickChip {
         id: r.text().into(),
         label: t(l).into(),
         on: d.reminders.contains(r),
-        accent: Default::default(),
+        accent: slint::Color::default(),
     }));
     for r in d
         .reminders
@@ -323,7 +323,7 @@ pub fn show(app: &Shared) {
             id: r.text().into(),
             label: r.text().into(),
             on: true,
-            accent: Default::default(),
+            accent: slint::Color::default(),
         });
     }
     ui.set_s_reminds(model(chips));
@@ -335,7 +335,7 @@ pub fn show(app: &Shared) {
     ui.set_s_remind_note(if clock_off {
         t("Clock is not running, so it will not ring").into()
     } else {
-        Default::default()
+        slint::SharedString::default()
     });
     if ui.get_s_place() != d.place.as_str() {
         ui.set_s_place(d.place.clone().into());
@@ -347,7 +347,7 @@ pub fn show(app: &Shared) {
         ui.set_s_tags(d.tags.clone().into());
     }
     ui.set_s_links(if d.links.is_empty() {
-        Default::default()
+        slint::SharedString::default()
     } else {
         format!("{}: {}", t("Links"), d.links.join(", ")).into()
     });
@@ -465,10 +465,10 @@ pub fn set_repeat(app: &Shared, id: &str) {
     {
         let mut a = app.borrow_mut();
         if let Some(r) = &ch.rule {
-            a.draft.rule = r.clone();
+            a.draft.rule.clone_from(r);
         }
         if let Some(l) = &ch.lunar {
-            a.draft.lunar = l.clone();
+            a.draft.lunar.clone_from(l);
             if l.is_some() {
                 a.draft.rule = None;
             }
@@ -547,7 +547,7 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
         .store
         .edit_expect(id, scope, &ch, expect, now);
     match r {
-        Ok(shown) => {
+        Ok(_) => {
             let mut a = app.borrow_mut();
             let after = a.store.seen_of(&uid);
             if let Some(text) = before {
@@ -560,13 +560,6 @@ fn write(app: &Shared, id: &str, scope: Scope, ch: Change) {
             a.draft.base_seen = after;
             a.draft.unsaved = None;
             a.draft.state = t("Saved").into();
-            // "All": the opened occurrence follows the series.
-            if scope == Scope::All && a.draft.rid.is_some() {
-                let (_, r) = glasslet_shell::id::split(&shown);
-                if r.is_none() {
-                    a.draft.rid = a.draft.rid.clone();
-                }
-            }
         }
         Err(WriteError::Changed(_)) => {
             let mut a = app.borrow_mut();
@@ -601,13 +594,13 @@ fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
         end_of(d),
         d.zone.clone().unwrap_or(Zone::Floating),
     );
-    ev.rule = d.rule.clone();
-    ev.lunar = d.lunar.clone();
-    ev.reminders = d.reminders.clone();
-    ev.location = d.place.clone();
-    ev.note = d.note.clone();
+    ev.rule.clone_from(&d.rule);
+    ev.lunar.clone_from(&d.lunar);
+    ev.reminders.clone_from(&d.reminders);
+    ev.location.clone_from(&d.place);
+    ev.note.clone_from(&d.note);
     ev.tags = split_tags(&d.tags);
-    ev.links = d.links.clone();
+    ev.links.clone_from(&d.links);
     let cal = if a.store.cal(&d.cal).is_some() {
         d.cal.clone()
     } else {

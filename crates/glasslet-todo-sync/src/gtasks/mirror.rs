@@ -528,7 +528,7 @@ pub fn mirror(
         }
     }
     if let Some(off) = &r.off {
-        run.st.off_note = off.clone();
+        run.st.off_note.clone_from(off);
     }
     if r.ok() {
         run.st.last_ok = o.now;
@@ -1630,18 +1630,18 @@ impl Run<'_, '_, '_> {
                 self.seen
                     .insert(moved.id.clone(), (target.clone(), moved.clone()));
                 along = Some(tl_now.clone());
-                tl_now = target.clone();
+                tl_now.clone_from(&target);
                 remote = Some(moved);
             }
             let p = self.pairs.tasks.entry(key.to_string()).or_default();
-            p.l = tl_now.clone();
+            p.l.clone_from(&tl_now);
             p.g = remote
                 .as_ref()
                 .map_or_else(|| pair.g.clone(), |g| g.id.clone());
             p.m += 1;
             if let Some(pr) = self.st.proj.get_mut(key) {
-                pr.l = tl_now.clone();
-                pr.g = p.g.clone();
+                pr.l.clone_from(&tl_now);
+                pr.g.clone_from(&p.g);
             }
             self.save();
             // Its own move saved first: a stop while asking keeps it.
@@ -1869,10 +1869,10 @@ impl Run<'_, '_, '_> {
         // its pair keeps the finished occurrence), Google's as it answered.
         let mut now_here = here.clone();
         if let Some(x) = &take.title {
-            now_here.title = x.clone();
+            now_here.title.clone_from(x);
         }
         if let Some(x) = &take.note {
-            now_here.notes = x.clone();
+            now_here.notes.clone_from(x);
         }
         if let Some(x) = &take.due {
             now_here.due = x.map(|d| d.date.to_string());
@@ -2049,9 +2049,9 @@ impl Run<'_, '_, '_> {
                         m: p.m,
                     },
                 );
-                pr.l = p.l.clone();
-                pr.g = e.id.clone();
-                pr.etag = e.etag.clone();
+                pr.l.clone_from(&p.l);
+                pr.g.clone_from(&e.id);
+                pr.etag.clone_from(&e.etag);
                 pr.there = there_of(&e);
                 pr.here = Side {
                     due: h.due.clone(),
@@ -2496,8 +2496,8 @@ impl Run<'_, '_, '_> {
             };
             self.r.sent += 1;
             for p in self.st.proj.values_mut().filter(|p| p.g == g) {
-                p.gp = e.parent.clone();
-                p.pos = e.position.clone();
+                p.gp.clone_from(&e.parent);
+                p.pos.clone_from(&e.position);
             }
             if let Some((_, x)) = self.seen.get_mut(&g) {
                 *x = e;
@@ -2521,10 +2521,10 @@ impl Run<'_, '_, '_> {
                 self.r.sent += 1;
                 self.r.placed_there += 1;
                 if let Some(p) = self.st.proj.get_mut(&sh.key[&id]) {
-                    p.gp = e.parent.clone();
-                    p.pos = e.position.clone();
+                    p.gp.clone_from(&e.parent);
+                    p.pos.clone_from(&e.position);
                     if p.etag != e.etag && p.there == there_of(&e) {
-                        p.etag = e.etag.clone();
+                        p.etag.clone_from(&e.etag);
                     }
                 }
                 if let Some((_, x)) = self.seen.get_mut(&g) {
@@ -2673,8 +2673,8 @@ impl Run<'_, '_, '_> {
                             },
                         );
                         if let Some(pr) = self.st.proj.get_mut(&k) {
-                            pr.l = dest.clone();
-                            pr.g = moved.id.clone();
+                            pr.l.clone_from(&dest);
+                            pr.g.clone_from(&moved.id);
                         }
                     }
                     self.save();

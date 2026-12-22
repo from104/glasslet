@@ -1848,7 +1848,7 @@ fn local_documents_round_trip_and_apply_writes_only_changes() {
     // The same data back: nothing written.
     let before = mtimes(&r.todo);
     let after = encode(&d.snap);
-    let frozen = Default::default();
+    let frozen = std::collections::BTreeSet::default();
     let mut backups = Vec::new();
     let again = Store::apply_sync(
         &r,

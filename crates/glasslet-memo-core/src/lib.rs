@@ -85,9 +85,9 @@ pub fn write_lock_dir(root: &std::path::Path) -> std::path::PathBuf {
     // FNV-1a of the folder's path: one lock per data folder.
     // The same folder however it is written (a trailing /, a symlink).
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let mut h: u64 = 0xcbf29ce484222325;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in root.to_string_lossy().as_bytes() {
-        h = (h ^ u64::from(*b)).wrapping_mul(0x100000001b3);
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
     }
     let name = format!("write-{h:016x}");
     match glasslet_shell::paths::state_root() {

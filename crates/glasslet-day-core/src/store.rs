@@ -1696,21 +1696,21 @@ fn apply_all(e: &mut Event, ch: &Change) {
         if let Some(t) = &ch.title
             && o.title == e.title
         {
-            o.title = t.clone();
+            o.title.clone_from(t);
         }
         if let Some(x) = &ch.location
             && o.location == e.location
         {
-            o.location = x.clone();
+            o.location.clone_from(x);
         }
         if let Some(x) = &ch.note
             && o.note == e.note
         {
-            o.note = x.clone();
+            o.note.clone_from(x);
         }
     }
     if let Some(t) = &ch.title {
-        e.title = t.clone();
+        e.title.clone_from(t);
     }
     if let Some(z) = &ch.zone {
         e.zone = z.clone();
@@ -1728,30 +1728,30 @@ fn apply_all(e: &mut Event, ch: &Change) {
         e.end = en;
     }
     if let Some(r) = &ch.rule {
-        e.rule = r.clone();
+        e.rule.clone_from(r);
         e.rule_raw = None;
     }
     if let Some(l) = &ch.lunar {
-        e.lunar = l.clone();
+        e.lunar.clone_from(l);
         if e.lunar.is_some() {
             e.rule = None;
             e.rdates.clear();
         }
     }
     if let Some(x) = &ch.location {
-        e.location = x.clone();
+        e.location.clone_from(x);
     }
     if let Some(x) = &ch.note {
-        e.note = x.clone();
+        e.note.clone_from(x);
     }
     if let Some(x) = &ch.reminders {
-        e.reminders = x.clone();
+        e.reminders.clone_from(x);
     }
     if let Some(x) = &ch.tags {
-        e.tags = x.clone();
+        e.tags.clone_from(x);
     }
     if let Some(x) = &ch.links {
-        e.links = x.clone();
+        e.links.clone_from(x);
     }
     // An end not after the start: keep a sane length.
     match (e.start, e.end) {
@@ -1811,7 +1811,7 @@ fn shift_series(e: &mut Event, old: Moment, new: Moment) {
 
 fn apply_occ(o: &mut Override, ch: &Change) {
     if let Some(t) = &ch.title {
-        o.title = t.clone();
+        o.title.clone_from(t);
     }
     if let Some(s) = ch.start {
         let len = match (o.start, o.end) {
@@ -1828,10 +1828,10 @@ fn apply_occ(o: &mut Override, ch: &Change) {
         o.end = en;
     }
     if let Some(x) = &ch.location {
-        o.location = x.clone();
+        o.location.clone_from(x);
     }
     if let Some(x) = &ch.note {
-        o.note = x.clone();
+        o.note.clone_from(x);
     }
 }
 

@@ -181,7 +181,7 @@ pub fn parse(
             // × gives both back.
             let kind = ChipKind::Tag(tag.to_string());
             if let Some(c) = chips.iter_mut().find(|c| c.kind == kind) {
-                c.ranges.push(r.clone())
+                c.ranges.push(r.clone());
             } else {
                 tags.push(tag.to_string());
                 chips.push(Chip {

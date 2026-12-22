@@ -673,9 +673,9 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
             && c.account(&id).is_none()
             && let Some(a) = c.account_mut(&d)
         {
-            a.id = id.clone();
-            a.email = email.clone();
-            c.drive = id.clone();
+            a.id.clone_from(&id);
+            a.email.clone_from(&email);
+            c.drive.clone_from(&id);
         }
         let asked = match who {
             For::Drive => c.drive.clone(),
@@ -704,7 +704,7 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
         keys.extend(kept);
         match c.account_mut(&id) {
             Some(a) => {
-                a.email = email.clone();
+                a.email.clone_from(&email);
                 a.keys = keys;
             }
             None => c.accounts.push(Account {
@@ -715,7 +715,7 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
             }),
         }
         if *who == For::Drive && c.drive.is_empty() {
-            c.drive = id.clone();
+            c.drive.clone_from(&id);
         }
         let other = !asked.is_empty() && asked != id;
         (
@@ -1283,7 +1283,7 @@ mod tests {
         let t = Answer(
             200,
             r#"{"scope": "https://www.googleapis.com/auth/drive.appdata openid", "expires_in": 3000}"#,
-            Default::default(),
+            std::cell::RefCell::default(),
         );
         assert_eq!(
             granted_scopes(&t, "TOKEN"),
@@ -1295,7 +1295,7 @@ mod tests {
             "the token is never in the address"
         );
         assert_eq!(
-            granted_scopes(&Answer(400, "{}", Default::default()), "T"),
+            granted_scopes(&Answer(400, "{}", std::cell::RefCell::default()), "T"),
             None
         );
     }

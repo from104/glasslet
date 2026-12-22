@@ -838,7 +838,7 @@ mod tests {
             e.text,
             "words\n\n|  |  |  |\n|---|---|---|\n|  |  |  |\n|  |  |  |"
         );
-        assert_eq!(&e.text[e.cursor - 2..e.cursor + 1], "|  ");
+        assert_eq!(&e.text[(e.cursor - 2)..=e.cursor], "|  ");
         let e = insert_table("a\n\nb", 2);
         assert_eq!(
             e.text,

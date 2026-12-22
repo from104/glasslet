@@ -270,7 +270,7 @@ fn finished(app: &Shared, m: Msg) {
                     a.sync.next = now + EVERY;
                 } else {
                     if !offline || manual {
-                        a.sync.error = errors[0].clone();
+                        a.sync.error.clone_from(&errors[0]);
                     }
                     a.sync.fails += 1;
                     a.sync.next = retry_at(now, a.sync.fails);

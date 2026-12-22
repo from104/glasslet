@@ -2106,7 +2106,7 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
         .store
         .get(&first)
         .map_or((false, false), |t0| (t0.done, t0.star));
-    app.borrow_mut().targets = ids.clone();
+    app.borrow_mut().targets.clone_from(&ids);
     let mut items = vec![
         entry(
             "check",
@@ -2787,7 +2787,7 @@ fn quick_done(app: &Shared, ok: bool) {
             .or_else(|| a.quick_alt.and_then(|i| q.alts.get(i).copied()));
         let in_list = match &a.at {
             Where::List(l) => Some(l.clone()),
-            _ => None,
+            Where::View(_) => None,
         };
         (q, alt, in_list)
     };
@@ -3078,7 +3078,7 @@ fn key(app: &Shared, k: &str) -> bool {
         "h" => {
             let l = match &app.borrow().at {
                 Where::List(l) => l.clone(),
-                _ => return false,
+                Where::View(_) => return false,
             };
             toggle_done_group(app, &l);
         }
@@ -3260,7 +3260,7 @@ fn inbox(app: &Shared) {
                 let why = glasslet_memo_core::share::Incoming::from_json(&v)
                     .and_then(|i| match i {
                         glasslet_memo_core::share::Incoming::Refused(r) => Some(r),
-                        _ => None,
+                        glasslet_memo_core::share::Incoming::New { .. } => None,
                     })
                     .unwrap_or(glasslet_memo_core::share::Refused::NotText);
                 app.borrow_mut().toast(refused(why), 1, "");
@@ -3327,7 +3327,7 @@ fn take_in(app: &Shared, title: Option<&str>, text: &str) {
         let a = app.borrow();
         let list = match &a.at {
             Where::List(l) => Some(l.clone()),
-            _ => Some(a.settings.default_list.clone())
+            Where::View(_) => Some(a.settings.default_list.clone())
                 .filter(|l| !l.is_empty() && a.store.list(l).is_some()),
         };
         (list, a.settings.new_bottom)
@@ -3844,7 +3844,7 @@ fn wire(app: &Shared) {
             "list-menu" => {
                 let l = match &app.borrow().at {
                     Where::List(l) => Some(l.clone()),
-                    _ => None,
+                    Where::View(_) => None,
                 };
                 match l {
                     Some(l) => side_menu(&app, &format!("l:{l}"), Some((260.0, 90.0))),
@@ -4164,13 +4164,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Todo per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = if let Ok(l) = if platform::MOBILE {
+    let Ok(_lock) = (if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&roots.state).map(Some)
-    } {
-        l
-    } else {
+    }) else {
         let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
         return Ok(());
     };
@@ -4228,7 +4226,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             roots: roots.clone(),
             store,
             settings,
-            tips: Default::default(),
+            tips: glasslet_shell::tips::Tips::default(),
             win,
             shared,
             config,
@@ -4236,7 +4234,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             clock_state,
             at,
             search: None,
-            search_index: Default::default(),
+            search_index: glasslet_todo_core::search::Index::default(),
             built: Vec::new(),
             rows,
             replace_rows: Cell::new(true),
@@ -4276,7 +4274,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             retry_wait: 0,
             retry_at: 0,
             mover: Mover::default(),
-            fullscreen: Default::default(),
+            fullscreen: platform::native::Fullscreen::default(),
             last_day: today,
             told_conflicts: HashSet::new(),
             holidays: std::fs::read_to_string(

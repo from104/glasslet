@@ -776,7 +776,7 @@ fn change_from(
     }
     // --until/--count alone change the event's own rule (edit).
     if rule.is_none() && (until.is_some() || count.is_some()) {
-        rule = base_rule.clone();
+        rule.clone_from(&base_rule);
         if rule.is_none() {
             return Err(CliError::usage(
                 "--until/--count need a repeat (--days, --every, --monthly, --yearly, --rrule)",
@@ -1028,7 +1028,7 @@ fn quick_cmd(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         q.title.clone()
     };
     let mut ev = Event::new("", &title, q.start, q.end, zone);
-    ev.tags = q.tags.clone();
+    ev.tags.clone_from(&q.tags);
     if dry {
         let v = event_json(ctx, &ev, q.cal.as_deref().unwrap_or(""));
         print_out(

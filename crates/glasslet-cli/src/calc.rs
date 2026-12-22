@@ -281,7 +281,7 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                     let v = args
                         .get(i + 1)
                         .ok_or_else(|| CliError::usage("--memo requires text"))?;
-                    memo = v.clone();
+                    memo.clone_from(v);
                     save = true;
                     i += 1;
                 }

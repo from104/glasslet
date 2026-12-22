@@ -11,9 +11,13 @@ const S: [u32; 64] = [
 #[must_use]
 pub fn md5(data: &[u8]) -> [u8; 16] {
     let k: [u32; 64] =
-        std::array::from_fn(|i| ((i as f64 + 1.0).sin().abs() * 4294967296.0) as u32);
-    let (mut a0, mut b0, mut c0, mut d0) =
-        (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
+        std::array::from_fn(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32);
+    let (mut a0, mut b0, mut c0, mut d0) = (
+        0x6745_2301_u32,
+        0xefcd_ab89_u32,
+        0x98ba_dcfe_u32,
+        0x1032_5476_u32,
+    );
     let mut msg = data.to_vec();
     let bits = (data.len() as u64).wrapping_mul(8);
     msg.push(0x80);

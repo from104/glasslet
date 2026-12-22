@@ -398,7 +398,7 @@ fn run(
         st.forget_docs(&o.state_dir);
     }
     st.root = root;
-    st.account = o.account.clone();
+    st.account.clone_from(&o.account);
 
     // 2. This PC.
     let mut local = read_local(roots, o)?;
@@ -543,7 +543,7 @@ fn run(
         for (name, f, text) in &twins {
             let mut docs = drive_docs.clone();
             if let Some(d) = docs.get_mut(name) {
-                d.text = text.clone();
+                d.text.clone_from(text);
                 d.deleted = gone_prop(f);
             }
             t2s.push(merge::decode(&docs));
@@ -695,7 +695,7 @@ fn run(
             .filter(|(_, v)| v.len() > 1)
             .map(|(n, _)| n)
             .collect();
-        r.restored_lists = m.restored_lists.clone();
+        r.restored_lists.clone_from(&m.restored_lists);
 
         let after: BTreeMap<String, Doc> = merge::encode(&m.result)
             .into_iter()

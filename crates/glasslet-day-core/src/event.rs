@@ -468,7 +468,7 @@ fn duration_secs(v: &str) -> Option<i64> {
     let r = Remind::from_trigger(&format!("-{}", v.trim().trim_start_matches('+')))?;
     match r {
         Remind::Before(m) => Some(m * 60),
-        _ => None,
+        Remind::DayAt { .. } => None,
     }
 }
 
@@ -589,7 +589,7 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                 continue;
             }
             let mut ev = Event::new(&uid, &text("SUMMARY"), start, end, zone.clone());
-            ev.cal_extra = cal_extra.clone();
+            ev.cal_extra.clone_from(&cal_extra);
             ev.location = text("LOCATION");
             ev.note = text("DESCRIPTION");
             ev.seq = c

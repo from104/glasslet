@@ -230,7 +230,7 @@ impl Pairs {
         for (tw, to) in self.twin_to.iter().chain(other.twin_to.iter()) {
             let e = out.twin_to.entry(tw.clone()).or_insert_with(|| to.clone());
             if to < e {
-                *e = to.clone();
+                e.clone_from(to);
             }
         }
         out.twin_to.retain(|tw, _| dl.contains_key(tw));
@@ -250,7 +250,7 @@ impl Pairs {
         for (id, tl) in &self.lists {
             let k = keep.entry(tl.clone()).or_insert_with(|| id.clone());
             if list_rank(id) < list_rank(k) {
-                *k = id.clone();
+                k.clone_from(id);
             }
         }
         self.lists.retain(|id, tl| keep.get(tl) == Some(id));

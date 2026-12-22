@@ -45,7 +45,7 @@ impl TodoCore {
     fn store(&self) -> Option<Store> {
         let roots = self.roots.clone()?;
         let mut s = Store::load(roots);
-        s.default_name = self.default_name.clone();
+        s.default_name.clone_from(&self.default_name);
         Some(s)
     }
 

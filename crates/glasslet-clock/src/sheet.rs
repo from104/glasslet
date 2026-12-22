@@ -86,14 +86,14 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
     if let Some(id) = id {
         let a = app.borrow();
         let Some(al) = a.alarms.get(id) else { return };
-        d.target = al.id.clone();
+        d.target.clone_from(&al.id);
         d.created = al.created;
         d.start = Some(al.start);
-        d.label = al.label.clone();
-        d.tz = al.tz.clone();
-        d.sound = al.sound.clone();
+        d.label.clone_from(&al.label);
+        d.tz.clone_from(&al.tz);
+        d.sound.clone_from(&al.sound);
         d.snooze = al.snooze;
-        d.memo = al.memo.clone();
+        d.memo.clone_from(&al.memo);
         d.skip_holidays = al.skip_holidays;
         d.skip_next = al.skip_next.is_some();
         if a.settings.h24 {
@@ -184,7 +184,7 @@ pub fn open_timer(app: &Shared, id: Option<&str>) {
             return;
         };
         d.target = id.into();
-        d.label = tm.label.clone();
+        d.label.clone_from(&tm.label);
         d.timer_repeat = tm.repeat;
         let s = tm.dur / 1000;
         d.digits = if s >= 3600 {
@@ -731,12 +731,12 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
     };
     let mut al = Alarm::new(id, h, m, start);
     al.label = a.ui.get_sheet_label().trim().to_string();
-    al.tz = d.tz.clone();
+    al.tz.clone_from(&d.tz);
     al.rule = rule;
     al.skip_holidays = d.skip_holidays && al.rule.is_some();
-    al.sound = d.sound.clone();
+    al.sound.clone_from(&d.sound);
     al.snooze = d.snooze;
-    al.memo = d.memo.clone();
+    al.memo.clone_from(&d.memo);
     al.created = if d.created == 0 {
         glasslet_shell::time::now_ms()
     } else {

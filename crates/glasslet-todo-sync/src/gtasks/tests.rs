@@ -662,7 +662,7 @@ fn a_crash_at_any_request_loses_nothing_and_makes_no_twins() {
             let (d, g, pc, titles) = setup();
             let at = g.requests() + k;
             // A crash: what was saved before request k is all that is left.
-            let snap: std::rc::Rc<std::cell::RefCell<Option<Snap>>> = Default::default();
+            let snap: std::rc::Rc<std::cell::RefCell<Option<Snap>>> = std::rc::Rc::default();
             {
                 let (s, g2, dir, pf, dd) = (
                     snap.clone(),
@@ -672,12 +672,7 @@ fn a_crash_at_any_request_loses_nothing_and_makes_no_twins() {
                     d.clone(),
                 );
                 g.0.borrow_mut().probe = Some(Box::new(move || {
-                    if g2
-                        .0
-                        .try_borrow()
-                        .map(|x| x.requests + 1 == at)
-                        .unwrap_or(false)
-                    {
+                    if g2.0.try_borrow().is_ok_and(|x| x.requests + 1 == at) {
                         let st = std::fs::read(super::gstate::path(&dir)).unwrap_or_default();
                         let pr = std::fs::read(&pf).unwrap_or_default();
                         *s.borrow_mut() = Some((st, pr, dd.0.borrow().files.clone()));

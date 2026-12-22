@@ -24,7 +24,7 @@ impl Default for Shared {
             week_start: 6,
             h24: true,
             date_style: "md".into(),
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         }
     }
 }

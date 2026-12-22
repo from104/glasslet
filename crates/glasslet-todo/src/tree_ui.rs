@@ -43,7 +43,7 @@ pub fn hand_sorted(a: &App) -> bool {
     }
     match &a.at {
         Where::List(l) => list_by_hand(a, l),
-        _ => true,
+        Where::View(_) => true,
     }
 }
 
@@ -114,7 +114,7 @@ pub fn flush_inline(app: &Shared) {
         return;
     };
     if let Some((_, text)) = live.filter(|(r, _)| *r == row) {
-        edit_done(app, &row, &text, "flush")
+        edit_done(app, &row, &text, "flush");
     } else {
         {
             let mut a = app.borrow_mut();

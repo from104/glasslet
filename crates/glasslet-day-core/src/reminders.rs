@@ -60,7 +60,7 @@ fn make(o: &Occurrence, r: &Remind, at: i64) -> Item {
         }),
         actions: vec!["open".into()],
         rrule: None,
-        extra: Default::default(),
+        extra: serde_json::Map::default(),
     }
 }
 
@@ -161,7 +161,7 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
             && r.at(o.start, &ev.zone) == at
         {
             let mut it = make(&o, &r, at);
-            it.at = p.at.clone();
+            it.at.clone_from(&p.at);
             out.push(it);
         }
     }

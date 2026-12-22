@@ -49,7 +49,7 @@ impl SettingsFile {
         }
         self.seen = m;
         let text = std::fs::read_to_string(self.path()).ok()?;
-        self.base = text.clone();
+        self.base.clone_from(&text);
         Some(text)
     }
 
@@ -72,7 +72,7 @@ impl SettingsFile {
         };
         glasslet_shell::paths::write_atomic(&self.path(), &text)?;
         self.seen = glasslet_shell::paths::mtime(&self.path());
-        self.base = text.clone();
+        self.base.clone_from(&text);
         if text != mine {
             self.pending = true;
         }

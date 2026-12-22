@@ -30,7 +30,7 @@ impl Transport for Fake {
         };
         Ok(Resp {
             status: 200,
-            headers: Default::default(),
+            headers: std::collections::BTreeMap::default(),
             body: body.into(),
         })
     }

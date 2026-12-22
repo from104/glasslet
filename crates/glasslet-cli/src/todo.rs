@@ -541,8 +541,8 @@ fn plan(
         }
     }
     new.star |= f.star;
-    new.remind = f.remind.clone();
-    new.links = f.links.clone();
+    new.remind.clone_from(&f.remind);
+    new.links.clone_from(&f.links);
     if let Some(r) = &f.repeat {
         let d = new
             .due
@@ -801,10 +801,10 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     if dry {
         let mut n = t.clone();
         if let Some(x) = &ch.title {
-            n.title = x.clone();
+            n.title.clone_from(x);
         }
         if let Some(x) = &ch.note {
-            n.note = x.clone();
+            n.note.clone_from(x);
         }
         // The same rules as the real edit (ops::edit): no due, no reminder
         // or repeat; an empty title or a reminder without a due is refused.
@@ -819,10 +819,10 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             }
         }
         if let Some(x) = &ch.remind {
-            n.remind = x.clone();
+            n.remind.clone_from(x);
         }
         if let Some(x) = &ch.repeat {
-            n.repeat = x.clone();
+            n.repeat.clone_from(x);
         }
         if n.due.is_none() && (n.remind.is_some() || n.repeat.is_some()) {
             return Err(CliError::usage("a reminder or a repeat needs a due"));
@@ -831,10 +831,10 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             n.star = x;
         }
         if let Some(x) = &ch.tags {
-            n.tags = x.clone();
+            n.tags.clone_from(x);
         }
         if let Some(x) = &ch.links {
-            n.links = x.clone();
+            n.links.clone_from(x);
         }
         let mut v = task_json(&ctx.store, &n);
         if let Some(l) = to_list.as_deref().and_then(|l| ctx.store.list(l)) {

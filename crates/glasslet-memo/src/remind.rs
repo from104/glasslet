@@ -100,7 +100,7 @@ pub fn moved(old: &str, new: &str) {
                 .map(|rest| format!("{new}/{rest}"))
         };
         if let Some(to) = to {
-            it.id = to.clone();
+            it.id.clone_from(&to);
             it.open = Some(Open {
                 app: "memo".into(),
                 id: to,

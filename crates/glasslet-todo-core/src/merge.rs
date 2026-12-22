@@ -307,14 +307,12 @@ pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
         }
     }
     for (id, x) in dones {
-        match d.snap.lists.get_mut(&id) {
-            Some(ls) => ls.done = Some(x),
-            // A done file without its list: left alone (and told).
-            None => {
-                d.problems
-                    .push(format!("{}: a done file without its list", done_doc(&id)));
-                d.frozen.insert(id);
-            }
+        if let Some(ls) = d.snap.lists.get_mut(&id) {
+            ls.done = Some(x);
+        } else {
+            d.problems
+                .push(format!("{}: a done file without its list", done_doc(&id)));
+            d.frozen.insert(id);
         }
     }
     for id in &d.frozen {
@@ -448,7 +446,7 @@ fn json_text(v: &Value) -> String {
 /// A task's stored form without `updated` (a restore only bumps it).
 fn same_but_updated(a: &Task, b: &Task) -> bool {
     let mut x = a.clone();
-    x.updated = b.updated.clone();
+    x.updated.clone_from(&b.updated);
     x == *b
 }
 
@@ -456,7 +454,7 @@ fn same_but_updated(a: &Task, b: &Task) -> bool {
 /// (`Store::tidy` numbers a list again without bumping `updated`).
 fn edited_since(base: &Task, t: &Task) -> bool {
     let mut x = t.clone();
-    x.order = base.order.clone();
+    x.order.clone_from(&base.order);
     x != *base
 }
 
@@ -1478,7 +1476,7 @@ fn renumber(l: &mut List) {
             let mut lo = l.items[i].order.clone();
             for t in &mut l.items[i + 1..j] {
                 let key = order::between(Some(&lo), hi.as_deref());
-                t.order = key.clone();
+                t.order.clone_from(&key);
                 lo = key;
             }
         }

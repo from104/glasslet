@@ -128,7 +128,7 @@ fn take_config(s: &mut Sync, c: &service::Config) {
     }
     s.memos = memos;
     s.on = c.google && (memos || c.settings);
-    s.email = c.email.clone();
+    s.email.clone_from(&c.email);
 }
 
 /// The header button and the settings rows show this.
@@ -360,13 +360,13 @@ fn finished(app: &Shared, m: Msg) {
                     a.sync.auth = r.auth;
                     if let (Some(b), false) = (&r.blocked, r.can_allow) {
                         // An empty or unreadable folder: nothing to confirm.
-                        a.sync.error = b.clone();
+                        a.sync.error.clone_from(b);
                         if manual {
                             let msg = tf("Sync failed: {}", &[&short(b)]);
                             a.toast(&msg, 1, "");
                         }
                     } else if let Some(b) = &r.blocked {
-                        a.sync.error = b.clone();
+                        a.sync.error.clone_from(b);
                         a.confirm_arg = String::new();
                         a.list
                             .set_confirm_title(t("Delete these memos everywhere?").into());
@@ -383,7 +383,7 @@ fn finished(app: &Shared, m: Msg) {
                         );
                     } else if let Some(e) = r.errors.first() {
                         log::error!("memo sync failed: {}", r.errors.join("; "));
-                        a.sync.error = e.clone();
+                        a.sync.error.clone_from(e);
                     } else {
                         a.sync.error.clear();
                         a.sync.last_ok = now_ms();

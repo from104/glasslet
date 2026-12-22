@@ -48,8 +48,8 @@ pub fn new_id(now_ms: i64, salt: u64) -> String {
     let mut tail = String::new();
     for _ in 0..4 {
         x = x
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         tail.push(b"0123456789abcdefghjkmnpqrstvwxyz"[(x >> 59) as usize] as char);
     }
     format!("{stamp}-{tail}")

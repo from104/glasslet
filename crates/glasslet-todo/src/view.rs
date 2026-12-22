@@ -506,7 +506,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
             b.h = 0.0;
         }
         if let Some(i) = shown {
-            out[i] = b
+            out[i] = b;
         } else {
             let at = l.index.min(out.len());
             out.insert(at, b);
@@ -674,7 +674,7 @@ fn filter_ids(app: &mut App, now: i64) -> Option<std::collections::HashSet<Strin
 pub fn board_lists(a: &App) -> Vec<String> {
     let cur = match &a.at {
         Where::List(l) => Some(l.as_str()),
-        _ => None,
+        Where::View(_) => None,
     };
     a.store
         .lists
@@ -702,7 +702,7 @@ fn build_board(app: &Shared) {
     }
     let cur = match &a.at {
         Where::List(l) => l.clone(),
-        _ => return,
+        Where::View(_) => return,
     };
     let now = crate::now_ms();
     let today = today(&a);
@@ -896,7 +896,7 @@ pub fn refresh(app: &Shared) {
         let order: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
         let keep = match &a.at {
             Where::List(l) => Some(l.clone()),
-            _ => None,
+            Where::View(_) => None,
         };
         let before = a.hidden.len();
         glasslet_todo_core::ticks::repair(&order, &mut a.hidden, keep.as_deref());
@@ -1324,7 +1324,7 @@ pub fn side(app: &Shared) {
     };
     let list_cur = match &a.at {
         Where::List(l) => format!("l:{l}"),
-        _ => String::new(),
+        Where::View(_) => String::new(),
     };
     a.ui.set_side_list(list_cur.into());
     let mut y = 0.0f32;

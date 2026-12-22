@@ -314,16 +314,16 @@ impl Store {
                 .iter_mut()
                 .find(|t| t.id == id)
                 .ok_or_else(|| WriteError::NotFound(id.clone()))?;
-            t.parent = parent.clone();
+            t.parent.clone_from(&parent);
             t.order = key;
-            t.updated = stamp.clone();
+            t.updated.clone_from(&stamp);
             let mut after = id.clone();
             for k in kids {
                 let key = place_key(l, parent.as_deref(), &k, &Place::After(after.clone()))?;
                 if let Some(t) = l.items.iter_mut().find(|t| t.id == k) {
-                    t.parent = parent.clone();
+                    t.parent.clone_from(&parent);
                     t.order = key;
-                    t.updated = stamp.clone();
+                    t.updated.clone_from(&stamp);
                 }
                 after = k;
             }

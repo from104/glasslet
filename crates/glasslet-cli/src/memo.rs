@@ -64,7 +64,9 @@ pub fn set_hide_titles(opts: &GlobalOpts, hide: bool) -> CliResult<()> {
     // A file that cannot be read is not replaced by the defaults.
     let mut p = match std::fs::read_to_string(&f) {
         Ok(t) => glasslet_memo_core::Prefs::parse(&t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            glasslet_memo_core::prefs::Prefs::default()
+        }
         Err(e) => return Err(CliError::err(format!("{}: {e}", f.display()))),
     };
     p.hide_locked_titles = hide;

@@ -818,7 +818,7 @@ impl Input {
                 self.saved = self.expr.clone();
             }
             self.hist = Some(next);
-            self.expr = h[next].clone();
+            self.expr.clone_from(&h[next]);
         }
     }
 
@@ -832,7 +832,7 @@ impl Input {
             }
             Some(i) => {
                 self.hist = Some(i - 1);
-                self.expr = Self::history(calc)[i - 1].clone();
+                self.expr.clone_from(&Self::history(calc)[i - 1]);
             }
         }
     }

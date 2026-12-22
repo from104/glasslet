@@ -97,7 +97,7 @@ fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
         kind,
         on,
         value: value.into(),
-        options: Default::default(),
+        options: slint::ModelRc::default(),
         index: 0,
         enabled: true,
     }
@@ -112,7 +112,7 @@ fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
         kind: 2,
         on: false,
         value: t(options[i]).into(),
-        options: Default::default(),
+        options: slint::ModelRc::default(),
         index,
         enabled: true,
     }
@@ -274,7 +274,7 @@ pub fn settings_rows(app: &Shared) {
             kind: 6,
             on: false,
             value: SharedString::new(),
-            options: Default::default(),
+            options: slint::ModelRc::default(),
             index: 0,
             enabled: true,
         };

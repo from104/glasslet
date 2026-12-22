@@ -105,7 +105,7 @@ impl Store {
                     let mut hit = false;
                     for l in t.links.iter_mut().filter(|l| l.app == "memo") {
                         if l.id == old {
-                            l.id = new.clone();
+                            l.id.clone_from(&new);
                             hit = true;
                         } else if let Some(rest) = l.id.strip_prefix(&under) {
                             l.id = format!("{}/{rest}", new.trim_end_matches('/'));
@@ -113,7 +113,7 @@ impl Store {
                         }
                     }
                     if hit {
-                        t.updated = stamp.clone();
+                        t.updated.clone_from(&stamp);
                     }
                     hit
                 };

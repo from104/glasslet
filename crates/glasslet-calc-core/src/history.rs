@@ -204,9 +204,10 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
     let mut rows = rows(text).into_iter();
     let header = rows.next().ok_or(CsvError)?;
     let col = |name: &str| header.iter().position(|h| h.trim() == name);
-    let (prev, op, res) = match (col("previousNumber"), col("operator"), col("resultNumber")) {
-        (Some(p), Some(o), Some(r)) => (p, o, r),
-        _ => return Err(CsvError),
+    let (Some(prev), Some(op), Some(res)) =
+        (col("previousNumber"), col("operator"), col("resultNumber"))
+    else {
+        return Err(CsvError);
     };
     let (arg, memo, ts, expr) = (
         col("argumentNumber"),
@@ -247,9 +248,10 @@ pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
     let mut rows_iter = rows(text).into_iter();
     let header = rows_iter.next().ok_or(CsvError)?;
     let col = |name: &str| header.iter().position(|h| h.trim() == name);
-    let (prev, op, res) = match (col("previousNumber"), col("operator"), col("resultNumber")) {
-        (Some(p), Some(o), Some(r)) => (p, o, r),
-        _ => return Err(CsvError),
+    let (Some(prev), Some(op), Some(res)) =
+        (col("previousNumber"), col("operator"), col("resultNumber"))
+    else {
+        return Err(CsvError);
     };
     let (id_col, arg, memo, ts, expr) = (
         col("id"),
@@ -320,7 +322,7 @@ pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<
                 Some(l) => {
                     let mut r = d.clone();
                     if l.memo != b.memo {
-                        r.memo = l.memo.clone();
+                        r.memo.clone_from(&l.memo);
                     }
                     merged.push(r);
                 }

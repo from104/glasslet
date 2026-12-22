@@ -64,7 +64,7 @@ impl Default for Settings {
             remind: String::new(),
             data_dir: String::new(),
             show_tips: None,
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         }
     }
 }

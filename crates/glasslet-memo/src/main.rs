@@ -2103,9 +2103,7 @@ fn undo_trash(app: &Shared, tr: &Trashed) -> bool {
         .iter_mut()
         .for_each(|t| t.toast.leaving |= t.toast.action == "undo");
     a.show_toasts();
-    let path = if let Ok(p) = res {
-        p
-    } else {
+    let Ok(path) = res else {
         a.toast(t("Could not restore the memo."), 1, "");
         return false;
     };
@@ -3453,9 +3451,7 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
     let spot = (!folder.is_empty())
         .then(|| at.unwrap_or_else(|| app.borrow_mut().store.board_mut(folder).free_spot(4)));
     let r = app.borrow_mut().store.move_to(&path, folder);
-    let new = if let Ok(n) = r {
-        n
-    } else {
+    let Ok(new) = r else {
         app.borrow_mut().toast(t("Could not move the memo."), 1, "");
         return;
     };
@@ -3473,7 +3469,7 @@ fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f64)>
         remind::moved(&path, &new);
         a.prefs.memos.entry(new.clone()).or_default().state = WinState::Float;
         a.save_prefs();
-        a.wins[i].path = new.clone();
+        a.wins[i].path.clone_from(&new);
         // Into a locked board: locked now (the lock shuts its window too).
         let locked = a.store.get(&new).is_some_and(|m| m.locked);
         a.wins[i].ui.set_locked(locked);
@@ -3589,9 +3585,7 @@ fn make_memo(app: &Shared, from: Option<&str>, folder: Option<&str>, text: &str)
         let fallback = t("Untitled").to_string();
         a.store.create(&folder, text, &fallback, Some(card))
     };
-    let path = if let Ok(p) = created {
-        p
-    } else {
+    let Ok(path) = created else {
         app.borrow_mut().toast(t("Could not make a memo."), 1, "");
         return;
     };
@@ -4374,7 +4368,7 @@ fn move_memo(app: &Shared, path: &str, folder: &str) {
                 .is_none_or(|m| m.state == WinState::Float);
             let locked = a.store.get(&new).is_some_and(|m| m.locked);
             if let Some(i) = a.win_of(path) {
-                a.wins[i].path = new.clone();
+                a.wins[i].path.clone_from(&new);
                 a.wins[i].ui.set_locked(locked);
                 let _ = a.wins[i].ui.hide();
             }
@@ -5738,8 +5732,8 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
                 hits: Vec::new(),
                 hit: 0,
                 frames,
-                frame_start: Default::default(),
-                big: Default::default(),
+                frame_start: std::cell::Cell::default(),
+                big: platform::native::Fullscreen::default(),
             });
             id
         };
@@ -6460,8 +6454,8 @@ fn frame_at(a: &App, board: i32, at: (f32, f32)) -> Option<(MemoUi, (f32, f32))>
             at.0 >= ox + c.x && at.0 < ox + c.x + c.w && at.1 >= oy + c.y && at.1 < oy + c.y + c.h
         })
         .max_by(|p, q| {
-            (p.z + if p.on_top { 100000.0 } else { 0.0 })
-                .total_cmp(&(q.z + if q.on_top { 100000.0 } else { 0.0 }))
+            (p.z + if p.on_top { 100_000.0 } else { 0.0 })
+                .total_cmp(&(q.z + if q.on_top { 100_000.0 } else { 0.0 }))
         })?;
     let ui = MemoUi::Frame(memo_ui::Frame {
         board: b.ui.clone_strong(),
@@ -6690,9 +6684,7 @@ fn delete_board(app: &Shared, folder: &str) {
         a.selected.retain(|p| !in_board(p));
         a.sel_anchor = None;
     }
-    let tb = if let Ok(tb) = r {
-        tb
-    } else {
+    let Ok(tb) = r else {
         // Nothing moved (trash_board puts back what it had moved).
         app.borrow_mut()
             .toast(t("Could not delete the board."), 1, "");
@@ -7826,7 +7818,7 @@ fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::store
                 remind::moved(from, to);
                 a.prepared.remove(from);
                 if let Some(i) = a.win_of(from) {
-                    a.wins[i].path = to.clone();
+                    a.wins[i].path.clone_from(to);
                 }
             }
             Change::Changed(p) => {
@@ -8171,7 +8163,7 @@ fn start() -> Result<(), slint::PlatformError> {
     let app: Shared = Rc::new(RefCell::new(App {
         store,
         prefs,
-        tips: Default::default(),
+        tips: glasslet_shell::tips::Tips::default(),
         prefs_file,
         app_dir: app_dir.clone(),
         tints,

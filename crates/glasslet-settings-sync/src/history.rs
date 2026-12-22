@@ -107,7 +107,7 @@ pub fn renumber(local: &[Record], merged: Vec<Record>) -> Vec<Record> {
     let mut out = merged;
     for r in out.iter_mut().rev() {
         if let Some(id) = had.get(&key(r)) {
-            r.id = *id
+            r.id = *id;
         } else {
             r.id = next;
             next += 1;

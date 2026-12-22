@@ -337,7 +337,7 @@ impl Store {
                 t.title = x.to_string();
             }
             if let Some(x) = &ch.note {
-                t.note = x.clone();
+                t.note.clone_from(x);
             }
             if let Some(x) = ch.due {
                 t.forget_unread("due");
@@ -349,11 +349,11 @@ impl Store {
             }
             if let Some(x) = &ch.remind {
                 t.forget_unread("remind");
-                t.remind = x.clone();
+                t.remind.clone_from(x);
             }
             if let Some(x) = &ch.repeat {
                 t.forget_unread("repeat");
-                t.repeat = x.clone();
+                t.repeat.clone_from(x);
                 if let (Some(r), Some(d)) = (t.repeat.as_mut(), t.due)
                     && r.start.is_none()
                 {
@@ -372,7 +372,7 @@ impl Store {
                 t.tags = clean_tags(x);
             }
             if let Some(x) = &ch.links {
-                t.links = x.clone();
+                t.links.clone_from(x);
             }
             t.updated = stamp;
             tx.touch(key);
@@ -453,7 +453,7 @@ impl Store {
                 id: t.occ_id(),
                 title: t.title.clone(),
                 done_at: stamp.clone(),
-                extra: Default::default(),
+                extra: serde_json::Map::default(),
             };
             t.due = Some(nd);
             t.updated = stamp;
@@ -827,7 +827,7 @@ impl Store {
                 }
             }
             t.order = Self::end_key(&s.lists[ti].list, true);
-            t.updated = stamp.clone();
+            t.updated.clone_from(&stamp);
             s.lists[ti].list.items.push(t);
             s.lists[li].list.gone.retain(|g| g.id != id);
             s.lists[li].list.gone.push(Gone {
@@ -835,7 +835,7 @@ impl Store {
                 at: stamp,
                 why: "moved".into(),
                 to: Some(to.clone()),
-                extra: Default::default(),
+                extra: serde_json::Map::default(),
             });
             s.lists[ti].list.gone.retain(|g| g.id != id);
             // The gaining side first, then the losing one.
@@ -919,7 +919,7 @@ impl Store {
             at: stamp.clone(),
             why: "deleted".into(),
             to: None,
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         });
         tx.touch(Key::List(lid.clone()));
         tx.trash_put
@@ -1108,8 +1108,8 @@ impl Store {
                 .collect();
             for t in l.items.iter_mut().filter(|t| open_kids.contains(&t.id)) {
                 t.parent = None;
-                t.order = top.clone();
-                t.updated = stamp.clone();
+                t.order.clone_from(&top);
+                t.updated.clone_from(&stamp);
             }
             if !open_kids.is_empty() {
                 tx.touch(Key::List(s.lists[li].list.id.clone()));

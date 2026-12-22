@@ -355,7 +355,7 @@ pub fn run_with_for(
                 ..GState::default()
             };
         }
-        st.account = o.account.clone();
+        st.account.clone_from(&o.account);
     }
     let mut shared = None;
     if let Some(remote) = remote.as_deref_mut() {

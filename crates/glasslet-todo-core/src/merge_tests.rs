@@ -92,7 +92,7 @@ fn delete(s: &mut Snapshot, lid: &str, id: &str, when: i64) {
         at: at(when),
         why: "deleted".into(),
         to: None,
-        extra: Default::default(),
+        extra: serde_json::Map::default(),
     });
     s.trash.insert(
         id.into(),
@@ -100,7 +100,7 @@ fn delete(s: &mut Snapshot, lid: &str, id: &str, when: i64) {
             task: t,
             list: lid.into(),
             deleted_at: at(when),
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         },
     );
 }
@@ -114,7 +114,7 @@ fn move_to(s: &mut Snapshot, from: &str, to: &str, id: &str, when: i64) {
         at: at(when),
         why: "moved".into(),
         to: Some(to.into()),
-        extra: Default::default(),
+        extra: serde_json::Map::default(),
     });
     s.lists.get_mut(to).unwrap().list.items.push(t);
 }
@@ -324,7 +324,7 @@ fn repeat_base() -> Snapshot {
             id: "R@2026-11-25".into(),
             title: "water".into(),
             done_at: at(5),
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         }],
         ..DoneFile::default()
     });
@@ -347,7 +347,7 @@ fn finish(s: &mut Snapshot, occ: &str, next: &str, when: i64) {
             id: format!("R@{occ}"),
             title: "water".into(),
             done_at: at(when),
-            extra: Default::default(),
+            extra: serde_json::Map::default(),
         });
 }
 
@@ -500,7 +500,7 @@ fn a_move_into_a_frozen_list_takes_nothing_away() {
         at: at(20),
         why: "moved".into(),
         to: Some("NEWER".into()),
-        extra: Default::default(),
+        extra: serde_json::Map::default(),
     });
     let o = Opts {
         now: NOW,
@@ -598,8 +598,8 @@ impl Lcg {
     fn next(&mut self) -> u64 {
         self.0 = self
             .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         self.0 >> 33
     }
     fn pick(&mut self, n: usize) -> usize {

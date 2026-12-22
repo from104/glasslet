@@ -482,7 +482,7 @@ pub fn master_json(ev: &Event) -> Value {
         .filter_map(|r| match *r {
             Remind::Before(m) if m >= 0 => Some(json!({"method": "popup", "minutes": m})),
             Remind::DayAt { days, h, m } => Some(json!({"method": "popup", "minutes": days * 1440 - i64::from(h) * 60 - i64::from(m)})).filter(|v| v["minutes"].as_i64().unwrap_or(-1) >= 0),
-            _ => None,
+            Remind::Before(_) => None,
         })
         .collect();
     json!({
@@ -978,7 +978,7 @@ mod tests {
             let ok = |v: Value| {
                 Ok(crate::http::Resp {
                     status: 200,
-                    headers: Default::default(),
+                    headers: std::collections::BTreeMap::default(),
                     body: v.to_string(),
                 })
             };
@@ -1013,7 +1013,7 @@ mod tests {
                         Some(e) => ok(e.clone()),
                         None => Ok(crate::http::Resp {
                             status: 404,
-                            headers: Default::default(),
+                            headers: std::collections::BTreeMap::default(),
                             body: String::new(),
                         }),
                     }
@@ -1042,7 +1042,7 @@ mod tests {
                     let Some(e) = evs.iter_mut().find(|e| e["id"] == id.as_str()) else {
                         return Ok(crate::http::Resp {
                             status: 404,
-                            headers: Default::default(),
+                            headers: std::collections::BTreeMap::default(),
                             body: String::new(),
                         });
                     };
@@ -1051,7 +1051,7 @@ mod tests {
                     {
                         return Ok(crate::http::Resp {
                             status: 412,
-                            headers: Default::default(),
+                            headers: std::collections::BTreeMap::default(),
                             body: String::new(),
                         });
                     }
@@ -1074,7 +1074,7 @@ mod tests {
                             self.nulls.set(self.nulls.get() + missing);
                             return Ok(crate::http::Resp {
                                 status: 400,
-                                headers: Default::default(),
+                                headers: std::collections::BTreeMap::default(),
                                 body: r#"{"error":{"message":"Required"}}"#.into(),
                             });
                         }

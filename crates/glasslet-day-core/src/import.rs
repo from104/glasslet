@@ -32,7 +32,7 @@ fn to_utc(ev: &mut Event) {
     let z = ev.zone.clone();
     let mv = |m: Moment| match m {
         Moment::At(w) => Moment::At(from_ms(crate::time::to_ms(w, &z), &Zone::Utc)),
-        d => d,
+        d @ Moment::Day(_) => d,
     };
     ev.start = mv(ev.start);
     ev.end = mv(ev.end);

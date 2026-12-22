@@ -44,7 +44,7 @@ fn make(t: &Task, list: &str, due: Due, at: i64, z: &Zone) -> Option<Item> {
         }),
         actions: vec!["done".into(), "open".into()],
         rrule: None,
-        extra: Default::default(),
+        extra: serde_json::Map::default(),
     })
 }
 
@@ -77,7 +77,7 @@ pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
             && t.remind.as_ref().is_some_and(|r| r.at(&due, z) == at)
             && let Some(mut it) = make(t, list, due, at, z)
         {
-            it.at = p.at.clone();
+            it.at.clone_from(&p.at);
             out.push(it);
         }
     }

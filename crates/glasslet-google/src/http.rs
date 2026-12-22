@@ -4,6 +4,7 @@
 //! codes returned, not raised.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -319,7 +320,7 @@ pub fn pct(s: &str) -> String {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out

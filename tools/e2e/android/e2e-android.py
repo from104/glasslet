@@ -103,11 +103,6 @@ def tap(s, nth=0):
     return True
 
 
-def tap_xy(x, y):
-    sh(f"input tap {x} {y}")
-    time.sleep(0.8)
-
-
 def text(t):
     sh("input text " + "'" + t.replace(" ", "%s").replace("'", "") + "'")
     time.sleep(0.6)
@@ -146,12 +141,6 @@ def install(app):
     return check(f"{app}.install", app, "adb install -r", "Success" in out, out.strip()[-120:])
 
 
-def dismiss_tips():
-    for w in ("닫기", "Close"):
-        if tap(w):
-            return
-
-
 def size():
     m = re.search(r"(\d+)x(\d+)", sh("wm size"))
     return int(m.group(1)), int(m.group(2))
@@ -161,31 +150,25 @@ W, H = size()
 
 
 def calc():
-    launch("calc")
-    check("a.calc.run", "calc", "starts", pid("calc"))
-    dismiss_tips()
-    shot("calc-01")
     tap("계산")  # the mode tab (the = key has the same name, F10)
     tap("지우기")
     for k in ["1", "2", "곱하기", "3"]:
         tap(k)
-    tap("등호") or tap("계산", 1)  # = is 등호 since abc2a9b; older builds name it like the tab
+    tap("등호")
     shot("calc-02")
     check("a.calc.mul", "calc", "12×3= shows 36", visible("36"))
     key(4)  # back
     key(4)
     launch("calc")
     check("a.calc.persist", "calc", "result kept after restart", visible("36"))
-    result("a.calc.crash", "calc", not crashes("calc"), "no crash in logcat", crashes("calc"))
+
+
+# The phone's IME (Gboard set to Korean) composes Hangul from the letters of
+# `input text`, so typed test text is digits and brackets only.
 
 
 def memo():
-    launch("memo")
-    check("a.memo.run", "memo", "starts", pid("memo"))
-    dismiss_tips()
-    shot("memo-01")
-    ok = tap("새 메모") or tap("New memo") or tap("+")
-    check("a.memo.new-btn", "memo", "new memo button found by name", ok)
+    check("a.memo.new-btn", "memo", "new memo button found by name", tap("새 메모") or tap("New memo") or tap("+"))
     time.sleep(1)
     text("[9001] 2026")
     shot("memo-02")
@@ -193,42 +176,24 @@ def memo():
     time.sleep(1)
     shot("memo-03")
     check("a.memo.list", "memo", "list shows the new memo", visible("[9001] 2026"))
-    result("a.memo.crash", "memo", not crashes("memo"), "no crash in logcat", crashes("memo"))
 
 
 def clock():
-    launch("clock")
-    check("a.clock.run", "clock", "starts", pid("clock"))
-    dismiss_tips()
-    shot("clock-01")
     for t in ("알람", "Alarm", "타이머", "Timer", "스톱워치", "Stopwatch", "세계", "World"):
         if tap(t):
             shot(f"clock-tab-{t}")
-    result("a.clock.labels", "clock", None, "tree labels", [l for l in labels() if l != "|"][:15])
-    result("a.clock.crash", "clock", not crashes("clock"), "no crash in logcat", crashes("clock"))
 
 
 def day():
-    launch("day")
-    check("a.day.run", "day", "starts", pid("day"))
-    dismiss_tips()
-    shot("day-01")
     result("a.day.labels", "day", None, "tree labels", [l for l in labels() if l != "|"][:15])
-    result("a.day.crash", "day", not crashes("day"), "no crash in logcat", crashes("day"))
 
 
 def todo():
-    launch("todo")
-    check("a.todo.run", "todo", "starts", pid("todo"))
-    dismiss_tips()
     if tap("목록과 필터") or tap("Lists and filters"):
-        shot("todo-00-panel")
         tap("모든 할 일") or tap("All tasks")
         if visible("새 목록 만들기") or visible("New list"):
             key(4)  # the panel stays open after a pick (F12)
-    shot("todo-01")
-    ok = tap("새 할일") or tap("새 할 일") or tap("New task")
-    check("a.todo.new-btn", "todo", "new task button found by name", ok)
+    check("a.todo.new-btn", "todo", "new task button found by name", tap("새 할일") or tap("새 할 일") or tap("New task"))
     time.sleep(1)
     shot("todo-02-sheet")
     text("[9002] 2026")
@@ -237,11 +202,6 @@ def todo():
     shot("todo-03")
     check("a.todo.add", "todo", "task shows in the All tasks list", visible("[9002] 2026"))
     key(4)
-    result("a.todo.crash", "todo", not crashes("todo"), "no crash in logcat", crashes("todo"))
-
-
-# The phone's IME (Gboard set to Korean) composes Hangul from the letters of
-# `input text`, so typed test text is digits and brackets only.
 
 
 SCEN = {"calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo}
@@ -249,7 +209,12 @@ adb("logcat", "-c", "-b", "crash")
 for a in APPS:
     try:
         if install(a):
+            launch(a)
+            check(f"a.{a}.run", a, "starts", pid(a))
+            tap("닫기") or tap("Close")  # the short tips of a first run
+            shot(f"{a}-01")
             SCEN[a]()
+            check(f"a.{a}.crash", a, "no crash in logcat", not crashes(a), crashes(a))
     except Exception as e:
-        result(f"a.{a}.crash", a, False, "scenario raised", repr(e))
+        result(f"a.{a}.raised", a, False, "scenario raised", repr(e))
 sys.exit(1 if failed else 0)

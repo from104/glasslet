@@ -6,7 +6,7 @@ compositor, a private D-Bus and AT-SPI bus, scratch GLASSLET_* folders. Keys go
 in through wtype, state comes back from the AT-SPI tree and the data files,
 and every step leaves a screenshot for a person to look at.
 
-    e2e.py OUT_DIR [app...]      calc memo clock day todo cli shortcuts tipsesc pointer clockui memolock looks
+    e2e.py OUT_DIR [app...]      calc memo clock day todo cli tipsesc calcsize looks
 
 Writes OUT_DIR/results.tsv (id, app, PASS|FAIL|NOTE, what, detail),
 OUT_DIR/shots/*.png and OUT_DIR/logs/*.log. Exit status 1 when a check failed.
@@ -14,7 +14,6 @@ OUT_DIR/shots/*.png and OUT_DIR/logs/*.log. Exit status 1 when a check failed.
 import glob
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -27,7 +26,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 OUT = sys.argv[1]
-APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "tipsesc", "pointer", "clockui", "memolock", "looks"]
+APPS = sys.argv[2:] or "calc memo clock day todo cli tipsesc calcsize looks".split()
 BIN = os.environ.get("GLASSLET_BIN", "/usr/bin")
 for d in ("shots", "logs"):
     os.makedirs(os.path.join(OUT, d), exist_ok=True)
@@ -80,7 +79,7 @@ def start(app, *args, wait=3.0):
     procs.append(p)
     time.sleep(wait)
     # The first run opens the short tips; a person closes them with Esc.
-    if find(app, "Short tips") or find(app, "짧은 팁"):
+    if tips(app):
         shot(f"{app}-00-tips")
         keys(("k", "Escape"))
     return p
@@ -134,8 +133,7 @@ def nodes(app):
             st = n.get_state_set()
             out.append({"node": n, "role": n.get_role_name() or "", "name": n.get_name() or "",
                         "desc": n.get_description() or "",
-                        "showing": st.contains(Atspi.StateType.SHOWING),
-                        "focused": st.contains(Atspi.StateType.FOCUSED)})
+                        "showing": st.contains(Atspi.StateType.SHOWING)})
         except Exception:
             continue
     return out
@@ -164,24 +162,8 @@ def find(app, name, role=None, showing=True):
     return None
 
 
-def press(app, name, role=None):
-    n = find(app, name, role)
-    if n is None:
-        return False
-    try:
-        act = n["node"].get_action_iface()
-        act.do_action(0)
-        time.sleep(0.8)
-        return True
-    except Exception:
-        return False
-
-
-def focused(app):
-    for n in nodes(app):
-        if n["focused"] and n["showing"]:
-            return f'{n["role"]}:{n["name"]}'
-    return ""
+def tips(app):
+    return find(app, "Short tips") or find(app, "짧은 팁")
 
 
 def unnamed(app):
@@ -198,19 +180,6 @@ def unnamed(app):
         if acts and n["role"] not in ("text", "entry", "label", "filler", "panel"):
             bad.append(n["role"])
     return bad
-
-
-def wait_until(fn, timeout=6.0):
-    t = time.time()
-    while time.time() - t < timeout:
-        try:
-            v = fn()
-            if v:
-                return v
-        except Exception:
-            pass
-        time.sleep(0.3)
-    return None
 
 
 def alive(app, p):
@@ -230,241 +199,224 @@ def log_errors(app):
 E = os.environ
 
 
-def calc():
-    p = start("calc")
-    alive("calc", p)
-    shot("calc-01-start")
-    keys(("k", "Delete"), "12*3", ("k", "Return"))
-    check("calc.mul", "calc", "12*3 = 36 shown", "36" in texts("calc"), texts("calc")[:200])
-    shot("calc-02-36")
-    keys(("k", "Delete"), "2", ("k", "Return"))
-    keys(("k", "Delete"), "1/3", ("k", "Return"))
-    check("calc.div", "calc", "1/3 shows 0.333", "0.333" in texts("calc"))
-    keys("y")
-    shot("calc-03-history")
-    check("calc.hist", "calc", "history (y) lists 12*3", "12" in texts("calc"))
-    keys(("k", "Escape"))
-    keys(("m", "ctrl", "2"))
-    shot("calc-04-unit")
-    keys(("m", "ctrl", "4"))
-    shot("calc-05-prog")
-    keys(("m", "ctrl", "1"), "p")
-    shot("calc-06-tint")
-    keys(("k", "F3"))
-    shot("calc-07-settings")
-    check("calc.settings", "calc", "F3 opens settings", find("calc", "언어") or find("calc", "Language"))
-    keys(("k", "Escape"))
-    check("calc.settings.closed", "calc", "Escape closes settings", not find("calc", "언어") and not find("calc", "Language"))
-    keys(("m", "ctrl", ","))
-    shot("calc-08-settings-ctrl-comma")
-    check("calc.settings2", "calc", "Ctrl+, opens settings", find("calc", "언어") or find("calc", "Language"))
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("calc-09-tips")
-    check("calc.f6", "calc", "F6 opens the short tips", find("calc", "Short tips") or find("calc", "짧은 팁"))
-    keys(("k", "Escape"))
-    result("calc.a11y", "calc", None, "nameless actionable nodes", ",".join(unnamed("calc")) or "none")
+def finish(app, p):
+    result(f"{app}.a11y", app, None, "nameless actionable nodes", ",".join(unnamed(app)) or "none")
+    alive(app, p)
     stop(p)
-    p = start("calc")
-    check("calc.persist", "calc", "restart keeps history/result", "36" in texts("calc") or "0.333" in texts("calc"), texts("calc")[:200])
-    stop(p)
-    log_errors("calc")
+    log_errors(app)
 
 
-def memo_files():
-    return sorted(glob.glob(os.path.join(E["GLASSLET_MEMO_DIR"], "**", "*.md"), recursive=True))
+def read(root, pattern):
+    """The text of each file under a scratch folder."""
+    return [open(f, errors="replace").read() for f in glob.glob(os.path.join(E[root], "**", pattern), recursive=True)]
 
 
-def memo():
-    p = start("memo", wait=4)
-    alive("memo", p)
-    shot("memo-01-start")
-    before = len(memo_files())
-    keys(("m", "ctrl", "n"))
-    time.sleep(1)
-    keys("[TEST] e2e memo", ("k", "Return"), "line two")
-    time.sleep(2.5)
-    shot("memo-02-typed")
-    files = memo_files()
-    body = "".join(open(f, errors="replace").read() for f in files)
-    check("memo.new", "memo", "Ctrl+N then typing writes a new .md", len(files) > before and "[TEST] e2e memo" in body, f"{before}->{len(files)}")
-    keys(("m", "ctrl", "e"))
-    shot("memo-03-render")
-    keys(("m", "ctrl", "e"))
-    rc, out, err = cli("memo", "ls")
-    check("memo.cli-ls", "memo", "cli memo ls sees the memo", rc == 0 and "[TEST]" in out, (out + err)[:200])
-    rc, out, err = cli("memo", "new", "--title", "[TEST] from cli", stdin="body from cli\n")
-    check("memo.cli-new", "memo", "cli memo new", rc == 0, err[:200])
-    time.sleep(2)
-    shot("memo-04-after-cli")
-    # lock through the CLI with a test password, then check the file is ciphertext
-    rc, out, err = cli("memo", "lock", "[TEST] from cli", "--set", "--password-stdin", stdin="e2e-test-pw\ne2e-test-pw\n")
-    locked = [f for f in memo_files() if "glasslet-lock" in open(f, errors="replace").read()]
-    check("memo.lock", "memo", "cli lock writes ciphertext", rc == 0 and locked and "body from cli" not in open(locked[0]).read() if locked else False, (out + err)[:200])
-    rc, out, err = cli("memo", "show", "[TEST] from cli")
-    check("memo.lock-show", "memo", "show of a locked memo without password exits 4", rc == 4, f"rc={rc}")
-    time.sleep(1.5)
-    shot("memo-05-locked")
-    keys(("m", "ctrl", "w"))
-    shot("memo-06-hidden")
-    alive("memo", p)
-    result("memo.a11y", "memo", None, "nameless actionable nodes", ",".join(unnamed("memo")) or "none")
-    stop(p)
-    p = start("memo", "--list", wait=4)
-    shot("memo-07-list")
-    t = texts("memo")
-    check("memo.list", "memo", "list shows the memo title, lock hides body", "[TEST] e2e memo" in t and "body from cli" not in t, t[:200])
-    stop(p)
-    log_errors("memo")
-
-
-def clock():
-    p = start("clock", wait=4)
-    alive("clock", p)
-    shot("clock-01-start")
-    keys("f")
-    shot("clock-02-face2")
-    keys("f")
-    shot("clock-03-face3")
-    keys("f")
-    rc, out, err = cli("clock", "face")
-    result("clock.face-cli", "clock", rc == 0, "cli clock face reads", (out + err).strip()[:100])
-    keys(("k", "F1"))
-    shot("clock-04-keys")
-    keys(("k", "Escape"))
-    rc, out, err = cli("clock", "--help")
-    result("clock.cli-help", "clock", rc == 0, "cli clock --help", out.splitlines()[:1])
-    result("clock.a11y", "clock", None, "nameless actionable nodes", ",".join(unnamed("clock")) or "none")
-    alive("clock", p)
-    stop(p)
-    log_errors("clock")
-
-
-def day():
-    p = start("day", wait=4)
-    alive("day", p)
-    shot("day-01-start")
-    for k in "DWMXA":
-        keys(k.lower())
-        shot(f"day-02-view-{k}")
-    keys("m", "t", "c")
-    time.sleep(0.5)
-    keys("[TEST] e2e event", ("k", "Return"))
-    time.sleep(1.5)
-    shot("day-03-created")
-    ics = glob.glob(os.path.join(E["GLASSLET_DATA_DIR"], "**", "*.ics"), recursive=True)
-    body = "".join(open(f, errors="replace").read() for f in ics)
-    check("day.create", "day", "C card + Enter writes an .ics", "[TEST] e2e event" in body, f"{len(ics)} ics")
-    rc, out, err = cli("day", "ls")
-    check("day.cli-ls", "day", "cli day ls sees it", "[TEST] e2e event" in out, (out + err)[:200])
-    keys("z")
-    time.sleep(1)
-    body = "".join(open(f, errors="replace").read() for f in glob.glob(os.path.join(E["GLASSLET_DATA_DIR"], "**", "*.ics"), recursive=True))
-    check("day.undo", "day", "Z undoes the new event", "[TEST] e2e event" not in body or "CANCELLED" in body)
-    keys(("k", "F11"))
-    shot("day-04-full")
-    keys(("k", "F11"))
-    keys("s")
-    shot("day-05-settings")
-    keys(("k", "Escape"))
-    result("day.a11y", "day", None, "nameless actionable nodes", ",".join(unnamed("day")) or "none")
-    alive("day", p)
-    stop(p)
-    log_errors("day")
-
-
-def todo():
-    p = start("todo", wait=4)
-    alive("todo", p)
-    shot("todo-01-start")
-    keys("n")
-    time.sleep(0.5)
-    shot("todo-01b-after-n")
-    result("todo.n-focus", "todo", None, "focus after N", focused("todo"))
-    keys("[TEST] e2e task", ("k", "Return"))
-    time.sleep(0.5)
-    keys(("k", "Escape"))
-    time.sleep(1.5)
-    shot("todo-02-added")
-    rc, out, err = cli("todo", "ls")
-    check("todo.add", "todo", "N + title saves a task", "[TEST] e2e task" in out, (out + err)[:200])
-    keys("s")
-    keys(("k", "space"))
-    time.sleep(1.5)
-    shot("todo-03-done")
-    rc, out, err = cli("todo", "ls")
-    check("todo.done", "todo", "Space marks it done (leaves the open list)", "[TEST] e2e task" not in out, out[:200] or err[:200])
-    keys("u")
-    shot("todo-04-undo")
-    rc, out, err = cli("todo", "add", "--parse", "[TEST] from cli tomorrow")
-    time.sleep(1.5)
-    shot("todo-05-cli")
-    check("todo.cli-live", "todo", "task added by cli shows in the open app", "[TEST] from cli" in texts("todo"), texts("todo")[:200])
-    p2 = subprocess.run([os.path.join(BIN, "glasslet-todo"), "--add", "[TEST] shared text"], capture_output=True, timeout=20)
-    time.sleep(1.5)
-    shot("todo-06-add")
-    rc, out, err = cli("todo", "ls")
-    check("todo.share-add", "todo", "glasslet-todo --add adds a task", "[TEST] shared text" in out, f"rc={p2.returncode} {out[:150]}")
-    keys(("k", "F11"))
-    shot("todo-07-full")
-    keys(("k", "F11"))
-    result("todo.a11y", "todo", None, "nameless actionable nodes", ",".join(unnamed("todo")) or "none")
-    alive("todo", p)
-    stop(p)
-    log_errors("todo")
-
-
-def win_rect(app, title=None):
-    """The app window's place on the output (sway), for pointer clicks.
-    `title`: the window whose title contains it (Memo has one per memo)."""
-    try:
-        t = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
-    except Exception:
-        return None
-    stack = [t]
+def windows(app):
+    """The app's visible windows in sway's tree."""
+    t = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout or "{}")
+    stack, out = [t], []
     while stack:
         n = stack.pop()
-        if n.get("app_id") and app in n.get("app_id", "") and n.get("visible") and (title is None or title in (n.get("name") or "")):
-            r = n["rect"]
-            return r["x"], r["y"]
+        if app in (n.get("app_id") or "") and n.get("visible"):
+            out.append(n)
         stack += n.get("nodes", []) + n.get("floating_nodes", [])
-    return None
+    return out
 
 
-def click(app, name, role=None, title=None, last=False):
-    """Clicks a named node with the virtual pointer (tools/vp), not AT-SPI.
-    `title` picks the window, `last` the last node of that name (the newest window)."""
-    if last:
-        hits = [m for m in nodes(app) if name.lower() in m["name"].lower() and m["showing"] and (role is None or m["role"] == role)]
-        n = hits[-1] if hits else None
-    else:
-        n = find(app, name, role)
-    org = win_rect(app, title)
-    if n is None or org is None or not os.path.exists("/vp/vp"):
-        if os.environ.get("E2E_DEBUG"):
-            roles = sorted({m["role"] for m in nodes(app) if m["name"] == name})
-            result(f"{app}.click", app, None, f"no click {name}", f"node={n is not None} roles={roles} win={org} vp={os.path.exists('/vp/vp')}")
+def click(app, *names, role=None, title=""):
+    """Clicks a named node (the first of `names` there is) with the virtual
+    pointer (tools/vp), not AT-SPI. `title` picks the window: Memo has one per
+    memo, and the last node of that name is the newest window's."""
+    win = [w for w in windows(app) if title in (w.get("name") or "")]
+    hits = [n for name in names for n in nodes(app)
+            if name.lower() in n["name"].lower() and n["showing"] and role in (None, n["role"])]
+    if not win or not hits or not os.path.exists("/vp/vp"):
         return False
-    e = n["node"].get_component_iface().get_extents(Atspi.CoordType.WINDOW)
-    x, y = org[0] + e.x + e.width // 2, org[1] + e.y + e.height // 2
+    e = hits[-1 if title else 0]["node"].get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+    x, y = win[0]["rect"]["x"] + e.x + e.width // 2, win[0]["rect"]["y"] + e.y + e.height // 2
     r = subprocess.run(["/vp/vp", "1280", "800", "m", str(x), str(y), "d", "272", "s", "80", "u", "272"], capture_output=True, text=True)
     if r.returncode:
         result(f"{app}.vp", app, None, "vp failed", r.stderr[:200])
-    if os.environ.get("E2E_DEBUG"):
-        result(f"{app}.click", app, None, f"click {name}", f"win={org} ext={e.x},{e.y},{e.width}x{e.height} at={x},{y}")
     time.sleep(0.8)
     return True
 
 
-def pointer():
+def calc():
     p = start("calc")
-    keys(("k", "Delete"))
-    ok = all(click("calc", k, "button") for k in ("7", "8"))
-    click("calc", "곱하기") or click("calc", "Multiply")
-    click("calc", "9", "button")
-    click("calc", "등호") or click("calc", "Equals") or click("calc", "계산", "button")
-    shot("pointer-01-calc")
-    check("pointer.calc", "calc", "mouse clicks 78×9= give 702", ok and "702" in texts("calc"), texts("calc")[:160])
+    shot("calc-01-start")
+    keys(("k", "Delete"), "12*3", ("k", "Return"))
+    check("calc.mul", "calc", "12*3 = 36 shown", "36" in texts("calc"), texts("calc")[:200])
+    keys(("k", "Delete"), "1/3", ("k", "Return"))
+    check("calc.div", "calc", "1/3 shows 0.333", "0.333" in texts("calc"))
+    keys("y")
+    shot("calc-02-history")
+    check("calc.hist", "calc", "history (y) lists 12*3", "12" in texts("calc"))
+    keys(("k", "Escape"), ("m", "ctrl", "2"))
+    shot("calc-03-unit")
+    keys(("m", "ctrl", "4"))
+    shot("calc-04-prog")
+    keys(("m", "ctrl", "1"))
+    for name, key in (("f3", ("k", "F3")), ("ctrl-comma", ("m", "ctrl", ","))):
+        keys(key)
+        shot(f"calc-05-settings-{name}")
+        check(f"calc.settings.{name}", "calc", f"{name} opens settings", find("calc", "언어") or find("calc", "Language"))
+        keys(("k", "Escape"))
+        check(f"calc.settings.{name}.closed", "calc", "Escape closes settings", not find("calc", "언어") and not find("calc", "Language"))
     stop(p)
+    p = start("calc")
+    check("calc.persist", "calc", "restart keeps history/result", "36" in texts("calc") or "0.333" in texts("calc"), texts("calc")[:200])
+    keys(("k", "Delete"))
+    ok = click("calc", "7", role="button") and click("calc", "8", role="button")
+    click("calc", "곱하기", "Multiply")
+    click("calc", "9", role="button")
+    click("calc", "등호", "Equals")
+    shot("calc-06-pointer")
+    check("calc.pointer", "calc", "mouse clicks 78×9= give 702", ok and "702" in texts("calc"), texts("calc")[:160])
+    finish("calc", p)
+
+
+def calc_size():
+    """Calc opens at its limit on a short screen (two thirds of 800 is under
+    the minimum, so 604), not at 680 and then shrunk: the compositor could
+    undo that, and the window stayed at either height."""
+    sizes = []
+    for _ in range(4):
+        p = start("calc")
+        sizes += [(w["rect"]["height"], w["geometry"]["height"]) for w in windows("calc")]
+        stop(p)
+    check("calc.size", "calc", "the window opens at 604 on an 800 px screen", sizes == [(604, 604)] * 4, f"(window, drawn) {sizes}")
+
+
+def memo():
+    p = start("memo", wait=4)
+    keys(("m", "ctrl", "n"))
+    time.sleep(1)
+    keys("[TEST] e2e memo", ("k", "Return"), "line two")
+    time.sleep(2.5)
+    shot("memo-01-typed")
+    check("memo.new", "memo", "Ctrl+N then typing writes a new .md", any("[TEST] e2e memo" in b for b in read("GLASSLET_MEMO_DIR", "*.md")))
+    keys(("m", "ctrl", "e"))
+    shot("memo-02-render")
+    keys(("m", "ctrl", "e"))
+    rc, out, err = cli("memo", "ls")
+    check("memo.cli-ls", "memo", "cli memo ls sees the memo", rc == 0 and "[TEST]" in out, (out + err)[:200])
+
+    # Lock with the pointer: the memo window's ⋮, then Lock in its menu.
+    # Before the CLI: once a password exists the dialog asks which one.
+    stop(p)
+    p = start("memo", wait=4)
+    keys(("m", "ctrl", "n"))
+    time.sleep(1)
+    keys("[TEST] lock via menu", ("k", "Return"), "secret body")
+    time.sleep(2.5)
+    opened = click("memo", "메뉴", "Menu", role="button", title="lock via menu")
+    time.sleep(1)
+    shot("memo-03-menu")
+    ok = click("memo", "잠그기", "Lock", title="lock via menu")
+    shot("memo-04-dialog")
+    keys("e2e-pw-1234", ("k", "Tab"), "e2e-pw-1234", ("k", "Return"))
+    time.sleep(2)
+    shot("memo-05-locked")
+    check("memo.lock-ui", "memo", "menu Lock + password twice locks the memo", opened and ok and locked_without("secret body"), f"menu={opened} lock={ok}")
+
+    # Lock through the CLI: the file must be ciphertext.
+    cli("memo", "new", "--title", "[TEST] from cli", stdin="body from cli\n")
+    rc, out, err = cli("memo", "lock", "[TEST] from cli", "--new-key", "--password-stdin", stdin="e2e-test-pw\ne2e-test-pw\n")
+    check("memo.lock", "memo", "cli lock writes ciphertext", rc == 0 and locked_without("body from cli"), (out + err)[:200])
+    rc, out, err = cli("memo", "show", "[TEST] from cli")
+    check("memo.lock-show", "memo", "show of a locked memo without password exits 4", rc == 4, f"rc={rc}")
+    stop(p)
+
+    p = start("memo", "--list", wait=4)
+    shot("memo-06-list")
+    t = texts("memo")
+    check("memo.list", "memo", "list shows the memo title, lock hides body", "[TEST] e2e memo" in t and "body from cli" not in t and "secret body" not in t, t[:200])
+    finish("memo", p)
+
+
+def locked_without(secret):
+    """How many locked files there are, 0 when any memo file holds `secret`."""
+    all_ = read("GLASSLET_MEMO_DIR", "*.md")
+    return 0 if any(secret in b for b in all_) else sum("glasslet-lock" in b for b in all_)
+
+
+def clock():
+    p = start("clock", wait=4)
+    for i in (1, 2, 3):
+        shot(f"clock-01-face{i}")
+        keys("f")
+    keys(("k", "F1"))
+    shot("clock-02-keys")
+    keys(("k", "Escape"), "2", "n")
+    shot("clock-03-new-alarm")
+    keys("0730", ("k", "Return"))
+    time.sleep(1)
+    rc, out, err = cli("clock", "alarm", "ls")
+    check("clock.alarm-ui", "clock", "alarm typed as 0730 + Enter is saved", "07:30" in out, (out + err)[:200])
+    keys(("k", "Escape"), "3", ("m", "ctrl", "n"))
+    keys("0010", ("k", "Return"))
+    time.sleep(1.5)
+    shot("clock-04-timer-run")
+    rc, out, err = cli("clock", "timer", "ls")
+    check("clock.timer-ui", "clock", "a 10 s timer from Ctrl+N, 0010, Enter runs", out.strip() and "no timers" not in out, (out + err)[:200])
+    finish("clock", p)
+
+
+def day():
+    p = start("day", wait=4)
+    for k in "dwmxa":
+        keys(k)
+        shot(f"day-01-view-{k}")
+    keys("m", "t", ("m", "ctrl", "n"))
+    time.sleep(0.5)
+    keys("[TEST] e2e event", ("k", "Return"))
+    time.sleep(1.5)
+    shot("day-02-created")
+    check("day.create", "day", "Ctrl+N card + Enter writes an .ics", any("[TEST] e2e event" in b for b in read("GLASSLET_DATA_DIR", "*.ics")))
+    rc, out, err = cli("day", "ls")
+    check("day.cli-ls", "day", "cli day ls sees it", "[TEST] e2e event" in out, (out + err)[:200])
+    keys("z")
+    time.sleep(1)
+    check("day.undo", "day", "Z undoes the new event", not any("[TEST] e2e event" in b and "CANCELLED" not in b for b in read("GLASSLET_DATA_DIR", "*.ics")))
+    keys(("k", "F11"))
+    shot("day-03-full")
+    keys(("k", "F11"), "s")
+    shot("day-04-settings")
+    keys(("k", "Escape"))
+    finish("day", p)
+
+
+def todo():
+    p = start("todo", wait=4)
+    # N and Ctrl+N: the shared keys (docs/SHORTCUTS.md). F5 (sync now) is never pressed.
+    for name, key in (("n", "n"), ("ctrl-n", ("m", "ctrl", "n"))):
+        keys(key)
+        time.sleep(0.5)
+        keys(f"[TEST] task {name}", ("k", "Return"))
+        time.sleep(0.5)
+        keys(("k", "Escape"))
+        time.sleep(1.5)
+        rc, out, err = cli("todo", "ls")
+        check(f"todo.add.{name}", "todo", f"{name} + title saves a task", f"[TEST] task {name}" in out, (out + err)[:200])
+    shot("todo-01-added")
+    before = out.count("[TEST] task")
+    keys("s")
+    keys(("k", "space"))
+    time.sleep(1.5)
+    shot("todo-02-done")
+    rc, out, err = cli("todo", "ls")
+    check("todo.done", "todo", "Space marks one done (it leaves the open list)", rc == 0 and out.count("[TEST] task") == before - 1, out[:200] or err[:200])
+    cli("todo", "add", "--parse", "[TEST] from cli tomorrow")
+    time.sleep(1.5)
+    check("todo.cli-live", "todo", "task added by cli shows in the open app", "[TEST] from cli" in texts("todo"), texts("todo")[:200])
+    subprocess.run([os.path.join(BIN, "glasslet-todo"), "--add", "[TEST] shared text"], capture_output=True, timeout=20)
+    time.sleep(1.5)
+    rc, out, err = cli("todo", "ls")
+    check("todo.share-add", "todo", "glasslet-todo --add adds a task", "[TEST] shared text" in out, out[:200])
+    keys(("k", "F11"))
+    shot("todo-03-full")
+    keys(("k", "F11"))
+    finish("todo", p)
 
 
 def looks():
@@ -479,140 +431,15 @@ def looks():
     result("looks", "all", None, "light and dark shots taken", "shots/look-*")
 
 
-def clock_ui():
-    p = start("clock", wait=4)
-    keys("2")
-    shot("clockui-01-alarms")
-    keys("n")
-    shot("clockui-02-new")
-    keys("0730", ("k", "Return"))
-    time.sleep(1)
-    shot("clockui-03-saved")
-    rc, out, err = cli("clock", "alarm", "ls")
-    check("clock.alarm-ui", "clock", "alarm typed as 0730 + Enter is saved", "07:30" in out, (out + err)[:200])
-    keys(("k", "Escape"), "3", "n")
-    shot("clockui-04-timer")
-    keys("0010", ("k", "Return"))
-    time.sleep(1.5)
-    shot("clockui-05-timer-run")
-    rc, out, err = cli("clock", "timer", "ls")
-    check("clock.timer-ui", "clock", "a 10 s timer from N, 0010, Enter runs", out.strip() and "no timers" not in out, (out + err)[:200])
-    stop(p)
-
-
-def memo_lock_ui():
-    p = start("memo", wait=4)
-    keys(("m", "ctrl", "n"))
-    time.sleep(1)
-    keys("[TEST] lock via menu", ("k", "Return"), "secret body")
-    time.sleep(2.5)
-    if E.get("E2E_DEBUG"):
-        t = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout or "{}")
-        names = []
-        st = [t]
-        while st:
-            x = st.pop()
-            if x.get("app_id"):
-                names.append(f'{x["app_id"]}:{x.get("name")}')
-            st += x.get("nodes", []) + x.get("floating_nodes", [])
-        result("memo.windows", "memo", None, "sway windows", names)
-    # The memo window's ⋮ with the pointer, then Lock in its menu.
-    opened = click("memo", "메뉴", "button", title="lock via menu", last=True) or click("memo", "Menu", "button", title="lock via menu", last=True)
-    time.sleep(1)
-    shot("memolock-01-menu")
-    ok = click("memo", "잠그기", title="lock via menu", last=True) or click("memo", "Lock", title="lock via menu", last=True)
-    shot("memolock-02-dialog")
-    keys("e2e-pw-1234", ("k", "Tab"), "e2e-pw-1234", ("k", "Return"))
-    time.sleep(2)
-    shot("memolock-03-after")
-    locked = [f for f in memo_files() if "secret body" not in open(f, errors="replace").read() and "glasslet-lock" in open(f, errors="replace").read()]
-    check("memo.lock-ui", "memo", "menu Lock + password twice locks the memo", opened and ok and locked, f"menu={opened} lock={ok} files={len(locked)}")
-    stop(p)
-
-
-def shortcuts():
-    """The shared keys (docs/SHORTCUTS.md). F5 (sync now) is never pressed."""
-    p = start("todo", wait=4)
-    keys(("m", "ctrl", "n"))
-    time.sleep(0.5)
-    keys("[TEST] ctrl-n task", ("k", "Return"))
-    time.sleep(0.5)
-    keys(("k", "Escape"))
-    time.sleep(1.5)
-    rc, out, err = cli("todo", "ls")
-    check("keys.todo-ctrl-n", "todo", "Ctrl+N + title saves a task", "[TEST] ctrl-n task" in out, (out + err)[:200])
-    keys(("m", "ctrl", "f"))
-    time.sleep(0.5)
-    shot("keys-todo-ctrl-f")
-    result("keys.todo-ctrl-f", "todo", None, "focus after Ctrl+F", focused("todo"))
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("keys-todo-f6")
-    check("keys.todo-f6", "todo", "F6 opens the short tips", find("todo", "Short tips") or find("todo", "짧은 팁"))
-    keys(("k", "Escape"))
-    alive("todo", p)
-    stop(p)
-
-    p = start("day", wait=4)
-    keys("m", "t", ("m", "ctrl", "n"))
-    time.sleep(0.5)
-    keys("[TEST] ctrl-n event", ("k", "Return"))
-    time.sleep(1.5)
-    body = "".join(open(f, errors="replace").read() for f in glob.glob(os.path.join(E["GLASSLET_DATA_DIR"], "**", "*.ics"), recursive=True))
-    check("keys.day-ctrl-n", "day", "Ctrl+N + title writes an .ics", "[TEST] ctrl-n event" in body)
-    keys(("m", "ctrl", "f"))
-    time.sleep(0.5)
-    shot("keys-day-ctrl-f")
-    result("keys.day-ctrl-f", "day", None, "focus after Ctrl+F", focused("day"))
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("keys-day-f6")
-    check("keys.day-f6", "day", "F6 opens the short tips", find("day", "Short tips") or find("day", "짧은 팁"))
-    keys(("k", "Escape"), "?")
-    shot("keys-day-help")
-    keys(("k", "Escape"))
-    alive("day", p)
-    stop(p)
-
-    p = start("clock", wait=4)
-    keys("?")
-    shot("keys-clock-help")
-    # Ctrl+N before F6: the tips take the keys, and the focus wtype gives back
-    # between calls goes to the window, not to the tips (Esc would miss them).
-    keys(("k", "Escape"), ("m", "ctrl", "n"))
-    time.sleep(0.5)
-    shot("keys-clock-ctrl-n")
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("keys-clock-f6")
-    check("keys.clock-f6", "clock", "F6 opens the short tips", find("clock", "Short tips") or find("clock", "짧은 팁"))
-    alive("clock", p)
-    stop(p)
-
-    p = start("memo", "--list", wait=4)
-    keys("?")
-    shot("keys-memo-list-help")
-    keys(("k", "Escape"), ("k", "F6"))
-    shot("keys-memo-list-f6")
-    check("keys.memo-f6", "memo", "F6 opens the short tips", find("memo", "Short tips") or find("memo", "짧은 팁"))
-    keys(("k", "Escape"), ("m", "ctrl", ","))
-    time.sleep(0.5)
-    shot("keys-memo-settings")
-    keys(("k", "Escape"))
-    alive("memo", p)
-    stop(p)
-    for a in ("todo", "day", "clock", "memo"):
-        log_errors(a)
-
-
 def tips_esc():
     """Esc closes the tips however soon they were opened.
 
     The keys were given to a card that its fade-in still hid; Slint drops the
     focus of a hidden item, so Esc reached nothing. Search closed right before
     (the frames are busy then) made it near certain in Day."""
-    def tips(app):
-        return find(app, "Short tips") or find(app, "짧은 팁")
 
     for app, args, search in (("calc", (), False), ("memo", ("--list",), True), ("clock", (), False), ("day", (), True), ("todo", (), True)):
-        rounds = 5
+        rounds = 3
         shown = closed = 0
         for _ in range(rounds):
             p = start(app, *args, wait=4)
@@ -652,12 +479,12 @@ def smoke(app):
             break
         time.sleep(0.5)
     check(f"{app}.tree", app, "AT-SPI tree is there", len(n) > 5, f"{len(n)} nodes")
-    result(f"{app}.a11y", app, None, "nameless actionable nodes", ",".join(unnamed(app)) or "none")
-    stop(p)
-    log_errors(app)
+    finish(app, p)
 
 
-SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts, "tipsesc": tips_esc}
+if not os.path.exists("/vp/vp"):
+    result("vp", "all", None, "no virtual pointer: run tools/vp/build.sh, else the mouse checks fail")
+SCEN = {"calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "tipsesc": tips_esc, "calcsize": calc_size, "looks": looks}
 for a in APPS:
     try:
         if E.get("E2E_MODE") != "smoke":

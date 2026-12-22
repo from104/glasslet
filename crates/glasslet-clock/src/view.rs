@@ -51,7 +51,7 @@ pub fn words(app: &Shared) {
     };
     a.ui.set_day_names(strings(&days));
     a.ui.set_tint_names(tint_names());
-    ui_words(a.ui.global::<UiTxt>());
+    ui_words(&a.ui.global::<UiTxt>());
 }
 
 /// Once, at start: the fixed models and the window's settings.
@@ -247,25 +247,10 @@ fn half_of_day(lang: &str, h: u8) -> &'static str {
     }
 }
 
-/// Every frame while visible (else four times a second): hands, the
-/// digital line, the running timers and stopwatches.
-pub fn frame(app: &Shared) {
-    let a = app.borrow();
-    if !a.ui.window().is_visible() {
-        return;
-    }
-    let now = glasslet_shell::time::now_ms();
-    let steady = a.steady();
+/// The hands and the digits of the face.
+fn draw_face(a: &App, now: i64) {
     let p = local_now(now);
     let s = &a.settings;
-    let size =
-        a.ui.window()
-            .size()
-            .to_logical(a.ui.window().scale_factor());
-    let compact = size.width < 260.0 || size.height < 300.0;
-    if a.ui.get_compact() != compact {
-        a.ui.set_compact(compact);
-    }
     let sec = if s.sweep {
         f32::from(p.s) + f32::from(p.ms) / 1000.0
     } else {
@@ -315,8 +300,10 @@ pub fn frame(app: &Shared) {
         a.ui.set_face_ss(format!("{:02}", p.s).into());
         a.ui.set_face_ampm(half.into());
     }
+}
 
-    // The face's foot: the soonest running timer, else the next alarm.
+/// The face's foot: the soonest running timer, else the next alarm.
+fn draw_foot(a: &App, now: i64, steady: i64) {
     let foot = a
         .state
         .timers
@@ -328,15 +315,17 @@ pub fn frame(app: &Shared) {
             let (t, _) = a.sched.first()?;
             (t - now < 12 * 3_600_000).then(|| {
                 let q = local_now(t);
-                format!("⏰ {}", fmt::clock(q.h, q.m, s.h24, a.lang))
+                format!("⏰ {}", fmt::clock(q.h, q.m, a.settings.h24, a.lang))
             })
         })
         .unwrap_or_default();
     if a.ui.get_face_foot() != foot.as_str() {
         a.ui.set_face_foot(foot.into());
     }
+}
 
-    // Running timers and stopwatches, in place.
+/// Running timers and stopwatches, in place.
+fn draw_running(a: &App, steady: i64) {
     let tm_model = a.ui.get_timers();
     for i in 0..tm_model.row_count() {
         let Some(mut row) = tm_model.row_data(i) else {
@@ -380,6 +369,28 @@ pub fn frame(app: &Shared) {
     }
 }
 
+/// Every frame while visible (else four times a second): hands, the
+/// digital line, the running timers and stopwatches.
+pub fn frame(app: &Shared) {
+    let a = app.borrow();
+    if !a.ui.window().is_visible() {
+        return;
+    }
+    let now = glasslet_shell::time::now_ms();
+    let steady = a.steady();
+    let size =
+        a.ui.window()
+            .size()
+            .to_logical(a.ui.window().scale_factor());
+    let compact = size.width < 260.0 || size.height < 300.0;
+    if a.ui.get_compact() != compact {
+        a.ui.set_compact(compact);
+    }
+    draw_face(&a, now);
+    draw_foot(&a, now, steady);
+    draw_running(&a, steady);
+}
+
 /// Once a second: the minute-level parts.
 pub fn beat(app: &Shared) {
     let now = glasslet_shell::time::now_ms();
@@ -417,17 +428,44 @@ pub fn beat(app: &Shared) {
 
 // ---------------------------------------------------------------- alarms
 
-/// The alarm list: grouped, sorted, filtered by the search.
-pub fn refresh_alarms(app: &Shared) {
-    let mut a = app.borrow_mut();
-    let now = glasslet_shell::time::now_ms();
-    let today = local_now(now).date;
-    let lang = a.lang;
-    let h24 = a.settings.h24;
-    let q = a.ui.get_query().to_string();
-    let tz = zone::zone("");
-    let by_time = a.settings.sort == "time";
+/// What every row of the alarm list needs.
+struct ListCx {
+    now: i64,
+    today: Date,
+    lang: &'static str,
+    h24: bool,
+    /// The search, trimmed.
+    query: String,
+}
 
+impl ListCx {
+    fn matches(&self, al: &Alarm) -> bool {
+        if self.query.is_empty() {
+            return true;
+        }
+        let hay = format!(
+            "{} {} {}",
+            al.time_text(),
+            al.label,
+            al.repeat_text(self.lang)
+        );
+        glasslet_memo_core::search::find(&hay, &self.query).is_some()
+    }
+
+    fn clock(&self, at: i64) -> String {
+        let p = local_now(at);
+        fmt::clock(p.h, p.m, self.h24, self.lang)
+    }
+
+    /// The day and the time of day.
+    fn day_clock(&self, at: i64) -> String {
+        let day = fmt::day(local_now(at).date, self.today, self.lang);
+        format!("{day} {}", self.clock(at))
+    }
+}
+
+/// The alarms with their next ringing, in the order asked for.
+fn sorted_alarms(a: &App, by_time: bool) -> Vec<(Option<i64>, &Alarm)> {
     let mut items: Vec<(Option<i64>, &Alarm)> = a
         .alarms
         .list
@@ -447,124 +485,97 @@ pub fn refresh_alarms(app: &Shared) {
             )
         });
     }
-    let matches = |al: &Alarm| -> bool {
-        if q.trim().is_empty() {
-            return true;
-        }
-        let hay = format!("{} {} {}", al.time_text(), al.label, al.repeat_text(lang));
-        glasslet_memo_core::search::find(&hay, q.trim()).is_some()
-    };
-    let mut rows: Vec<AlarmRow> = Vec::new();
-    let mut ids: Vec<String> = Vec::new();
-    let mut group = String::new();
-    let heading = |rows: &mut Vec<AlarmRow>, ids: &mut Vec<String>, text: &str| {
-        rows.push(AlarmRow {
-            kind: 1,
-            label: text.into(),
-            ..Default::default()
-        });
-        ids.push(String::new());
-    };
-    for (next, al) in &items {
-        if !matches(al) {
-            continue;
-        }
-        let g = match next {
-            None => t("Off"),
-            Some(_) if by_time => t("On"),
-            Some(n) => {
-                let d = zone::parts(*n, &tz).date.days() - today.days();
-                match d {
-                    0 => t("Today"),
-                    1 => t("Tomorrow"),
-                    2..=6 => t("This week"),
-                    _ => t("Later"),
-                }
+    items
+}
+
+/// The heading an alarm stands under.
+fn group_of(next: Option<i64>, by_time: bool, cx: &ListCx) -> &'static str {
+    match next {
+        None => t("Off"),
+        Some(_) if by_time => t("On"),
+        Some(n) => {
+            let d = local_now(n).date.days() - cx.today.days();
+            match d {
+                0 => t("Today"),
+                1 => t("Tomorrow"),
+                2..=6 => t("This week"),
+                _ => t("Later"),
             }
-        };
-        if g != group {
-            group = g.to_string();
-            heading(&mut rows, &mut ids, g);
         }
-        let (time, ampm) = if h24 {
-            (al.time_text(), String::new())
-        } else {
-            let h12 = if al.hour % 12 == 0 { 12 } else { al.hour % 12 };
-            let ap = if lang == "ko" {
-                if al.hour < 12 { "오전" } else { "오후" }
-            } else if al.hour < 12 {
-                "AM"
-            } else {
-                "PM"
-            };
-            (format!("{h12}:{:02}", al.minute), ap.to_string())
-        };
-        let next_text = next
-            .map(|n| {
-                let p = zone::parts(n, &tz);
-                format!(
-                    "{} {} · {}",
-                    fmt::day(p.date, today, lang),
-                    fmt::clock(p.h, p.m, h24, lang),
-                    fmt::ahead(n - now, lang)
-                )
-            })
-            .unwrap_or_default();
-        let mut repeat = al.repeat_text(lang);
-        if !al.tz.is_empty() {
-            repeat = format!("{repeat} · {}", cities::name_of(&al.tz, lang));
-        }
-        if al.skip_next.is_some() {
-            repeat = format!("{repeat} · {}", t("next one skipped"));
-        }
-        rows.push(AlarmRow {
-            kind: 0,
-            id: al.id.clone().into(),
-            time: time.into(),
-            ampm: ampm.into(),
-            label: if al.label.is_empty() {
-                t("Alarm").into()
-            } else {
-                al.label.clone().into()
-            },
-            repeat: repeat.into(),
-            next: next_text.into(),
-            on: al.on,
-            selected: a.selected.contains(&al.id),
-            memo: al.memo.is_some(),
-        });
-        ids.push(al.id.clone());
     }
-    // Other apps' reminders, read only (Memo now; Day and Todo later).
-    let others: Vec<(usize, &Other, i64)> = a
-        .others
+}
+
+fn heading(text: &str) -> AlarmRow {
+    AlarmRow {
+        kind: 1,
+        label: text.into(),
+        ..Default::default()
+    }
+}
+
+fn alarm_row(al: &Alarm, next: Option<i64>, selected: bool, cx: &ListCx) -> AlarmRow {
+    let (time, ampm) = if cx.h24 {
+        (al.time_text(), String::new())
+    } else {
+        let h12 = if al.hour.is_multiple_of(12) {
+            12
+        } else {
+            al.hour % 12
+        };
+        let ap = half_of_day(cx.lang, al.hour);
+        (format!("{h12}:{:02}", al.minute), ap.to_string())
+    };
+    let next_text = next
+        .map(|n| format!("{} · {}", cx.day_clock(n), fmt::ahead(n - cx.now, cx.lang)))
+        .unwrap_or_default();
+    let mut repeat = al.repeat_text(cx.lang);
+    if !al.tz.is_empty() {
+        repeat = format!("{repeat} · {}", cities::name_of(&al.tz, cx.lang));
+    }
+    if al.skip_next.is_some() {
+        repeat = format!("{repeat} · {}", t("next one skipped"));
+    }
+    AlarmRow {
+        kind: 0,
+        id: al.id.clone().into(),
+        time: time.into(),
+        ampm: ampm.into(),
+        label: if al.label.is_empty() {
+            t("Alarm").into()
+        } else {
+            al.label.clone().into()
+        },
+        repeat: repeat.into(),
+        next: next_text.into(),
+        on: al.on,
+        selected,
+        memo: al.memo.is_some(),
+    }
+}
+
+/// Other apps' reminders, read only (Memo now; Day and Todo later): their
+/// rows and row ids.
+fn other_rows(a: &App, cx: &ListCx) -> Vec<(AlarmRow, String)> {
+    a.others
         .iter()
         .enumerate()
-        .filter_map(|(i, o)| store::other_next(o, now - 60_000).map(|t| (i, o, t)))
+        .filter_map(|(i, o)| store::other_next(o, cx.now - 60_000).map(|at| (i, o, at)))
         .filter(|(_, o, _)| {
-            q.trim().is_empty()
-                || glasslet_memo_core::search::find(&o.item.title, q.trim()).is_some()
+            cx.query.is_empty()
+                || glasslet_memo_core::search::find(&o.item.title, &cx.query).is_some()
         })
-        .collect();
-    if !others.is_empty() {
-        heading(&mut rows, &mut ids, t("From other apps"));
-        for (i, o, at) in others {
-            let p = zone::parts(at, &tz);
+        .map(|(i, o, at)| {
             let source = match o.source.as_str() {
                 "memo" => t("Memo"),
                 "day" => t("Day"),
                 "todo" => t("Todo"),
                 s => s,
             };
-            rows.push(AlarmRow {
+            let id = format!("other:{i}");
+            let row = AlarmRow {
                 kind: 2,
-                id: format!("other:{i}").into(),
-                time: format!(
-                    "{} {}",
-                    fmt::day(p.date, today, lang),
-                    fmt::clock(p.h, p.m, h24, lang)
-                )
-                .into(),
+                id: id.as_str().into(),
+                time: cx.day_clock(at).into(),
                 label: if o.item.title.is_empty() {
                     o.item.id.clone().into()
                 } else {
@@ -574,35 +585,73 @@ pub fn refresh_alarms(app: &Shared) {
                 memo: true,
                 on: true,
                 ..Default::default()
-            });
-            ids.push(format!("other:{i}"));
-        }
-    }
-    // The next ringing, at the top.
-    let next = a.sched.first().map(|(t, _)| t);
-    let next_text = match next {
-        Some(n) => {
-            let p = zone::parts(n, &tz);
-            tf(
-                "Next alarm: {} {} ({})",
-                &[
-                    fmt::day(p.date, today, lang).as_str(),
-                    &fmt::clock(p.h, p.m, h24, lang),
-                    &fmt::ahead(n - now, lang),
-                ],
-            )
-        }
+            };
+            (row, id)
+        })
+        .collect()
+}
+
+/// The line at the top: the next ringing, or until when all is quiet.
+fn next_line(a: &App, cx: &ListCx) -> String {
+    let next_text = match a.sched.first() {
+        Some((at, _)) => tf(
+            "Next alarm: {} {} ({})",
+            &[
+                fmt::day(local_now(at).date, cx.today, cx.lang).as_str(),
+                &cx.clock(at),
+                &fmt::ahead(at - cx.now, cx.lang),
+            ],
+        ),
         None if !a.alarms.list.is_empty() => t("No alarm is on").into(),
         None => String::new(),
     };
-    let quiet = a.state.quiet_until.filter(|u| *u > now).map(|u| {
-        let p = zone::parts(u, &tz);
-        tf(
-            "All alarms quiet until {}",
-            &[&fmt::clock(p.h, p.m, h24, lang)],
-        )
-    });
-    a.ui.set_next_alarm(quiet.unwrap_or(next_text).into());
+    a.state
+        .quiet_until
+        .filter(|u| *u > cx.now)
+        .map_or(next_text, |u| {
+            tf("All alarms quiet until {}", &[&cx.clock(u)])
+        })
+}
+
+/// The alarm list: grouped, sorted, filtered by the search.
+pub fn refresh_alarms(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let now = glasslet_shell::time::now_ms();
+    let cx = ListCx {
+        now,
+        today: local_now(now).date,
+        lang: a.lang,
+        h24: a.settings.h24,
+        query: a.ui.get_query().trim().to_string(),
+    };
+    let by_time = a.settings.sort == "time";
+
+    let mut rows: Vec<AlarmRow> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut group = String::new();
+    for (next, al) in sorted_alarms(&a, by_time) {
+        if !cx.matches(al) {
+            continue;
+        }
+        let g = group_of(next, by_time, &cx);
+        if g != group {
+            group = g.to_string();
+            rows.push(heading(g));
+            ids.push(String::new());
+        }
+        rows.push(alarm_row(al, next, a.selected.contains(&al.id), &cx));
+        ids.push(al.id.clone());
+    }
+    let others = other_rows(&a, &cx);
+    if !others.is_empty() {
+        rows.push(heading(t("From other apps")));
+        ids.push(String::new());
+        for (row, id) in others {
+            rows.push(row);
+            ids.push(id);
+        }
+    }
+    a.ui.set_next_alarm(next_line(&a, &cx).into());
     a.ui.set_alarm_search(a.alarms.list.len() >= 10);
     let cur = a.ui.get_current();
     if cur >= to_int::<i32>(rows.len()) {
@@ -806,7 +855,7 @@ pub fn refresh_timers(app: &Shared) {
     let sel = cards
         .iter()
         .position(|c| c.selected)
-        .map_or(-1, |i| to_int::<i32>(i));
+        .map_or(-1, to_int::<i32>);
     a.ui.set_timers(ModelRc::new(VecModel::from(cards)));
     a.ui.set_timer_sel(sel);
     let presets: Vec<String> = a.presets.iter().map(|ms| short_len(*ms)).collect();
@@ -948,7 +997,7 @@ pub fn refresh_sws(app: &Shared) {
     let sel = cards
         .iter()
         .position(|c| c.selected)
-        .map_or(-1, |i| to_int::<i32>(i));
+        .map_or(-1, to_int::<i32>);
     a.ui.set_sws(ModelRc::new(VecModel::from(cards)));
     a.ui.set_sw_sel(sel);
     let laps: Vec<LapRow> = a
@@ -1103,7 +1152,7 @@ fn laps_to_memo(app: &Shared, id: &str) {
     match made {
         Ok(path) => {
             a.toast(t("Sent to a new memo"), 0, "");
-            reminders::open(&reminders::Open {
+            let _ = reminders::open(&reminders::Open {
                 app: "memo".into(),
                 id: path,
             });

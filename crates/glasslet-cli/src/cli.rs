@@ -100,6 +100,11 @@ pub fn is_help(arg: &str) -> bool {
     arg == "-h" || arg == "--help"
 }
 
+/// The value after the option at `i`; `missing` is the error without one.
+pub fn value_after<'a>(args: &'a [String], i: usize, missing: &str) -> CliResult<&'a String> {
+    args.get(i + 1).ok_or_else(|| CliError::usage(missing))
+}
+
 /// Read all text from standard input.
 pub fn read_stdin_all() -> CliResult<String> {
     let mut buf = String::new();

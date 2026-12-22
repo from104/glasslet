@@ -20,6 +20,13 @@ pub(crate) const REPEATS: [&str; 8] = [
     "Lunar monthly",
 ];
 
+/// "Not on public holidays", "Skip the next one".
+#[derive(Default, Clone)]
+pub struct Skip {
+    pub holidays: bool,
+    pub next: bool,
+}
+
 #[derive(Default, Clone)]
 pub struct Draft {
     /// "alarm", "timer", "label", "city", "memo".
@@ -44,8 +51,7 @@ pub struct Draft {
     pub leap_both: bool,
     /// One time: days after the first possible day.
     pub once_after: i64,
-    pub skip_holidays: bool,
-    pub skip_next: bool,
+    pub skip: Skip,
     /// 0 never, 1 on a date, 2 after N times.
     pub end: u8,
     pub until_after: i64,
@@ -64,6 +70,62 @@ pub struct Draft {
 }
 
 // ---------------------------------------------------------------- open
+
+/// The alarm's repeat rule in the draft's terms.
+fn draft_from_rule(d: &mut Draft, al: &Alarm, r: &Rule, today: Date) {
+    if let Some(c) = r.count {
+        d.end = 2;
+        d.count = c;
+    } else if let Some(u) = r.until {
+        d.end = 1;
+        d.until_after = (u.days() - today.days()).max(0);
+    }
+    if let Some(l) = &r.lunar {
+        d.repeat = if l.month.is_some() { 6 } else { 7 };
+        d.lmonth = l.month.unwrap_or(1);
+        d.lday = l.day;
+        d.leap_both = l.leap == LeapMode::Both;
+    } else {
+        match r.freq {
+            Freq::Daily if r.interval > 1 => {
+                d.repeat = 1;
+                d.interval = r.interval;
+            }
+            Freq::Daily => d.days = [true; 7],
+            Freq::Weekly => {
+                for (_, wd) in &r.by_day {
+                    d.days[usize::from(*wd).min(6)] = true;
+                }
+                if r.interval > 1 {
+                    d.repeat = 2;
+                    d.interval = r.interval;
+                }
+            }
+            Freq::Monthly => {
+                if let Some((n, wd)) = r.by_day.first() {
+                    d.repeat = 4;
+                    d.nth = *n;
+                    d.nth_wd = *wd;
+                } else {
+                    d.repeat = 3;
+                    d.mday = r
+                        .by_month_day
+                        .first()
+                        .copied()
+                        .unwrap_or(to_int::<i8>(al.start.d));
+                }
+            }
+            Freq::Yearly => {
+                d.repeat = 5;
+                d.month = r.by_month.first().copied().unwrap_or(al.start.m);
+                d.day = r
+                    .by_month_day
+                    .first()
+                    .map_or(al.start.d, |x| x.cast_unsigned());
+            }
+        }
+    }
+}
 
 pub fn open_alarm(app: &Shared, id: Option<&str>) {
     let today = view::today();
@@ -95,8 +157,8 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
         d.sound.clone_from(&al.sound);
         d.snooze = al.snooze;
         d.memo.clone_from(&al.memo);
-        d.skip_holidays = al.skip_holidays;
-        d.skip_next = al.skip_next.is_some();
+        d.skip.holidays = al.skip_holidays;
+        d.skip.next = al.skip_next.is_some();
         if a.settings.h24 {
             d.digits = format!("{:02}{:02}", al.hour, al.minute);
         } else {
@@ -106,63 +168,10 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
         }
         match &al.rule {
             None => d.once_after = al.start.days() - today.days(),
-            Some(r) => {
-                if let Some(c) = r.count {
-                    d.end = 2;
-                    d.count = c;
-                } else if let Some(u) = r.until {
-                    d.end = 1;
-                    d.until_after = (u.days() - today.days()).max(0);
-                }
-                if let Some(l) = &r.lunar {
-                    d.repeat = if l.month.is_some() { 6 } else { 7 };
-                    d.lmonth = l.month.unwrap_or(1);
-                    d.lday = l.day;
-                    d.leap_both = l.leap == LeapMode::Both;
-                } else {
-                    match r.freq {
-                        Freq::Daily if r.interval > 1 => {
-                            d.repeat = 1;
-                            d.interval = r.interval;
-                        }
-                        Freq::Daily => d.days = [true; 7],
-                        Freq::Weekly => {
-                            for (_, wd) in &r.by_day {
-                                d.days[usize::from(*wd).min(6)] = true;
-                            }
-                            if r.interval > 1 {
-                                d.repeat = 2;
-                                d.interval = r.interval;
-                            }
-                        }
-                        Freq::Monthly => {
-                            if let Some((n, wd)) = r.by_day.first() {
-                                d.repeat = 4;
-                                d.nth = *n;
-                                d.nth_wd = *wd;
-                            } else {
-                                d.repeat = 3;
-                                d.mday = r
-                                    .by_month_day
-                                    .first()
-                                    .copied()
-                                    .unwrap_or(to_int::<i8>(al.start.d));
-                            }
-                        }
-                        Freq::Yearly => {
-                            d.repeat = 5;
-                            d.month = r.by_month.first().copied().unwrap_or(al.start.m);
-                            d.day = r
-                                .by_month_day
-                                .first()
-                                .map_or(al.start.d, |x| x.cast_unsigned());
-                        }
-                    }
-                }
-            }
+            Some(r) => draft_from_rule(&mut d, al, r, today),
         }
     }
-    let more = d.repeat != 0 || d.memo.is_some() || d.skip_holidays || d.end != 0;
+    let more = d.repeat != 0 || d.memo.is_some() || d.skip.holidays || d.end != 0;
     app.borrow_mut().sheet = d;
     {
         let a = app.borrow();
@@ -362,200 +371,225 @@ fn nth_text(n: i8) -> String {
     }
 }
 
+/// The rows under "Repeat" that say when.
+fn repeat_rows(d: &Draft, a: &App) -> Vec<SettingRow> {
+    let lang = a.lang;
+    let wd = if lang == "ko" {
+        fmt::WEEKDAYS_KO
+    } else {
+        fmt::WEEKDAYS_EN
+    };
+    let mut rows = vec![row("repeat", "Repeat", 2, false, t(REPEATS[d.repeat]))];
+    let none = !d.days.iter().any(|x| *x);
+    match d.repeat {
+        0 if none => rows.push(row(
+            "date",
+            "Date",
+            7,
+            false,
+            &date_text(first_day(d, a).add_days(d.once_after), lang),
+        )),
+        1 => rows.push(row(
+            "interval",
+            "Every … days",
+            7,
+            false,
+            &d.interval.to_string(),
+        )),
+        2 => rows.push(row(
+            "interval",
+            "Every … weeks",
+            7,
+            false,
+            &d.interval.to_string(),
+        )),
+        3 => rows.push(row(
+            "mday",
+            "Day of the month",
+            7,
+            false,
+            &if d.mday < 0 {
+                t("Last").to_string()
+            } else {
+                d.mday.to_string()
+            },
+        )),
+        4 => {
+            rows.push(row("nth", "Which week", 7, false, &nth_text(d.nth)));
+            rows.push(row("nthwd", "Weekday", 7, false, wd[usize::from(d.nth_wd)]));
+        }
+        5 => {
+            rows.push(row("month", "Month", 7, false, &d.month.to_string()));
+            rows.push(row("day", "Day", 7, false, &d.day.to_string()));
+        }
+        6 => {
+            rows.push(row(
+                "lmonth",
+                "Lunar month",
+                7,
+                false,
+                &d.lmonth.to_string(),
+            ));
+            rows.push(row("lday", "Lunar day", 7, false, &d.lday.to_string()));
+            rows.push(row("leap", "Also in leap months", 1, d.leap_both, ""));
+        }
+        7 => {
+            rows.push(row("lday", "Lunar day", 7, false, &d.lday.to_string()));
+            rows.push(row("leap", "Also in leap months", 1, d.leap_both, ""));
+        }
+        _ => {}
+    }
+    rows
+}
+
+/// What to skip and when the repeat ends.
+fn end_rows(d: &Draft, today: Date, lang: &str) -> Vec<SettingRow> {
+    let mut rows = vec![row(
+        "holidays",
+        "Not on public holidays",
+        1,
+        d.skip.holidays,
+        "",
+    )];
+    if !d.target.is_empty() {
+        rows.push(row("skipnext", "Skip the next one", 1, d.skip.next, ""));
+    }
+    let ends = [t("Never"), t("On a date"), t("After some times")];
+    rows.push(row("end", "Ends", 2, false, ends[usize::from(d.end)]));
+    if d.end == 1 {
+        rows.push(row(
+            "until",
+            "Last day",
+            7,
+            false,
+            &date_text(today.add_days(d.until_after), lang),
+        ));
+    }
+    if d.end == 2 {
+        rows.push(row("count", "Times", 7, false, &d.count.to_string()));
+    }
+    rows
+}
+
+/// The sound, the snooze, the time zone and the memo.
+fn sound_rows(d: &Draft, a: &App) -> Vec<SettingRow> {
+    let mut rows = vec![row("", "", 0, false, "")];
+    let sound = if d.sound.is_empty() {
+        a.settings.sound.clone()
+    } else {
+        d.sound.clone()
+    };
+    rows.push(row("sound", "Sound", 2, false, t(sound_name(&sound))));
+    rows.push(row("try", "Try the sound", 6, false, ""));
+    let snooze = if d.snooze == 0 {
+        a.settings.snooze
+    } else {
+        d.snooze
+    };
+    rows.push(row(
+        "snooze",
+        "Snooze minutes",
+        7,
+        false,
+        &snooze.to_string(),
+    ));
+    let tz_name = if d.tz.is_empty() {
+        t("This PC's").to_string()
+    } else {
+        cities::name_of(&d.tz, a.lang)
+    };
+    rows.push(row("tz", "Time zone", 2, false, &tz_name));
+    rows.push(row("", "", 0, false, ""));
+    match &d.memo {
+        Some(m) => {
+            rows.push(row("memo-info", "Memo", 5, false, &memo_title(m)));
+            rows.push(row("memo-remove", "Remove the memo", 6, false, ""));
+        }
+        None => rows.push(row("memo", "Attach a memo…", 6, false, "")),
+    }
+    rows
+}
+
+/// The next five ringings, computed at once; sets the error line too.
+fn preview(d: &Draft, a: &App, today: Date) -> String {
+    let lang = a.lang;
+    match build_alarm(d, a) {
+        Ok(al) => {
+            let now = glasslet_shell::time::now_ms();
+            let tz = zone::zone(&al.tz);
+            let next: Vec<String> = al
+                .upcoming(now, 5, &a.holidays)
+                .iter()
+                .map(|(t, _)| {
+                    let p = zone::parts(*t, &tz);
+                    format!(
+                        "{} {}",
+                        fmt::day(p.date, today, lang),
+                        fmt::clock(p.h, p.m, a.settings.h24, lang)
+                    )
+                })
+                .collect();
+            a.ui.set_sheet_error("".into());
+            if next.is_empty() {
+                t("It would never ring.").to_string()
+            } else {
+                format!("{} {}", t("Next:"), next.join(", "))
+            }
+        }
+        Err(e) => {
+            a.ui.set_sheet_error(if d.digits.is_empty() {
+                "".into()
+            } else {
+                e.into()
+            });
+            String::new()
+        }
+    }
+}
+
+fn refresh_alarm(a: &App) {
+    let (d, ui) = (&a.sheet, &a.ui);
+    let (text, ampm) = alarm_time_text(d, a.settings.h24, a.lang);
+    ui.set_sheet_time(text.into());
+    ui.set_sheet_ampm(ampm.into());
+    ui.set_sheet_days(ModelRc::new(VecModel::from(d.days.to_vec())));
+    let today = view::today();
+    let mut rows = repeat_rows(d, a);
+    if d.repeat != 0 || d.days.contains(&true) {
+        rows.extend(end_rows(d, today, a.lang));
+    }
+    rows.extend(sound_rows(d, a));
+    ui.set_sheet_rows(ModelRc::new(VecModel::from(rows)));
+    ui.set_sheet_preview(preview(d, a, today).into());
+}
+
+fn refresh_timer(a: &App) {
+    let (d, ui) = (&a.sheet, &a.ui);
+    let ms = parse::keypad_duration(&d.digits);
+    ui.set_sheet_time(timer_text(&d.digits).into());
+    ui.set_sheet_ampm("".into());
+    ui.set_sheet_rows(ModelRc::new(VecModel::from(vec![row(
+        "trepeat",
+        "Start again when it ends",
+        1,
+        d.timer_repeat,
+        "",
+    )])));
+    ui.set_sheet_preview("".into());
+    ui.set_sheet_error(if ms == 0 && !d.digits.is_empty() {
+        t("Type a length").into()
+    } else {
+        "".into()
+    });
+    ui.set_sheet_more(true);
+}
+
 /// The sheet's numbers, rows and preview from the draft.
 pub fn refresh(app: &Shared) {
     let a = app.borrow();
-    let d = &a.sheet;
-    let lang = a.lang;
-    let ui = &a.ui;
-    match d.kind.as_str() {
-        "alarm" => {
-            let (text, ampm) = alarm_time_text(d, a.settings.h24, lang);
-            ui.set_sheet_time(text.into());
-            ui.set_sheet_ampm(ampm.into());
-            ui.set_sheet_days(ModelRc::new(VecModel::from(d.days.to_vec())));
-            let today = view::today();
-            let wd = if lang == "ko" {
-                fmt::WEEKDAYS_KO
-            } else {
-                fmt::WEEKDAYS_EN
-            };
-            let mut rows = vec![row("repeat", "Repeat", 2, false, t(REPEATS[d.repeat]))];
-            let none = !d.days.iter().any(|x| *x);
-            match d.repeat {
-                0 if none => rows.push(row(
-                    "date",
-                    "Date",
-                    7,
-                    false,
-                    &date_text(first_day(d, &a).add_days(d.once_after), lang),
-                )),
-                1 => rows.push(row(
-                    "interval",
-                    "Every … days",
-                    7,
-                    false,
-                    &d.interval.to_string(),
-                )),
-                2 => rows.push(row(
-                    "interval",
-                    "Every … weeks",
-                    7,
-                    false,
-                    &d.interval.to_string(),
-                )),
-                3 => rows.push(row(
-                    "mday",
-                    "Day of the month",
-                    7,
-                    false,
-                    &if d.mday < 0 {
-                        t("Last").to_string()
-                    } else {
-                        d.mday.to_string()
-                    },
-                )),
-                4 => {
-                    rows.push(row("nth", "Which week", 7, false, &nth_text(d.nth)));
-                    rows.push(row("nthwd", "Weekday", 7, false, wd[usize::from(d.nth_wd)]));
-                }
-                5 => {
-                    rows.push(row("month", "Month", 7, false, &d.month.to_string()));
-                    rows.push(row("day", "Day", 7, false, &d.day.to_string()));
-                }
-                6 => {
-                    rows.push(row(
-                        "lmonth",
-                        "Lunar month",
-                        7,
-                        false,
-                        &d.lmonth.to_string(),
-                    ));
-                    rows.push(row("lday", "Lunar day", 7, false, &d.lday.to_string()));
-                    rows.push(row("leap", "Also in leap months", 1, d.leap_both, ""));
-                }
-                7 => {
-                    rows.push(row("lday", "Lunar day", 7, false, &d.lday.to_string()));
-                    rows.push(row("leap", "Also in leap months", 1, d.leap_both, ""));
-                }
-                _ => {}
-            }
-            let repeating = d.repeat != 0 || !none;
-            if repeating {
-                rows.push(row(
-                    "holidays",
-                    "Not on public holidays",
-                    1,
-                    d.skip_holidays,
-                    "",
-                ));
-                if !d.target.is_empty() {
-                    rows.push(row("skipnext", "Skip the next one", 1, d.skip_next, ""));
-                }
-                let ends = [t("Never"), t("On a date"), t("After some times")];
-                rows.push(row("end", "Ends", 2, false, ends[usize::from(d.end)]));
-                if d.end == 1 {
-                    rows.push(row(
-                        "until",
-                        "Last day",
-                        7,
-                        false,
-                        &date_text(today.add_days(d.until_after), lang),
-                    ));
-                }
-                if d.end == 2 {
-                    rows.push(row("count", "Times", 7, false, &d.count.to_string()));
-                }
-            }
-            rows.push(row("", "", 0, false, ""));
-            let sound = if d.sound.is_empty() {
-                a.settings.sound.clone()
-            } else {
-                d.sound.clone()
-            };
-            rows.push(row("sound", "Sound", 2, false, t(sound_name(&sound))));
-            rows.push(row("try", "Try the sound", 6, false, ""));
-            let snooze = if d.snooze == 0 {
-                a.settings.snooze
-            } else {
-                d.snooze
-            };
-            rows.push(row(
-                "snooze",
-                "Snooze minutes",
-                7,
-                false,
-                &snooze.to_string(),
-            ));
-            let tz_name = if d.tz.is_empty() {
-                t("This PC's").to_string()
-            } else {
-                cities::name_of(&d.tz, lang)
-            };
-            rows.push(row("tz", "Time zone", 2, false, &tz_name));
-            rows.push(row("", "", 0, false, ""));
-            match &d.memo {
-                Some(m) => {
-                    rows.push(row("memo-info", "Memo", 5, false, &memo_title(m)));
-                    rows.push(row("memo-remove", "Remove the memo", 6, false, ""));
-                }
-                None => rows.push(row("memo", "Attach a memo…", 6, false, "")),
-            }
-            ui.set_sheet_rows(ModelRc::new(VecModel::from(rows)));
-            // The next five, computed at once.
-            let preview = match build_alarm(d, &a) {
-                Ok(al) => {
-                    let now = glasslet_shell::time::now_ms();
-                    let tz = zone::zone(&al.tz);
-                    let next: Vec<String> = al
-                        .upcoming(now, 5, &a.holidays)
-                        .iter()
-                        .map(|(t, _)| {
-                            let p = zone::parts(*t, &tz);
-                            format!(
-                                "{} {}",
-                                fmt::day(p.date, today, lang),
-                                fmt::clock(p.h, p.m, a.settings.h24, lang)
-                            )
-                        })
-                        .collect();
-                    ui.set_sheet_error("".into());
-                    if next.is_empty() {
-                        t("It would never ring.").to_string()
-                    } else {
-                        format!("{} {}", t("Next:"), next.join(", "))
-                    }
-                }
-                Err(e) => {
-                    ui.set_sheet_error(if d.digits.is_empty() {
-                        "".into()
-                    } else {
-                        e.into()
-                    });
-                    String::new()
-                }
-            };
-            ui.set_sheet_preview(preview.into());
-        }
-        "timer" => {
-            let ms = parse::keypad_duration(&d.digits);
-            ui.set_sheet_time(timer_text(&d.digits).into());
-            ui.set_sheet_ampm("".into());
-            ui.set_sheet_rows(ModelRc::new(VecModel::from(vec![row(
-                "trepeat",
-                "Start again when it ends",
-                1,
-                d.timer_repeat,
-                "",
-            )])));
-            ui.set_sheet_preview("".into());
-            ui.set_sheet_error(if ms == 0 && !d.digits.is_empty() {
-                t("Type a length").into()
-            } else {
-                "".into()
-            });
-            ui.set_sheet_more(true);
-        }
+    match a.sheet.kind.as_str() {
+        "alarm" => refresh_alarm(&a),
+        "timer" => refresh_timer(&a),
         _ => {}
     }
 }
@@ -625,12 +659,12 @@ fn memo_title(id: &str) -> String {
 /// ahead, else tomorrow.
 fn first_day(d: &Draft, a: &App) -> Date {
     let today = view::today();
-    let Some((h, m)) = draft_time(d, a.settings.h24) else {
+    let Some((hour, minute)) = draft_time(d, a.settings.h24) else {
         return today;
     };
     let now = glasslet_shell::time::now_ms();
     let tz = zone::zone(&d.tz);
-    match zone::instant(today, h, m, &tz) {
+    match zone::instant(today, hour, minute, &tz) {
         Some(t) if t > now => today,
         _ => today.add_days(1),
     }
@@ -647,13 +681,10 @@ fn draft_time(d: &Draft, h24: bool) -> Option<(u8, u8)> {
     Some(((h % 12) + if d.pm { 12 } else { 0 }, m))
 }
 
-/// The alarm the draft describes.
-fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
-    let (h, m) = draft_time(d, a.settings.h24).ok_or_else(|| t("Not a time of day").to_string())?;
-    let today = view::today();
+/// The repeat rule the draft describes; None rings once.
+fn draft_rule(d: &Draft, today: Date) -> Option<Rule> {
     let none = !d.days.iter().any(|x| *x);
-    let mut start = d.start.unwrap_or(today);
-    let mut rule = match d.repeat {
+    match d.repeat {
         0 if none => None,
         0 => {
             let days: Vec<u8> = (0..7u8).filter(|i| d.days[usize::from(*i)]).collect();
@@ -715,7 +746,16 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
             Some(r)
         }
         _ => None,
-    };
+    }
+}
+
+/// The alarm the draft describes.
+fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
+    let (hour, minute) =
+        draft_time(d, a.settings.h24).ok_or_else(|| t("Not a time of day").to_string())?;
+    let today = view::today();
+    let mut start = d.start.unwrap_or(today);
+    let mut rule = draft_rule(d, today);
     if let Some(r) = rule.as_mut() {
         match d.end {
             1 => r.until = Some(today.add_days(d.until_after)),
@@ -736,11 +776,11 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
     } else {
         d.target.clone()
     };
-    let mut al = Alarm::new(id, h, m, start);
+    let mut al = Alarm::new(id, hour, minute, start);
     al.label = a.ui.get_sheet_label().trim().to_string();
     al.tz.clone_from(&d.tz);
     al.rule = rule;
-    al.skip_holidays = d.skip_holidays && al.rule.is_some();
+    al.skip_holidays = d.skip.holidays && al.rule.is_some();
     al.sound.clone_from(&d.sound);
     al.snooze = d.snooze;
     al.memo.clone_from(&d.memo);
@@ -749,7 +789,7 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
     } else {
         d.created
     };
-    if d.skip_next && al.rule.is_some() {
+    if d.skip.next && al.rule.is_some() {
         let now = glasslet_shell::time::now_ms();
         let mut probe = al.clone();
         probe.skip_next = None;
@@ -805,125 +845,141 @@ fn step_i(v: i64, by: i64, lo: i64, hi: i64) -> i64 {
     }
 }
 
+/// Eight kinds: a list to pick from, not eight presses.
+fn pick_repeat(app: &Shared) {
+    let cur = app.borrow().sheet.repeat;
+    let items: Vec<MenuEntry> = REPEATS
+        .iter()
+        .enumerate()
+        .map(|(i, r)| MenuEntry {
+            id: format!("repeat:={i}").into(),
+            label: format!("{}{}", if i == cur { "✓ " } else { "" }, t(r)).into(),
+            ..Default::default()
+        })
+        .collect();
+    let w = app
+        .borrow()
+        .ui
+        .window()
+        .size()
+        .to_logical(app.borrow().ui.window().scale_factor())
+        .width;
+    menus::popup(app, "sheet", "", items, (w / 2.0 - 90.0).max(8.0), 120.0);
+}
+
+fn try_sound(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let s = if a.sheet.sound.is_empty() {
+        a.settings.sound.clone()
+    } else {
+        a.sheet.sound.clone()
+    };
+    let (dir, vol) = (a.paths.state.clone(), a.settings.volume);
+    a.player.preview(&dir, &s, vol);
+    if a.player.silent {
+        a.toast(t("Sounds are off in this test run"), 0, "");
+    }
+}
+
+/// One press on a row of the draft; false when no row has that id.
+fn change(
+    d: &mut Draft,
+    key: &str,
+    arg: &str,
+    by: i64,
+    world: &[String],
+    snooze_default: u32,
+) -> bool {
+    match key {
+        "repeat" => {
+            d.repeat = arg
+                .strip_prefix('=')
+                .and_then(|i| i.parse().ok())
+                .unwrap_or(d.repeat + 1)
+                % REPEATS.len();
+        }
+        "interval" => d.interval = to_int::<u32>(step_i(i64::from(d.interval), by, 1, 99)),
+        "mday" => {
+            // 1 … 31, then "last" (-1).
+            let v = if d.mday < 0 { 32 } else { i64::from(d.mday) };
+            let n = step_i(v, by, 1, 32);
+            d.mday = if n == 32 { -1 } else { to_int::<i8>(n) };
+        }
+        "nth" => {
+            let v = if d.nth < 0 { 6 } else { i64::from(d.nth) };
+            let n = step_i(v, by, 1, 6);
+            d.nth = if n == 6 { -1 } else { to_int::<i8>(n) };
+        }
+        "nthwd" => d.nth_wd = to_int::<u8>(step_i(i64::from(d.nth_wd), by, 0, 6)),
+        "month" => d.month = to_int::<u8>(step_i(i64::from(d.month), by, 1, 12)),
+        "day" => d.day = to_int::<u8>(step_i(i64::from(d.day), by, 1, 31)),
+        "lmonth" => d.lmonth = to_int::<u8>(step_i(i64::from(d.lmonth), by, 1, 12)),
+        "lday" => d.lday = to_int::<u8>(step_i(i64::from(d.lday), by, 1, 30)),
+        "leap" => d.leap_both = !d.leap_both,
+        "date" => d.once_after = (d.once_after + by).max(0),
+        "holidays" => d.skip.holidays = !d.skip.holidays,
+        "skipnext" => d.skip.next = !d.skip.next,
+        "end" => d.end = (d.end + 1) % 3,
+        "until" => d.until_after = (d.until_after + by).max(0),
+        "count" => d.count = to_int::<u32>(step_i(i64::from(d.count), by, 1, 999)),
+        "sound" => {
+            let cur = glasslet_clock_core::alarm::SOUNDS
+                .iter()
+                .position(|s| *s == d.sound)
+                .map_or(0, |i| i + 1);
+            let next = (cur + 1) % (glasslet_clock_core::alarm::SOUNDS.len() + 1);
+            d.sound = if next == 0 {
+                String::new()
+            } else {
+                glasslet_clock_core::alarm::SOUNDS[next - 1].into()
+            };
+        }
+        "snooze" => {
+            let v = if d.snooze == 0 {
+                snooze_default
+            } else {
+                d.snooze
+            };
+            d.snooze = to_int::<u32>(step_i(i64::from(v), by, 1, 60));
+        }
+        "tz" => {
+            // This PC's zone, then each world clock's.
+            let i = world.iter().position(|z| *z == d.tz).map_or(0, |i| i + 1);
+            let n = (i + 1) % (world.len() + 1);
+            d.tz = if n == 0 {
+                String::new()
+            } else {
+                world[n - 1].clone()
+            };
+        }
+        "memo-remove" => d.memo = None,
+        "trepeat" => d.timer_repeat = !d.timer_repeat,
+        _ => return false,
+    }
+    true
+}
+
 pub fn chose(app: &Shared, id: &str) {
     let (key, arg) = id.split_once(':').map_or((id, ""), |(k, v)| (k, v));
     let by: i64 = arg.trim_start_matches('+').parse().unwrap_or(1);
     match key {
         "memo" => return open_memo_pick(app),
-        // Eight kinds: a list to pick from, not eight presses.
-        "repeat" if arg.is_empty() => {
-            let cur = app.borrow().sheet.repeat;
-            let items: Vec<MenuEntry> = REPEATS
-                .iter()
-                .enumerate()
-                .map(|(i, r)| MenuEntry {
-                    id: format!("repeat:={i}").into(),
-                    label: format!("{}{}", if i == cur { "✓ " } else { "" }, t(r)).into(),
-                    ..Default::default()
-                })
-                .collect();
-            let w = app
-                .borrow()
-                .ui
-                .window()
-                .size()
-                .to_logical(app.borrow().ui.window().scale_factor())
-                .width;
-            menus::popup(app, "sheet", "", items, (w / 2.0 - 90.0).max(8.0), 120.0);
-            return;
-        }
+        "repeat" if arg.is_empty() => return pick_repeat(app),
         "delete" => {
             let id = app.borrow().sheet.target.clone();
             close(app);
             view::delete_alarms(app, &[id]);
             return;
         }
-        "try" => {
-            let mut a = app.borrow_mut();
-            let s = if a.sheet.sound.is_empty() {
-                a.settings.sound.clone()
-            } else {
-                a.sheet.sound.clone()
-            };
-            let (dir, vol) = (a.paths.state.clone(), a.settings.volume);
-            a.player.preview(&dir, &s, vol);
-            if a.player.silent {
-                a.toast(t("Sounds are off in this test run"), 0, "");
-            }
-            return;
-        }
+        "try" => return try_sound(app),
         _ => {}
     }
     {
         let mut a = app.borrow_mut();
         let world = a.world.clone();
         let snooze_default = a.settings.snooze;
-        let d = &mut a.sheet;
-        match key {
-            "repeat" => {
-                d.repeat = arg
-                    .strip_prefix('=')
-                    .and_then(|i| i.parse().ok())
-                    .unwrap_or(d.repeat + 1)
-                    % REPEATS.len();
-            }
-            "interval" => d.interval = to_int::<u32>(step_i(i64::from(d.interval), by, 1, 99)),
-            "mday" => {
-                // 1 … 31, then "last" (-1).
-                let v = if d.mday < 0 { 32 } else { i64::from(d.mday) };
-                let n = step_i(v, by, 1, 32);
-                d.mday = if n == 32 { -1 } else { to_int::<i8>(n) };
-            }
-            "nth" => {
-                let v = if d.nth < 0 { 6 } else { i64::from(d.nth) };
-                let n = step_i(v, by, 1, 6);
-                d.nth = if n == 6 { -1 } else { to_int::<i8>(n) };
-            }
-            "nthwd" => d.nth_wd = to_int::<u8>(step_i(i64::from(d.nth_wd), by, 0, 6)),
-            "month" => d.month = to_int::<u8>(step_i(i64::from(d.month), by, 1, 12)),
-            "day" => d.day = to_int::<u8>(step_i(i64::from(d.day), by, 1, 31)),
-            "lmonth" => d.lmonth = to_int::<u8>(step_i(i64::from(d.lmonth), by, 1, 12)),
-            "lday" => d.lday = to_int::<u8>(step_i(i64::from(d.lday), by, 1, 30)),
-            "leap" => d.leap_both = !d.leap_both,
-            "date" => d.once_after = (d.once_after + by).max(0),
-            "holidays" => d.skip_holidays = !d.skip_holidays,
-            "skipnext" => d.skip_next = !d.skip_next,
-            "end" => d.end = (d.end + 1) % 3,
-            "until" => d.until_after = (d.until_after + by).max(0),
-            "count" => d.count = to_int::<u32>(step_i(i64::from(d.count), by, 1, 999)),
-            "sound" => {
-                let cur = glasslet_clock_core::alarm::SOUNDS
-                    .iter()
-                    .position(|s| *s == d.sound)
-                    .map_or(0, |i| i + 1);
-                let next = (cur + 1) % (glasslet_clock_core::alarm::SOUNDS.len() + 1);
-                d.sound = if next == 0 {
-                    String::new()
-                } else {
-                    glasslet_clock_core::alarm::SOUNDS[next - 1].into()
-                };
-            }
-            "snooze" => {
-                let v = if d.snooze == 0 {
-                    snooze_default
-                } else {
-                    d.snooze
-                };
-                d.snooze = to_int::<u32>(step_i(i64::from(v), by, 1, 60));
-            }
-            "tz" => {
-                // This PC's zone, then each world clock's.
-                let i = world.iter().position(|z| *z == d.tz).map_or(0, |i| i + 1);
-                let n = (i + 1) % (world.len() + 1);
-                d.tz = if n == 0 {
-                    String::new()
-                } else {
-                    world[n - 1].clone()
-                };
-            }
-            "memo-remove" => d.memo = None,
-            "trepeat" => d.timer_repeat = !d.timer_repeat,
-            _ => return,
+        if !change(&mut a.sheet, key, arg, by, &world, snooze_default) {
+            return;
         }
     }
     refresh(app);

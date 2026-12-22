@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::cli::{
     CliError, CliResult, GlobalOpts, is_flag, is_help, print_out, read_stdin_all,
-    read_stdin_if_piped,
+    read_stdin_if_piped, value_after,
 };
 
 const SETTINGS: &str = "settings.json";
@@ -78,7 +78,10 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "radix" | "base" => run_radix(&args[1..], opts),
         "history" | "hist" => run_history(&args[1..], opts),
         "memory" | "mem" => run_memory(&args[1..], opts),
-        "functions" | "fn" => run_functions(&args[1..], opts),
+        "functions" | "fn" => {
+            run_functions(&args[1..], opts);
+            Ok(())
+        }
         _ => run_eval(args, opts),
     }
 }
@@ -251,17 +254,23 @@ fn format_output(
 
 // ---- calc eval -----------------------------------------------------------
 
-fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    let mut save = false;
-    let mut memo = String::new();
-    let mut places: Option<u32> = None;
-    let mut use_format = false;
-    let mut current_override: Option<String> = None;
-    let mut memory_override: Option<String> = None;
-    let mut lines_mode = false;
-    let mut expr_parts: Vec<String> = Vec::new();
-    let mut passthrough = false;
+/// The options of `calc eval`.
+#[derive(Default)]
+struct EvalArgs {
+    save: bool,
+    memo: String,
+    places: Option<u32>,
+    use_format: bool,
+    current: Option<String>,
+    memory: Option<String>,
+    lines: bool,
+    expr: Vec<String>,
+}
 
+/// None when help was asked for (and printed).
+fn eval_args(args: &[String]) -> CliResult<Option<EvalArgs>> {
+    let mut o = EvalArgs::default();
+    let mut passthrough = false;
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -272,82 +281,81 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
         if !passthrough && is_help(a) {
             println!("{CALC_HELP}");
-            return Ok(());
+            return Ok(None);
         }
         if !passthrough && is_flag(a) && !looks_like_negative_expr(a) {
             match a.as_str() {
-                "-s" | "--save" => save = true,
+                "-s" | "--save" => o.save = true,
                 "-m" | "--memo" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--memo requires text"))?;
-                    memo.clone_from(v);
-                    save = true;
+                    o.memo
+                        .clone_from(value_after(args, i, "--memo requires text")?);
+                    o.save = true;
                     i += 1;
                 }
                 "--places" | "--precision" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--places requires a number"))?;
-                    places = Some(
-                        v.parse::<u32>()
-                            .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?,
-                    );
+                    o.places = Some(places_after(args, i)?);
                     i += 1;
                 }
-                "--format" => use_format = true,
+                "--format" => o.use_format = true,
                 "--current" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--current requires a number"))?;
-                    current_override = Some(v.clone());
+                    o.current = Some(value_after(args, i, "--current requires a number")?.clone());
                     i += 1;
                 }
                 "--memory" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--memory requires a number"))?;
-                    memory_override = Some(v.clone());
+                    o.memory = Some(value_after(args, i, "--memory requires a number")?.clone());
                     i += 1;
                 }
-                "--lines" => lines_mode = true,
+                "--lines" => o.lines = true,
                 _ => return Err(CliError::usage(format!("Unknown option for calc: {a}"))),
             }
         } else {
-            expr_parts.push(a.clone());
+            o.expr.push(a.clone());
         }
         i += 1;
     }
+    Ok(Some(o))
+}
 
-    let raw_input = if expr_parts.is_empty() {
+/// The number after `--places` at `i`.
+fn places_after(args: &[String], i: usize) -> CliResult<u32> {
+    let v = value_after(args, i, "--places requires a number")?;
+    v.parse::<u32>()
+        .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))
+}
+
+fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let Some(o) = eval_args(args)? else {
+        return Ok(());
+    };
+    let raw_input = if o.expr.is_empty() {
         read_stdin_if_piped()?.ok_or_else(|| {
             CliError::usage("Missing expression (pass an expression or pipe via stdin)")
         })?
-    } else if expr_parts.len() == 1 && expr_parts[0] == "-" {
+    } else if o.expr.len() == 1 && o.expr[0] == "-" {
         read_stdin_all()?
     } else {
-        expr_parts.join(" ")
+        o.expr.join(" ")
     };
 
     let dir = calc_dir(opts)?;
     let prefs = load_prefs(&dir);
-    let current = match current_override {
-        Some(s) => parse_decimal(&s, "current value")?,
+    let current = match &o.current {
+        Some(s) => parse_decimal(s, "current value")?,
         None => prefs
             .current
             .as_deref()
             .and_then(|s| BigDecimal::from_str(s).ok())
             .unwrap_or_default(),
     };
-    let memory = match memory_override {
-        Some(s) => Some(parse_decimal(&s, "memory value")?),
+    let memory = match &o.memory {
+        Some(s) => Some(parse_decimal(s, "memory value")?),
         None => prefs
             .memory
             .as_deref()
             .and_then(|s| BigDecimal::from_str(s).ok()),
     };
 
-    if lines_mode {
+    if o.lines {
         let mut results_json = Vec::new();
         let mut plain_lines = Vec::new();
         let mut cur = current;
@@ -360,18 +368,7 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 current: &cur,
                 memory: memory.as_ref(),
             };
-            let val = formula::evaluate(expr, &scope).map_err(|e| CliError::err(e.to_string()))?;
-            let exact = glasslet_calc_core::plain_number(&val);
-            let shown = format_output(&exact, places, use_format, prefs.format);
-            let mut item = json!({ "expression": expr, "result": exact });
-            if places.is_some() || use_format {
-                item["formatted"] = json!(shown);
-            }
-            if save {
-                let id = append_formula_record(&dir, expr, &exact, &memo)?;
-                item["saved"] = json!(true);
-                item["id"] = json!(id);
-            }
+            let (val, item, shown) = eval_one(&dir, expr, &scope, &o, prefs.format)?;
             cur = val;
             results_json.push(item);
             plain_lines.push(shown);
@@ -388,24 +385,36 @@ fn run_eval(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         current: &current,
         memory: memory.as_ref(),
     };
-    let val = formula::evaluate(expr, &scope).map_err(|e| CliError::err(e.to_string()))?;
-    let exact = glasslet_calc_core::plain_number(&val);
-    let shown = format_output(&exact, places, use_format, prefs.format);
+    let (_, out, shown) = eval_one(&dir, expr, &scope, &o, prefs.format)?;
+    print_out(opts, &out, &shown);
+    Ok(())
+}
 
+/// One expression worked out, and saved when asked: its value, its JSON and
+/// the text to show.
+fn eval_one(
+    dir: &Path,
+    expr: &str,
+    scope: &Scope,
+    o: &EvalArgs,
+    format: NumberFormat,
+) -> CliResult<(BigDecimal, Value, String)> {
+    let val = formula::evaluate(expr, scope).map_err(|e| CliError::err(e.to_string()))?;
+    let exact = glasslet_calc_core::plain_number(&val);
+    let shown = format_output(&exact, o.places, o.use_format, format);
     let mut out = json!({
         "expression": expr,
         "result": exact,
     });
-    if places.is_some() || use_format {
+    if o.places.is_some() || o.use_format {
         out["formatted"] = json!(shown);
     }
-    if save {
-        let id = append_formula_record(&dir, expr, &exact, &memo)?;
+    if o.save {
+        let id = append_formula_record(dir, expr, &exact, &o.memo)?;
         out["saved"] = json!(true);
         out["id"] = json!(id);
     }
-    print_out(opts, &out, &shown);
-    Ok(())
+    Ok((val, out, shown))
 }
 
 fn append_formula_record(dir: &Path, expr: &str, result: &str, memo: &str) -> CliResult<u64> {
@@ -734,15 +743,23 @@ fn run_currency_list(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     Ok(())
 }
 
-fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+/// The options of `calc cur`.
+#[derive(Default)]
+struct CurArgs {
+    /// `--update` without `--offline`.
+    fetch: bool,
+    places: Option<u32>,
+    use_format: bool,
+    show_symbol: bool,
+    pos: Vec<String>,
+}
+
+/// None when help was asked for (and printed).
+fn currency_args(args: &[String]) -> CliResult<Option<CurArgs>> {
+    let mut o = CurArgs::default();
     let mut update = false;
     let mut offline = false;
-    let mut places: Option<u32> = None;
-    let mut use_format = false;
-    let mut show_symbol = false;
-    let mut pos: Vec<String> = Vec::new();
     let mut passthrough = false;
-
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -753,33 +770,34 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
         if !passthrough && is_help(a) {
             println!("{CUR_HELP}");
-            return Ok(());
+            return Ok(None);
         }
         if !passthrough && is_flag(a) {
             match a.as_str() {
                 "--update" => update = true,
                 "--offline" => offline = true,
                 "--places" | "--precision" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--places requires a number"))?;
-                    places = Some(
-                        v.parse::<u32>()
-                            .map_err(|_| CliError::usage(format!("Invalid --places: '{v}'")))?,
-                    );
+                    o.places = Some(places_after(args, i)?);
                     i += 1;
                 }
-                "--format" => use_format = true,
-                "--symbol" => show_symbol = true,
+                "--format" => o.use_format = true,
+                "--symbol" => o.show_symbol = true,
                 _ => return Err(CliError::usage(format!("Unknown option for calc cur: {a}"))),
             }
         } else {
-            pos.push(a.clone());
+            o.pos.push(a.clone());
         }
         i += 1;
     }
+    o.fetch = update && !offline;
+    Ok(Some(o))
+}
 
-    let (val_str, from_raw, to_raw) = match pos.as_slice() {
+fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let Some(o) = currency_args(args)? else {
+        return Ok(());
+    };
+    let (val_str, from_raw, to_raw) = match o.pos.as_slice() {
         [v, f, t] if v == "-" => (read_stdin_all()?, f.as_str(), t.as_str()),
         [v, f, t] => (v.clone(), f.as_str(), t.as_str()),
         [f, t] => {
@@ -806,7 +824,7 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     };
 
     let dir = calc_dir(opts)?;
-    let (rates, source) = if update && !offline {
+    let (rates, source) = if o.fetch {
         let r = fetch_rates_sync()?;
         let _ = save_rates(&dir, &r);
         (r, "fetched")
@@ -823,8 +841,8 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let exact = glasslet_calc_core::plain_number(&converted);
     let rate_str = glasslet_calc_core::plain_number(&unit_rate);
     let prefs = load_prefs(&dir);
-    let shown = format_output(&exact, places, use_format, prefs.format);
-    let plain = if show_symbol {
+    let shown = format_output(&exact, o.places, o.use_format, prefs.format);
+    let plain = if o.show_symbol {
         format!("{to_sym}{shown}")
     } else {
         shown.clone()
@@ -852,7 +870,7 @@ fn run_currency_convert(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             );
         }
     }
-    if places.is_some() || use_format {
+    if o.places.is_some() || o.use_format {
         out["formatted"] = json!(shown);
     }
     print_out(opts, &out, &plain);
@@ -942,23 +960,42 @@ fn mark_radix(text: &str, base: u32, prefix: bool, suffix: bool) -> String {
     }
 }
 
-fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    if args.first().is_some_and(|a| is_help(a)) {
-        println!("{RADIX_HELP}");
-        return Ok(());
-    }
-    if args.first().is_some_and(|a| a == "bit") {
-        return run_radix_bit(&args[1..], opts);
-    }
+/// The options of `calc radix` and `calc radix bit`.
+struct RadixArgs {
+    from: Option<u32>,
+    to: Option<u32>,
+    show_all: bool,
+    word_size: u32,
+    prefix: bool,
+    suffix: bool,
+    pos: Vec<String>,
+}
 
-    let mut from_base: Option<u32> = None;
-    let mut to_base: Option<u32> = None;
-    let mut show_all = false;
-    let mut prefix = false;
-    let mut suffix = false;
-    let mut pos: Vec<String> = Vec::new();
+impl Default for RadixArgs {
+    fn default() -> Self {
+        Self {
+            from: None,
+            to: None,
+            show_all: false,
+            word_size: 32,
+            prefix: false,
+            suffix: false,
+            pos: Vec::new(),
+        }
+    }
+}
+
+impl RadixArgs {
+    /// `n` in `base`, with the prefix or suffix asked for.
+    fn text(&self, n: &BigDecimal, base: u32) -> String {
+        mark_radix(&radix::to_radix(n, base), base, self.prefix, self.suffix)
+    }
+}
+
+/// None when help was asked for (and printed).
+fn radix_args(args: &[String]) -> CliResult<Option<RadixArgs>> {
+    let mut o = RadixArgs::default();
     let mut passthrough = false;
-
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -969,27 +1006,21 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
         if !passthrough && is_help(a) {
             println!("{RADIX_HELP}");
-            return Ok(());
+            return Ok(None);
         }
         if !passthrough && is_flag(a) && !looks_like_negative_radix(a) {
             match a.as_str() {
                 "-f" | "--from" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--from requires a base"))?;
-                    from_base = Some(parse_base(v)?);
+                    o.from = Some(parse_base(value_after(args, i, "--from requires a base")?)?);
                     i += 1;
                 }
                 "-t" | "--to" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--to requires a base"))?;
-                    to_base = Some(parse_base(v)?);
+                    o.to = Some(parse_base(value_after(args, i, "--to requires a base")?)?);
                     i += 1;
                 }
-                "--all" => show_all = true,
-                "--prefix" => prefix = true,
-                "--suffix" => suffix = true,
+                "--all" => o.show_all = true,
+                "--prefix" => o.prefix = true,
+                "--suffix" => o.suffix = true,
                 _ => {
                     return Err(CliError::usage(format!(
                         "Unknown option for calc radix: {a}"
@@ -997,12 +1028,26 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 }
             }
         } else {
-            pos.push(a.clone());
+            o.pos.push(a.clone());
         }
         i += 1;
     }
+    Ok(Some(o))
+}
 
-    let raw = match pos.as_slice() {
+fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    if args.first().is_some_and(|a| is_help(a)) {
+        println!("{RADIX_HELP}");
+        return Ok(());
+    }
+    if args.first().is_some_and(|a| a == "bit") {
+        return run_radix_bit(&args[1..], opts);
+    }
+    let Some(o) = radix_args(args)? else {
+        return Ok(());
+    };
+
+    let raw = match o.pos.as_slice() {
         [v] if v == "-" => read_stdin_all()?,
         [v] => v.clone(),
         [] => read_stdin_if_piped()?.ok_or_else(|| {
@@ -1016,16 +1061,16 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     };
 
     let raw_trimmed = raw.trim();
-    let (base, stripped) = detect_and_strip_radix(raw_trimmed, from_base);
+    let (base, stripped) = detect_and_strip_radix(raw_trimmed, o.from);
     let decimal = radix::from_radix(&stripped, base).map_err(|_| {
         CliError::usage(format!("'{raw_trimmed}' is not a valid base-{base} number"))
     })?;
 
-    if show_all || to_base.is_none() {
-        let bin = mark_radix(&radix::to_radix(&decimal, 2), 2, prefix, suffix);
-        let oct = mark_radix(&radix::to_radix(&decimal, 8), 8, prefix, suffix);
-        let dec = mark_radix(&radix::to_radix(&decimal, 10), 10, prefix, suffix);
-        let hex = mark_radix(&radix::to_radix(&decimal, 16), 16, prefix, suffix);
+    let Some(target) = o.to.filter(|_| !o.show_all) else {
+        let bin = o.text(&decimal, 2);
+        let oct = o.text(&decimal, 8);
+        let dec = o.text(&decimal, 10);
+        let hex = o.text(&decimal, 16);
         let out = json!({
             "input": raw_trimmed,
             "from": base,
@@ -1037,10 +1082,9 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         let plain = format!("bin: {bin}\noct: {oct}\ndec: {dec}\nhex: {hex}");
         print_out(opts, &out, &plain);
         return Ok(());
-    }
+    };
 
-    let target = to_base.unwrap();
-    let converted = mark_radix(&radix::to_radix(&decimal, target), target, prefix, suffix);
+    let converted = o.text(&decimal, target);
     let out = json!({
         "input": raw_trimmed,
         "from": base,
@@ -1052,15 +1096,10 @@ fn run_radix(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     Ok(())
 }
 
-fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    let mut from_base: Option<u32> = None;
-    let mut to_base: Option<u32> = None;
-    let mut word_size: u32 = 32;
-    let mut prefix = false;
-    let mut suffix = false;
-    let mut pos: Vec<String> = Vec::new();
+/// None when help was asked for (and printed).
+fn radix_bit_args(args: &[String]) -> CliResult<Option<RadixArgs>> {
+    let mut o = RadixArgs::default();
     let mut passthrough = false;
-
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -1071,41 +1110,33 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         }
         if !passthrough && is_help(a) {
             println!("{RADIX_HELP}");
-            return Ok(());
+            return Ok(None);
         }
         if !passthrough && is_flag(a) && !looks_like_negative_radix(a) {
             match a.as_str() {
                 "-f" | "--from" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--from requires a base"))?;
-                    from_base = Some(parse_base(v)?);
+                    o.from = Some(parse_base(value_after(args, i, "--from requires a base")?)?);
                     i += 1;
                 }
                 "-t" | "--to" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--to requires a base"))?;
-                    to_base = Some(parse_base(v)?);
+                    o.to = Some(parse_base(value_after(args, i, "--to requires a base")?)?);
                     i += 1;
                 }
                 "-w" | "--word" => {
-                    let v = args
-                        .get(i + 1)
-                        .ok_or_else(|| CliError::usage("--word requires a bit width"))?;
-                    let w: u32 = v
+                    let v = value_after(args, i, "--word requires a bit width")?;
+                    let size: u32 = v
                         .parse()
                         .map_err(|_| CliError::usage(format!("Invalid --word: '{v}'")))?;
-                    if !radix::WORD_SIZES.contains(&w) {
+                    if !radix::WORD_SIZES.contains(&size) {
                         return Err(CliError::usage(
                             "Word size must be one of 0, 4, 8, 16, 32, 64",
                         ));
                     }
-                    word_size = w;
+                    o.word_size = size;
                     i += 1;
                 }
-                "--prefix" => prefix = true,
-                "--suffix" => suffix = true,
+                "--prefix" => o.prefix = true,
+                "--suffix" => o.suffix = true,
                 _ => {
                     return Err(CliError::usage(format!(
                         "Unknown option for calc radix bit: {a}"
@@ -1113,18 +1144,25 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                 }
             }
         } else {
-            pos.push(a.clone());
+            o.pos.push(a.clone());
         }
         i += 1;
     }
+    Ok(Some(o))
+}
 
+fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+    let Some(o) = radix_bit_args(args)? else {
+        return Ok(());
+    };
+    let pos = &o.pos;
     let op_str = pos
         .first()
         .ok_or_else(|| CliError::usage("Usage: glasslet-cli calc radix bit <OP> <A> [B]"))?
         .to_lowercase();
 
     let parse_arg = |raw: &str| -> CliResult<(u32, BigDecimal)> {
-        let (b, stripped) = detect_and_strip_radix(raw, from_base);
+        let (b, stripped) = detect_and_strip_radix(raw, o.from);
         let d = radix::from_radix(&stripped, b)
             .map_err(|_| CliError::usage(format!("'{raw}' is not a valid base-{b} number")))?;
         Ok((b, d))
@@ -1137,7 +1175,7 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             ));
         }
         let (b, a) = parse_arg(&pos[1])?;
-        (radix::bit_not(&a, word_size), b)
+        (radix::bit_not(&a, o.word_size), b)
     } else {
         let op = match op_str.as_str() {
             "and" => BitOp::And,
@@ -1162,20 +1200,15 @@ fn run_radix_bit(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         let (ba, a) = parse_arg(&pos[1])?;
         let (_, b) = parse_arg(&pos[2])?;
         let r =
-            radix::bit_binary(op, &a, &b, word_size).map_err(|e| CliError::err(e.to_string()))?;
+            radix::bit_binary(op, &a, &b, o.word_size).map_err(|e| CliError::err(e.to_string()))?;
         (r, ba)
     };
 
-    let target = to_base.unwrap_or(default_to);
-    let formatted = mark_radix(
-        &radix::to_radix(&result_dec, target),
-        target,
-        prefix,
-        suffix,
-    );
+    let target = o.to.unwrap_or(default_to);
+    let formatted = o.text(&result_dec, target);
     let out = json!({
         "op": op_str,
-        "wordSize": word_size,
+        "wordSize": o.word_size,
         "to": target,
         "result": formatted,
         "decimal": radix::to_radix(&result_dec, 10),
@@ -1741,10 +1774,10 @@ fn run_memory(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 
 // ---- calc functions ------------------------------------------------------
 
-fn run_functions(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
+fn run_functions(args: &[String], opts: &GlobalOpts) {
     if args.first().is_some_and(|a| is_help(a)) {
         println!("Usage: glasslet-cli calc functions [--json]");
-        return Ok(());
+        return;
     }
     let fns: Vec<Value> = formula::FUNCTIONS
         .iter()
@@ -1769,5 +1802,4 @@ fn run_functions(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         &json!({ "functions": fns, "constants": consts }),
         &lines.join("\n"),
     );
-    Ok(())
 }

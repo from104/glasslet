@@ -209,12 +209,16 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
 /// Tab, Shift+Tab in a title field: the row goes under the task above, or
 /// back to the top level, and typing goes on.
 fn edit_indent(app: &Shared, row: &str, text: &str, deeper: bool) {
+    let draft = app.borrow().draft.clone().filter(|d| d.id == row);
+    // A late key of a field that is no longer the open one.
+    if draft.is_none() && app.borrow().edit.as_deref() != Some(row) {
+        return;
+    }
     if !can_indent(app) {
         return;
     }
     // A field drawn anew by the move starts from what was typed.
     app.borrow_mut().edit_live = Some((row.to_string(), text.to_string()));
-    let draft = app.borrow().draft.clone().filter(|d| d.id == row);
     if let Some(mut d) = draft {
         let to = {
             let a = app.borrow();
@@ -235,9 +239,6 @@ fn edit_indent(app: &Shared, row: &str, text: &str, deeper: bool) {
         app.borrow_mut().draft = Some(d);
         view::refresh(app);
     } else {
-        if app.borrow().edit.as_deref() != Some(row) {
-            return;
-        }
         let ids = [row.to_string()];
         let moved = indent_ops(&app.borrow(), &ids, deeper);
         if moved.is_empty() {

@@ -23,7 +23,7 @@ pub struct SettingsFile {
 #[derive(Debug, Default)]
 struct Disk {
     seen: Option<SystemTime>,
-    /// Its text then (the base of a save's merge).
+    /// What the app's settings were then (the base of a save's merge).
     base: String,
     /// A save took outside changes in: [`SettingsFile::changed`] says so.
     pending: bool,
@@ -86,7 +86,7 @@ fn write(path: &Path, disk: &Mutex<Disk>, mine: &str) -> std::io::Result<()> {
         .ok()
         .flatten();
     let mut d = lock(disk);
-    let text = if paths::mtime(path) != d.seen
+    let text = if (d.pending || paths::mtime(path) != d.seen)
         && let Ok(there) = std::fs::read_to_string(path)
         && there != d.base
     {
@@ -96,8 +96,10 @@ fn write(path: &Path, disk: &Mutex<Disk>, mine: &str) -> std::io::Result<()> {
     };
     paths::write_atomic(path, &text)?;
     d.seen = paths::mtime(path);
-    d.pending |= text != mine;
-    d.base = text;
+    // The app has not read the outside changes yet: its next save is still
+    // made from `mine`, so that stays the base until `changed` tells it.
+    d.pending = text != mine;
+    d.base = mine.to_string();
     Ok(())
 }
 
@@ -154,6 +156,9 @@ mod tests {
         .unwrap();
         let _ = filetime_bump(&dir.join("settings.json"));
         // The app saves its tint before it noticed.
+        f.save(r#"{"lang":"ko","tint":"ocean"}"#.into());
+        later::flush();
+        // And once more, still before.
         f.save(r#"{"lang":"ko","tint":"azalea"}"#.into());
         later::flush();
         let out = std::fs::read_to_string(dir.join("settings.json")).unwrap();

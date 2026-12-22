@@ -646,6 +646,7 @@ fn start() -> Result<(), slint::PlatformError> {
     // (no tray: nothing to show, so it ends).
     let autostart = std::env::args().any(|a| a == "--autostart");
     if !reopened && !list_open && autostart && !app.borrow().has_tray {
+        glasslet_shell::later::flush();
         return Ok(());
     }
     if (!reopened && !autostart && incoming.is_empty())

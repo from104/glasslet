@@ -19,6 +19,7 @@ pub struct Prop {
 }
 
 impl Prop {
+    #[must_use]
     pub fn new(name: &str, value: &str) -> Prop {
         Prop {
             name: name.to_ascii_uppercase(),
@@ -28,11 +29,13 @@ impl Prop {
         }
     }
 
+    #[must_use]
     pub fn with(mut self, k: &str, v: &str) -> Prop {
         self.params.push((k.to_ascii_uppercase(), v.to_string()));
         self
     }
 
+    #[must_use]
     pub fn param(&self, k: &str) -> Option<&str> {
         self.params
             .iter()
@@ -41,11 +44,13 @@ impl Prop {
     }
 
     /// The value as text (`\n`, `\,`, `\;`, `\\` unescaped).
+    #[must_use]
     pub fn text(&self) -> String {
         unescape(&self.value)
     }
 
     /// The line to write: the original when untouched, else built.
+    #[must_use]
     pub fn line(&self) -> String {
         if !self.raw.is_empty() {
             return self.raw.clone();
@@ -83,6 +88,7 @@ pub enum Node {
 }
 
 impl Component {
+    #[must_use]
     pub fn new(name: &str) -> Component {
         Component {
             name: name.to_ascii_uppercase(),
@@ -102,6 +108,7 @@ impl Component {
             .filter_map(|n| if let Node::Comp(c) = n { Some(c) } else { None })
     }
 
+    #[must_use]
     pub fn prop(&self, name: &str) -> Option<&Prop> {
         self.props().find(|p| p.name.eq_ignore_ascii_case(name))
     }
@@ -111,6 +118,7 @@ impl Component {
     }
 
     /// The component as folded CRLF text.
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         write(self, &mut out);
@@ -119,6 +127,7 @@ impl Component {
 }
 
 /// Escapes TEXT for a value.
+#[must_use]
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -134,13 +143,14 @@ pub fn escape(s: &str) -> String {
     out
 }
 
+#[must_use]
 pub fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {
         if c == '\\' {
             match it.next() {
-                Some('n') | Some('N') => out.push('\n'),
+                Some('n' | 'N') => out.push('\n'),
                 Some(o) => out.push(o),
                 None => out.push('\\'),
             }

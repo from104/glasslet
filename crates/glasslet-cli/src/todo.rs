@@ -589,7 +589,7 @@ fn dry_json(ctx: &Ctx, p: &Plan) -> Value {
     v["id"] = Value::Null;
     v["uri"] = Value::Null;
     v["list"] = match &p.target {
-        Target::Existing(id) => ctx.store.list(id).map(|l| json!({"id": l.id, "name": l.name})).unwrap_or(Value::Null),
+        Target::Existing(id) => ctx.store.list(id).map_or(Value::Null, |l| json!({"id": l.id, "name": l.name})),
         Target::New(name) => json!({"id": null, "name": name, "new": true}),
         Target::Default => ctx.store.list(glasslet_todo_core::store::DEFAULT_LIST).map_or_else(|| json!({"id": glasslet_todo_core::store::DEFAULT_LIST, "name": ctx.store.default_name}), |l| json!({"id": l.id, "name": l.name})),
     };
@@ -689,13 +689,12 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         let lid = match &p.target {
             Target::Default => None,
             Target::Existing(id) => Some(id.clone()),
-            Target::New(name) => Some(match made.get(name) {
-                Some(id) => id.clone(),
-                None => {
-                    let id = ctx.store.list_add(name, None, ctx.now).map_err(werr)?;
-                    made.insert(name.clone(), id.clone());
-                    id
-                }
+            Target::New(name) => Some(if let Some(id) = made.get(name) {
+                id.clone()
+            } else {
+                let id = ctx.store.list_add(name, None, ctx.now).map_err(werr)?;
+                made.insert(name.clone(), id.clone());
+                id
             }),
         };
         ids.push(
@@ -1380,7 +1379,7 @@ fn place(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 if let Some(o) = old.clone() {
                     ctx.store
                         .set_parent(&id, None, Place::After(o), ctx.now)
-                        .map_err(werr)?
+                        .map_err(werr)?;
                 }
             }
             (Some(pl), _) => ctx
@@ -1583,21 +1582,20 @@ fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             .iter()
             .map(|t| t.task.id.clone())
             .find(|t| t == q);
-        let id = match id {
-            Some(id) => id,
-            None => {
-                let hits: Vec<String> = ctx
-                    .store
-                    .trash
-                    .iter()
-                    .filter(|t| t.task.id.starts_with(q.as_str()))
-                    .map(|t| t.task.id.clone())
-                    .collect();
-                match hits.len() {
-                    0 => return Err(werr(WriteError::NotFound(q.clone()))),
-                    1 => hits[0].clone(),
-                    _ => return Err(werr(WriteError::Ambiguous(hits))),
-                }
+        let id = if let Some(id) = id {
+            id
+        } else {
+            let hits: Vec<String> = ctx
+                .store
+                .trash
+                .iter()
+                .filter(|t| t.task.id.starts_with(q.as_str()))
+                .map(|t| t.task.id.clone())
+                .collect();
+            match hits.len() {
+                0 => return Err(werr(WriteError::NotFound(q.clone()))),
+                1 => hits[0].clone(),
+                _ => return Err(werr(WriteError::Ambiguous(hits))),
             }
         };
         back.push(id);
@@ -1619,7 +1617,7 @@ fn restore(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("ls");
+    let sub = args.first().map_or("ls", String::as_str);
     no_more(args.get(1..).unwrap_or_default())?;
     match sub {
         "ls" | "list" => {
@@ -1673,7 +1671,7 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("ls");
+    let sub = args.first().map_or("ls", String::as_str);
     let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let now = ctx.now;
     let list_json = |ctx: &Ctx, id: &str| -> Value {
@@ -1841,9 +1839,7 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
     let tasks: usize = s.lists.iter().map(|e| e.list.items.len()).sum();
     // Drive sync (TODO-SYNC-DESIGN §14): its state, frozen documents, values kept aside.
     let sync = glasslet_todo_sync::State::load(&r.state);
-    let kept = std::fs::read_dir(r.trash().join("conflicts"))
-        .map(|d| d.count())
-        .unwrap_or(0);
+    let kept = std::fs::read_dir(r.trash().join("conflicts")).map_or(0, std::iter::Iterator::count);
     let sync_v = json!({"last_ok": sync.last_ok, "last_error": sync.last_error, "docs": sync.docs.len(), "frozen": sync.frozen, "kept_aside": kept});
     let v = json!({
         "v": 1,

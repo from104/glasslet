@@ -103,12 +103,14 @@ pub fn leap_month(year: i32) -> Option<u8> {
 
 /// Length (29 or 30) of a lunar month; `None` if the month does not exist
 /// (no such leap month) or the year is out of range.
+#[must_use]
 pub fn month_days(year: i32, month: u8, leap: bool) -> Option<u8> {
     let e = entry(year)?;
     index_of(e, month, leap).map(|i| len_at(e, i))
 }
 
 /// The months of a lunar year in calendar order: `(month, leap, days)`.
+#[must_use]
 pub fn months(year: i32) -> Vec<(u8, bool, u8)> {
     entry(year)
         .map(|e| {
@@ -123,11 +125,13 @@ pub fn months(year: i32) -> Vec<(u8, bool, u8)> {
 }
 
 /// The solar date of lunar new year (1st month, 1st day) of `year`.
+#[must_use]
 pub fn new_year(year: i32) -> Option<Date> {
     entry(year).map(|e| Date::from_days(new_year_days(year, e)))
 }
 
 /// Converts a solar date; `None` outside [`FIRST_DATE`]..=[`LAST_DATE`].
+#[must_use]
 pub fn to_lunar(d: Date) -> Option<LunarDate> {
     if d < FIRST_DATE || d > LAST_DATE {
         return None;
@@ -158,6 +162,7 @@ pub fn to_lunar(d: Date) -> Option<LunarDate> {
 
 /// Converts a lunar date; `None` if that month or day does not exist (no
 /// such leap month, day 30 of a 29-day month) or it is outside the range.
+#[must_use]
 pub fn to_solar(l: LunarDate) -> Option<Date> {
     let e = entry(l.year)?;
     let i = index_of(e, l.month, l.leap)?;
@@ -212,11 +217,11 @@ pub(crate) fn month_from_ordinal(o: i64, with_leap: bool) -> Option<(i32, u8, bo
     // Binary search for the last year whose first month is at or before `o`.
     let (mut lo, mut hi) = (MIN_YEAR, MAX_YEAR + 1);
     while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
+        let mid = i32::midpoint(lo, hi);
         if months_before(mid) <= o {
-            lo = mid
+            lo = mid;
         } else {
-            hi = mid
+            hi = mid;
         }
     }
     let year = lo;

@@ -24,6 +24,7 @@ pub struct SettingsFile {
 
 impl SettingsFile {
     /// `dir`: the app's config folder (`<config>/day`); the file is as it is now.
+    #[must_use]
     pub fn new(dir: &Path) -> SettingsFile {
         let mut f = SettingsFile {
             dir: dir.to_path_buf(),
@@ -34,6 +35,7 @@ impl SettingsFile {
         f
     }
 
+    #[must_use]
     pub fn path(&self) -> PathBuf {
         self.dir.join("settings.json")
     }
@@ -81,6 +83,7 @@ impl SettingsFile {
 /// `here` (this app's settings) over `there` (the file another program
 /// wrote), key by key against `base` (the file this app last saw). Text
 /// that is not a JSON object: `here`.
+#[must_use]
 pub fn merge_text(base: &str, here: &str, there: &str) -> String {
     let parse = |t: &str| {
         serde_json::from_str::<Value>(t)

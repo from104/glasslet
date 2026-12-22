@@ -541,7 +541,7 @@ pub fn memo_json(store: &mut Store, path: &str, with_text: bool) -> Value {
         "path": m.path,
         "board": m.board(),
         "title": m.title(),
-        "tint": card.map(|c| c.tint).unwrap_or_else(|| glasslet_memo_core::DEFAULT_TINT.into()),
+        "tint": card.map_or_else(|| glasslet_memo_core::DEFAULT_TINT.into(), |c| c.tint),
         "modified": glasslet_shell::time::datetime(m.modified as i64),
         "modified_ms": m.modified,
         "bytes": m.len,
@@ -1340,7 +1340,11 @@ fn rm(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         .collect::<CliResult<Vec<_>>>()?;
     let mut out = Vec::new();
     for p in &paths {
-        let title = ctx.store.get(p).map(|m| m.title()).unwrap_or_default();
+        let title = ctx
+            .store
+            .get(p)
+            .map(glasslet_memo_core::Memo::title)
+            .unwrap_or_default();
         let t = ctx.store.trash(p).map_err(|e| io_err(p, e))?;
         if purge {
             ctx.store
@@ -2072,6 +2076,6 @@ mod tests {
         );
         assert_eq!(matches(it.clone(), "회의").len(), 2);
         assert_eq!(matches(it.clone(), "장보기"), ["장보기.md"]);
-        assert!(matches(it, "없음").is_empty());
+        assert_eq!(matches(it, "없음"), [] as [std::string::String; 0]);
     }
 }

@@ -148,11 +148,7 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
                         Freq::Yearly => {
                             d.repeat = 5;
                             d.month = r.by_month.first().copied().unwrap_or(al.start.m);
-                            d.day = r
-                                .by_month_day
-                                .first()
-                                .map(|x| *x as u8)
-                                .unwrap_or(al.start.d);
+                            d.day = r.by_month_day.first().map_or(al.start.d, |x| *x as u8);
                         }
                     }
                 }
@@ -862,7 +858,7 @@ pub fn chose(app: &Shared, id: &str) {
                     .strip_prefix('=')
                     .and_then(|i| i.parse().ok())
                     .unwrap_or(d.repeat + 1)
-                    % REPEATS.len()
+                    % REPEATS.len();
             }
             "interval" => d.interval = step_i(i64::from(d.interval), by, 1, 99) as u32,
             "mday" => {

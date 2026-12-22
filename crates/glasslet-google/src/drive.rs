@@ -63,6 +63,7 @@ pub struct Drive<'t> {
 }
 
 /// What a call can end in: the network's errors, or "not there".
+#[must_use]
 pub fn not_found(e: &NetError) -> bool {
     matches!(e, NetError::Status(404, _))
 }
@@ -277,26 +278,23 @@ impl<'t> Drive<'t> {
             );
         }
         let meta = Value::Object(meta);
-        let r = match content {
-            Some(c) => {
-                let (ct, body) = Self::multipart(&meta, c);
-                let url = format!(
-                    "{}/upload/drive/v3/files/{}?uploadType=multipart&fields={FIELDS}",
-                    self.api,
-                    pct(id)
-                );
-                self.call("PATCH", &url, Some(&ct), Some(&body))?
-            }
-            None => {
-                let url = format!("{}/drive/v3/files/{}?fields={FIELDS}", self.api, pct(id));
-                let body = meta.to_string();
-                self.call(
-                    "PATCH",
-                    &url,
-                    Some("application/json; charset=UTF-8"),
-                    Some(&body),
-                )?
-            }
+        let r = if let Some(c) = content {
+            let (ct, body) = Self::multipart(&meta, c);
+            let url = format!(
+                "{}/upload/drive/v3/files/{}?uploadType=multipart&fields={FIELDS}",
+                self.api,
+                pct(id)
+            );
+            self.call("PATCH", &url, Some(&ct), Some(&body))?
+        } else {
+            let url = format!("{}/drive/v3/files/{}?fields={FIELDS}", self.api, pct(id));
+            let body = meta.to_string();
+            self.call(
+                "PATCH",
+                &url,
+                Some("application/json; charset=UTF-8"),
+                Some(&body),
+            )?
         };
         let v: Value = serde_json::from_str(&r).map_err(|e| NetError::Parse(e.to_string()))?;
         File::from(&v).ok_or_else(|| NetError::Parse("no file".into()))

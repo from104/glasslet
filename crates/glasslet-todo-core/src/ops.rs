@@ -52,6 +52,7 @@ pub enum Expect {
 
 impl Expect {
     /// From an occurrence id `<id>[@<occ>]` (Clock's `open.id`, a timer's `link.id`).
+    #[must_use]
     pub fn of_occ(occ: Option<&str>) -> Option<Expect> {
         match occ {
             None => Some(Expect::Due(None)),
@@ -438,39 +439,36 @@ impl Store {
             None
         };
         let cascade = next.is_none();
-        match next {
-            Some(nd) => {
-                // A corrupt history file never blocks finishing a repeat.
-                self.done_set_aside(li)?;
-                let d = self.lists[li].done.as_ref().filter(|d| !d.bad);
-                if d.is_none() {
-                    return Err(WriteError::ReadOnly(format!(
-                        "{lid}.done.json could not be read"
-                    )));
-                }
-                let t = &mut self.lists[li].list.items[i];
-                let h = History {
-                    id: t.occ_id(),
-                    title: t.title.clone(),
-                    done_at: stamp.clone(),
-                    extra: Default::default(),
-                };
-                t.due = Some(nd);
-                t.updated = stamp;
-                if let Some(d) = self.lists[li].done.as_mut() {
-                    d.data.history.retain(|x| x.id != h.id);
-                    d.data.history.push(h);
-                }
-                tx.touch(Key::List(lid.clone()));
-                tx.touch_before(Key::Done(lid.clone()), &Key::List(lid));
+        if let Some(nd) = next {
+            // A corrupt history file never blocks finishing a repeat.
+            self.done_set_aside(li)?;
+            let d = self.lists[li].done.as_ref().filter(|d| !d.bad);
+            if d.is_none() {
+                return Err(WriteError::ReadOnly(format!(
+                    "{lid}.done.json could not be read"
+                )));
             }
-            None => {
-                let t = &mut self.lists[li].list.items[i];
-                t.done = true;
-                t.done_at = Some(stamp.clone());
-                t.updated = stamp;
-                tx.touch(Key::List(lid));
+            let t = &mut self.lists[li].list.items[i];
+            let h = History {
+                id: t.occ_id(),
+                title: t.title.clone(),
+                done_at: stamp.clone(),
+                extra: Default::default(),
+            };
+            t.due = Some(nd);
+            t.updated = stamp;
+            if let Some(d) = self.lists[li].done.as_mut() {
+                d.data.history.retain(|x| x.id != h.id);
+                d.data.history.push(h);
             }
+            tx.touch(Key::List(lid.clone()));
+            tx.touch_before(Key::Done(lid.clone()), &Key::List(lid));
+        } else {
+            let t = &mut self.lists[li].list.items[i];
+            t.done = true;
+            t.done_at = Some(stamp.clone());
+            t.updated = stamp;
+            tx.touch(Key::List(lid));
         }
         // Finishing a task finishes its subtasks (Google Tasks).
         if cascade {
@@ -822,7 +820,7 @@ impl Store {
                     .ok_or_else(|| {
                         WriteError::ReadOnly(format!("{to}.done.json could not be read"))
                     })?;
-                for h in hist.iter() {
+                for h in &hist {
                     if !d.data.history.iter().any(|x| x.id == h.id) {
                         d.data.history.push(h.clone());
                     }
@@ -1073,6 +1071,7 @@ impl Store {
     /// before their parents: deleting them in this order never meets a
     /// task the parent's cascade already took (agy 2차 #7). Read the
     /// finished file first ([`Store::load_done`]) for the old ones.
+    #[must_use]
     pub fn finished_in(s: &Store, li: usize) -> Vec<String> {
         let mut v: Vec<(bool, String)> = s
             .all_tasks()
@@ -1285,30 +1284,29 @@ impl Store {
                 .map(|e| (e.list.id.clone(), e.list.order.clone()))
                 .collect();
             keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-            let k = match key_for(&keys, &lid, &place)? {
-                Some(k) => k,
-                None => {
-                    // Bad or doubled keys: number the lists again first.
-                    for ((id, _), k) in keys.iter().zip(order::spread(keys.len())) {
-                        if let Some(j) = s.list_index(id)
-                            && !s.lists[j].read_only()
-                            && s.lists[j].list.order != k
-                        {
-                            s.lists[j].list.order = k;
-                            tx.touch(Key::List(id.clone()));
-                        }
+            let k = if let Some(k) = key_for(&keys, &lid, &place)? {
+                k
+            } else {
+                // Bad or doubled keys: number the lists again first.
+                for ((id, _), k) in keys.iter().zip(order::spread(keys.len())) {
+                    if let Some(j) = s.list_index(id)
+                        && !s.lists[j].read_only()
+                        && s.lists[j].list.order != k
+                    {
+                        s.lists[j].list.order = k;
+                        tx.touch(Key::List(id.clone()));
                     }
-                    let keys: Vec<(String, String)> = keys
-                        .iter()
-                        .map(|(id, _)| {
-                            (
-                                id.clone(),
-                                s.list(id).map(|l| l.order.clone()).unwrap_or_default(),
-                            )
-                        })
-                        .collect();
-                    key_for(&keys, &lid, &place)?.unwrap_or_default()
                 }
+                let keys: Vec<(String, String)> = keys
+                    .iter()
+                    .map(|(id, _)| {
+                        (
+                            id.clone(),
+                            s.list(id).map(|l| l.order.clone()).unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                key_for(&keys, &lid, &place)?.unwrap_or_default()
             };
             let stamp = s.stamp(now);
             let l = &mut s.lists[li].list;
@@ -1422,20 +1420,21 @@ impl Store {
                         t.deleted_at.clone(),
                     )
                 })
-                .map(|t| (*t).clone())
-                .unwrap_or_else(|| hits[0].clone())),
+                .map_or_else(|| hits[0].clone(), |t| (*t).clone())),
             _ => Err(WriteError::Ambiguous(
-                ids.iter().map(|s| s.to_string()).collect(),
+                ids.iter().map(std::string::ToString::to_string).collect(),
             )),
         }
     }
 
     /// The list a task is in.
+    #[must_use]
     pub fn list_of(&self, id: &str) -> Option<&List> {
         self.find(id).map(|(li, _)| &self.lists[li].list)
     }
 
     /// The local date today (in the store's zone).
+    #[must_use]
     pub fn today(&self, now: i64) -> Date {
         self.zone.today(now)
     }

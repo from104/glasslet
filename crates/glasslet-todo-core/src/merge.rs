@@ -37,6 +37,7 @@ pub struct TrashEntry {
 }
 
 impl TrashEntry {
+    #[must_use]
     pub fn from_json(v: &Value) -> Option<TrashEntry> {
         let o = v.as_object()?;
         let task = Task::from_json(o.get("item")?)?;
@@ -48,6 +49,7 @@ impl TrashEntry {
         })
     }
 
+    #[must_use]
     pub fn to_json(&self) -> Value {
         let mut o = self.extra.clone();
         o.insert("item".into(), self.task.to_json());
@@ -57,6 +59,7 @@ impl TrashEntry {
     }
 
     /// The text of its own trash file (the same form as a delete writes).
+    #[must_use]
     pub fn file_text(&self) -> String {
         let mut v = self.to_json();
         if let Some(o) = v.as_object_mut() {
@@ -65,6 +68,7 @@ impl TrashEntry {
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
 
+    #[must_use]
     pub fn deleted_ms(&self) -> i64 {
         ms_of(Some(&self.deleted_at)).unwrap_or(0)
     }
@@ -122,15 +126,18 @@ pub enum DocName {
     Trash,
 }
 
+#[must_use]
 pub fn list_doc(id: &str) -> String {
     format!("todo/lists/{id}.json")
 }
 
+#[must_use]
 pub fn done_doc(id: &str) -> String {
     format!("todo/lists/{id}.done.json")
 }
 
 /// What a document name is; `None` for anything else (ignored, §4).
+#[must_use]
 pub fn parse_name(name: &str) -> Option<DocName> {
     if name == TRASH_DOC {
         return Some(DocName::Trash);
@@ -147,6 +154,7 @@ pub fn parse_name(name: &str) -> Option<DocName> {
 }
 
 /// A task id that can be a file name (§4).
+#[must_use]
 pub fn valid_task_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 120
@@ -246,6 +254,7 @@ pub fn trash_text(
 /// Reads documents (by name) into a snapshot. A document that does not
 /// read (broken JSON, a newer `v`, empty, an id that does not fit) freezes
 /// its list; the trash bundle freezes alone.
+#[must_use]
 pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
     let mut d = Decoded::default();
     let mut dones: BTreeMap<String, DoneFile> = BTreeMap::new();
@@ -263,7 +272,7 @@ pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
             },
             Some(DocName::List(id)) => match List::parse(&doc.text).and_then(|l| {
                 if l.id == id {
-                    list_ok(&l).map(|_| l)
+                    list_ok(&l).map(|()| l)
                 } else {
                     Err(format!("its list id is {:?}", l.id))
                 }
@@ -284,7 +293,7 @@ pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
                 }
             },
             Some(DocName::Done(id)) => {
-                match DoneFile::parse(&doc.text).and_then(|x| done_ok(&x).map(|_| x)) {
+                match DoneFile::parse(&doc.text).and_then(|x| done_ok(&x).map(|()| x)) {
                     Ok(x) => {
                         dones.insert(id, x);
                     }
@@ -315,6 +324,7 @@ pub fn decode(docs: &BTreeMap<String, Doc>) -> Decoded {
 }
 
 /// The documents of a snapshot (lists sorted as [`ListSet::sort`]).
+#[must_use]
 pub fn encode(s: &Snapshot) -> BTreeMap<String, Doc> {
     let mut out = BTreeMap::new();
     for (id, ls) in &s.lists {
@@ -349,6 +359,7 @@ pub fn encode(s: &Snapshot) -> BTreeMap<String, Doc> {
 
 /// The text a document stands for, in a fixed order: two texts with the
 /// same canonical form hold the same data. `None` when it does not read.
+#[must_use]
 pub fn canon(name: &str, text: &str) -> Option<String> {
     match parse_name(name)? {
         DocName::Trash => parse_trash(text).ok().map(|(i, p)| trash_text(&i, &p)),
@@ -657,10 +668,10 @@ fn fields(
     let basej = base.map(obj);
     let (au, bu) = (a.updated_ms(), b.updated_ms());
     let a_newer = |va: Option<&Value>, vb: Option<&Value>| {
-        if au != bu {
-            au > bu
-        } else {
+        if au == bu {
             va.map(json_text).unwrap_or_default() >= vb.map(json_text).unwrap_or_default()
+        } else {
+            au > bu
         }
     };
     let recurring = a.recurring() || b.recurring();
@@ -855,14 +866,12 @@ fn list_meta(base: Option<&List>, a: &List, b: &List) -> List {
             .unwrap_or_default()
     };
     let (name, tint, order) = (take("name"), take("tint"), take("order"));
-    let updated = if au != bu {
-        if au > bu {
-            a.updated.clone()
-        } else {
-            b.updated.clone()
-        }
-    } else {
+    let updated = if au == bu {
         a.updated.clone().max(b.updated.clone())
+    } else if au > bu {
+        a.updated.clone()
+    } else {
+        b.updated.clone()
     };
     List {
         v: VERSION,
@@ -1044,10 +1053,10 @@ pub fn merge(
                 if x == y {
                     State::Trash(x.clone())
                 } else {
-                    let x_wins = if x.deleted_ms() != y.deleted_ms() {
-                        x.deleted_ms() > y.deleted_ms()
-                    } else {
+                    let x_wins = if x.deleted_ms() == y.deleted_ms() {
                         json_text(&x.to_json()) >= json_text(&y.to_json())
+                    } else {
+                        x.deleted_ms() > y.deleted_ms()
                     };
                     let (w, l) = if x_wins { (x, y) } else { (y, x) };
                     if w.task != l.task {
@@ -1532,15 +1541,15 @@ fn live_live(
                 (Some(_), None) => la.to_string(),
                 (None, Some(_)) => lb.to_string(),
                 _ => {
-                    if ta.updated_ms() != tb.updated_ms() {
+                    if ta.updated_ms() == tb.updated_ms() {
+                        la.min(lb).to_string()
+                    } else {
                         (if ta.updated_ms() > tb.updated_ms() {
                             la
                         } else {
                             lb
                         })
                         .to_string()
-                    } else {
-                        la.min(lb).to_string()
                     }
                 }
             },

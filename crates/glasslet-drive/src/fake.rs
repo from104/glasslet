@@ -24,6 +24,7 @@ pub struct Drive {
 pub struct Fake(pub Rc<RefCell<Drive>>);
 
 impl Fake {
+    #[must_use]
     pub fn new() -> Fake {
         Fake(Rc::new(RefCell::new(Drive::default())))
     }
@@ -36,6 +37,7 @@ impl Fake {
         Ok(())
     }
     /// Every text on Drive (live or tombstoned).
+    #[must_use]
     pub fn texts(&self) -> Vec<String> {
         self.0
             .borrow()
@@ -44,6 +46,7 @@ impl Fake {
             .map(|(_, t)| t.clone())
             .collect()
     }
+    #[must_use]
     pub fn live_names(&self) -> BTreeSet<String> {
         self.0
             .borrow()

@@ -1,4 +1,4 @@
-//! Unit conversion (QCalc `UnitConverter.ts`).
+//! Unit conversion (`QCalc` `UnitConverter.ts`).
 
 use std::str::FromStr;
 
@@ -27,22 +27,25 @@ pub struct Unit {
 
 #[derive(Debug)]
 pub struct Category {
-    /// QCalc's key, e.g. `length`, `electricCharge`.
+    /// `QCalc`'s key, e.g. `length`, `electricCharge`.
     pub id: &'static str,
     pub name: &'static str,
     pub units: &'static [Unit],
 }
 
+#[must_use]
 pub fn category(id: &str) -> Option<&'static Category> {
     CATEGORIES.iter().find(|c| c.id == id)
 }
 
 impl Category {
+    #[must_use]
     pub fn unit(&self, id: &str) -> Option<&'static Unit> {
         self.units.iter().find(|u| u.id == id)
     }
 
-    /// QCalc's defaults: the first unit, then the second.
+    /// `QCalc`'s defaults: the first unit, then the second.
+    #[must_use]
     pub fn default_units(&self) -> (&'static str, &'static str) {
         (
             self.units[0].id,
@@ -194,6 +197,7 @@ fn find_unit_ci(c: &'static Category, query: &str) -> Option<&'static Unit> {
 }
 
 /// Find a category by id or English name (case-insensitive).
+#[must_use]
 pub fn find_category(query: &str) -> Option<&'static Category> {
     category(query).or_else(|| {
         CATEGORIES

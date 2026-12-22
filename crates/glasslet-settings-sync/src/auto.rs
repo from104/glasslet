@@ -144,12 +144,14 @@ impl Plan {
         self.by_hand = true;
     }
 
+    #[must_use]
     pub fn running(&self) -> bool {
         self.running
     }
 }
 
 /// The documents `app` watches: its own and the Suite's shared one.
+#[must_use]
 pub fn watched(app: &str) -> Vec<&'static Doc> {
     DOCS.iter()
         .filter(|d| {
@@ -159,6 +161,7 @@ pub fn watched(app: &str) -> Vec<&'static Doc> {
 }
 
 /// One run, as the app's thread does it.
+#[must_use]
 pub fn run_once(p: &Paths) -> Outcome {
     let c = Config::load(p);
     if !c.google || !c.settings {
@@ -246,6 +249,7 @@ impl Status {
     }
 
     /// `on`: Google sync and settings sync are on.
+    #[must_use]
     pub fn shown(&self, on: bool) -> Shown {
         match (&self.problem, on) {
             (_, false) => Shown::Hidden,
@@ -284,10 +288,12 @@ impl Default for Auto {
 impl Auto {
     /// For `app` (its config folder name: "calc", "clock", "day", "todo",
     /// "memo") in the usual places.
+    #[must_use]
     pub fn new(app: &str) -> Auto {
         Auto::with_paths(Paths::default_places(), app)
     }
 
+    #[must_use]
     pub fn with_paths(paths: Option<Paths>, app: &str) -> Auto {
         // The last good sync as the state says; an old error is not shown
         // (it may have been the network).
@@ -400,6 +406,7 @@ impl Auto {
 
     /// The shared Google block's rows before the app's own (see
     /// [`crate::panel`]). `auth_lost`: the app's own sync lost the sign-in.
+    #[must_use]
     pub fn head(&self, lang: &str, now: i64, auth_lost: bool) -> Vec<crate::panel::Row> {
         self.panel.head(
             lang,
@@ -423,16 +430,19 @@ impl Auto {
     }
 
     /// The shared rows after the app's own ("Sync now").
+    #[must_use]
     pub fn tail(&self, lang: &str) -> Vec<crate::panel::Row> {
         self.panel.tail(lang)
     }
 
     /// What to show of the settings sync now.
+    #[must_use]
     pub fn shown(&self) -> Shown {
         self.status.shown(self.who.is_some())
     }
 
     /// A run is in flight (the app's own sync should wait: the same lock).
+    #[must_use]
     pub fn running(&self) -> bool {
         self.rx.is_some()
     }

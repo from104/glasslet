@@ -204,7 +204,10 @@ mod tests {
     fn create_list_and_finish_by_date() {
         let (_t, src) = tmp("plain");
         assert!(!src.available());
-        assert!(src.due_between(d("2030-01-01"), d("2030-12-31")).is_empty());
+        assert_eq!(
+            src.due_between(d("2030-01-01"), d("2030-12-31")),
+            [] as [glasslet_day_core::todo::DueItem; 0]
+        );
         let id = src
             .create(
                 "회의 준비",

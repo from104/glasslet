@@ -2,6 +2,7 @@
 
 /// `07:30`, `7:30`, `0730`, `730`, `7`, `19`, `7:30pm`, `7pm`, `7:30 AM`,
 /// `오후 7시 30분`, `오전 7시`, `7시 반`, `19시` → (hour, minute).
+#[must_use]
 pub fn time(s: &str) -> Option<(u8, u8)> {
     let t = s.trim().to_lowercase();
     if t.is_empty() {
@@ -62,6 +63,7 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
 
 /// `25m`, `1h30m`, `90s`, `1h`, `1:30:00`, `25:30` (min:sec), `25` (min),
 /// `1시간 30분`, `90초` → milliseconds.
+#[must_use]
 pub fn duration(s: &str) -> Option<i64> {
     let t: String = s
         .trim()
@@ -140,12 +142,14 @@ pub fn keypad_duration(digits: &str) -> i64 {
 }
 
 /// Keypad digits as a time of day: `0730`, `730` → 07:30; `7` → 07:00.
+#[must_use]
 pub fn keypad_time(digits: &str) -> Option<(u8, u8)> {
     time(digits)
 }
 
 /// Days of the week (0 = Monday): `mon-fri`, `weekdays`, `daily`,
 /// `weekend`, `mon,wed`, `월-금`, `평일`, `주말`, `월,수,금`.
+#[must_use]
 pub fn days(s: &str) -> Option<Vec<u8>> {
     let t = s.trim().to_lowercase();
     match t.as_str() {
@@ -170,12 +174,13 @@ pub fn days(s: &str) -> Option<Vec<u8>> {
             out.push(weekday(part)?);
         }
     }
-    out.sort();
+    out.sort_unstable();
     out.dedup();
     (!out.is_empty()).then_some(out)
 }
 
 /// `mon`, `monday`, `월`, `월요일` → 0.
+#[must_use]
 pub fn weekday(s: &str) -> Option<u8> {
     let t = s.trim().to_lowercase();
     let en = ["mo", "tu", "we", "th", "fr", "sa", "su"];
@@ -190,6 +195,7 @@ pub fn weekday(s: &str) -> Option<u8> {
 }
 
 /// `2w`, `3d`, `2주`, `3일` → (days or weeks, n); true = weeks.
+#[must_use]
 pub fn every(s: &str) -> Option<(bool, u32)> {
     let t = s.trim().to_lowercase();
     let (num, weeks) = if let Some(n) = t.strip_suffix('w').or_else(|| t.strip_suffix('주')) {

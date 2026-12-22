@@ -94,10 +94,12 @@ impl Index {
     }
 
     /// How many tasks are prepared.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
@@ -122,6 +124,7 @@ fn score(e: &Entry, text: &str) -> Option<i32> {
 }
 
 impl Store {
+    #[must_use]
     pub fn search(&self, query: &str, now: i64) -> Vec<Hit> {
         self.search_in(query, now, &mut Index::default())
     }

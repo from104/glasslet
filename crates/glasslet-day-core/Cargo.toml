@@ -15,3 +15,6 @@ glasslet-memo-core.workspace = true
 serde_json.workspace = true
 # Same features as glasslet-clock-core (one copy in the binaries).
 jiff.workspace = true
+
+[lints]
+workspace = true

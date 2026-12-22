@@ -47,6 +47,7 @@ pub struct LocalDocs {
 
 impl LocalDocs {
     /// Lists in `lists/` (live ones).
+    #[must_use]
     pub fn live_lists(&self) -> usize {
         self.docs
             .iter()
@@ -143,8 +144,7 @@ pub fn read_local(roots: &Roots) -> io::Result<LocalDocs> {
             let id = meta
                 .get("id")
                 .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| name["list-".len()..].to_string());
+                .map_or_else(|| name["list-".len()..].to_string(), str::to_string);
             if parse_name(&list_doc(&id)).is_none() || !path.join(format!("{id}.json")).exists() {
                 l.problems
                     .push(format!("{}: not a deleted list", path.display()));
@@ -432,9 +432,9 @@ fn plan(roots: &Roots, a: &Apply) -> Result<Vec<Op>, WriteError> {
                         .is_subset(&bl.map(|b| ids_of(&ln, &b.text)).unwrap_or_default());
                     let op = Op::Write(roots.list_file(lid), al.text.clone());
                     if gains {
-                        gain_put.push(op)
+                        gain_put.push(op);
                     } else {
-                        list_put.push(op)
+                        list_put.push(op);
                     }
                 }
                 if let Some(ad) = ad {

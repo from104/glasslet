@@ -122,7 +122,7 @@ pub fn md_lines_with(
     ModelRc::new(VecModel::from(lines))
 }
 
-/// md for StyledText: the text as plain letters (md signs escaped), with
+/// md for `StyledText`: the text as plain letters (md signs escaped), with
 /// `ranges` (byte ranges into `text`) bold in the highlight colour.
 pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
     fn esc(out: &mut String, s: &str) {

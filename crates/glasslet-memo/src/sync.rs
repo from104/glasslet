@@ -117,7 +117,7 @@ fn take_panel(a: &mut crate::App) {
 
 /// What sync.json says now (this app, another app or the CLI changed it).
 /// The header is on when either part is; the settings run on their own
-/// schedule (glasslet_settings_sync::auto), the memos here.
+/// schedule (`glasslet_settings_sync::auto`), the memos here.
 fn take_config(s: &mut Sync, c: &service::Config) {
     if s.email != c.email || (c.google && !s.on) {
         s.auth = false;
@@ -241,7 +241,7 @@ pub fn tick(app: &Shared) {
     }
     let msg = {
         let mut a = app.borrow_mut();
-        match a.sync.rx.as_ref().map(|r| r.try_recv()) {
+        match a.sync.rx.as_ref().map(std::sync::mpsc::Receiver::try_recv) {
             Some(Ok(m)) => {
                 a.sync.rx = None;
                 Some(m)
@@ -569,7 +569,12 @@ pub fn pick_folder_start(app: &Shared) {
 pub fn folder_tick(app: &Shared) {
     let got = {
         let mut a = app.borrow_mut();
-        match a.sync.folder_rx.as_ref().map(|r| r.try_recv()) {
+        match a
+            .sync
+            .folder_rx
+            .as_ref()
+            .map(std::sync::mpsc::Receiver::try_recv)
+        {
             Some(Ok(p)) => {
                 a.sync.folder_rx = None;
                 Some(p)
@@ -671,7 +676,7 @@ pub fn move_folder(app: &Shared, to: &str) {
                 Ok(r) => moved(&app, &to, r),
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
-                    moved(&app, &to, Err(t("the copy stopped").to_string()))
+                    moved(&app, &to, Err(t("the copy stopped").to_string()));
                 }
             }
             app.borrow_mut().sync.move_timer = None;

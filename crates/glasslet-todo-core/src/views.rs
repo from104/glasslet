@@ -28,6 +28,7 @@ pub enum View {
 }
 
 impl View {
+    #[must_use]
     pub fn parse(s: &str) -> Option<View> {
         match s {
             "today" => Some(View::Today),
@@ -115,11 +116,13 @@ fn push(groups: &mut Vec<Group>, head: Head, row: Row) {
 }
 
 impl Store {
+    #[must_use]
     pub fn task_of(&self, r: Row) -> Option<&Task> {
         self.task(r.list, r.at)
     }
 
     /// A view's groups. `week_start`: 0 = Monday … 6 = Sunday.
+    #[must_use]
     pub fn view(&self, v: View, now: i64, week_start: u8) -> Vec<Group> {
         match v {
             View::Today => self.today_view(now),
@@ -304,6 +307,7 @@ impl Store {
 
     /// One list's rows: open ones in hand order, then its finished ones
     /// (newest first; old ones when `.done.json` is loaded).
+    #[must_use]
     pub fn list_rows(&self, list: &str) -> (Vec<Row>, Vec<Row>) {
         let Some(li) = self.list_index(list) else {
             return (Vec::new(), Vec::new());
@@ -364,6 +368,7 @@ impl Store {
     }
 
     /// Side bar numbers: (today incl. overdue, overdue).
+    #[must_use]
     pub fn counts(&self, now: i64) -> (usize, usize) {
         let today = self.zone.today(now);
         let mut c = (0, 0);

@@ -50,7 +50,7 @@ pub enum Undo {
 }
 
 pub struct App {
-    /// The short tips dialog (glasslet_shell::tips).
+    /// The short tips dialog (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
     /// Settings over Google Drive (SUITE-SYNC-DESIGN §6).
     pub settings_sync: glasslet_settings_sync::auto::Auto,
@@ -262,6 +262,7 @@ impl App {
 }
 
 /// The language for Rust and Slint words.
+#[must_use]
 pub fn set_language(code: &str) -> &'static str {
     let lang = glasslet_clock_core::i18n::set_lang(code);
     glasslet_shell::shown::set_lang(lang);
@@ -550,7 +551,7 @@ fn beat(app: &Shared) {
     let ended: Vec<Timer> = {
         let mut a = app.borrow_mut();
         let mut out = Vec::new();
-        for tm in a.state.timers.iter_mut() {
+        for tm in &mut a.state.timers {
             if tm.tick(steady) {
                 out.push(tm.clone());
             }
@@ -854,11 +855,14 @@ fn inbox(app: &Shared) {
             }
             "quiet" => {
                 let mut a = app.borrow_mut();
-                a.state.quiet_until = v.get("until").and_then(|x| x.as_i64());
+                a.state.quiet_until = v.get("until").and_then(serde_json::Value::as_i64);
                 a.state_dirty = true;
             }
             "timer.start" => {
-                let dur = v.get("dur_ms").and_then(|x| x.as_i64()).unwrap_or(0);
+                let dur = v
+                    .get("dur_ms")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0);
                 let link = v.get("link").and_then(|l| {
                     Some(reminders::Open {
                         app: l.get("app")?.as_str()?.into(),
@@ -870,7 +874,9 @@ fn inbox(app: &Shared) {
                         app,
                         dur,
                         &s("label"),
-                        v.get("repeat").and_then(|x| x.as_bool()).unwrap_or(false),
+                        v.get("repeat")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
                         link,
                     );
                 }
@@ -893,7 +899,7 @@ fn inbox(app: &Shared) {
             }
             "timer.add" => {
                 let steady = app.borrow().steady();
-                let ms = v.get("ms").and_then(|x| x.as_i64()).unwrap_or(0);
+                let ms = v.get("ms").and_then(serde_json::Value::as_i64).unwrap_or(0);
                 let mut a = app.borrow_mut();
                 if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
                     tm.add(ms, steady);
@@ -1014,16 +1020,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Clock per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = match if platform::MOBILE {
+    let _lock = if let Ok(l) = if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&paths.state)
     } {
-        Ok(l) => l,
-        Err(glasslet_shell::instance::Busy) => {
-            let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
-            return Ok(());
-        }
+        l
+    } else {
+        let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
+        return Ok(());
     };
     let background = args
         .iter()
@@ -1301,13 +1306,14 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
 /// A clock that never jumps with the system time and keeps counting while
 /// the PC sleeps (a timer set before a suspend ends on time after it).
 #[cfg(any(target_os = "linux", target_os = "android"))]
+#[must_use]
 pub fn boot_ms() -> i64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     // SAFETY: clock_gettime only writes the timespec we hand it.
-    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &raw mut ts) } != 0 {
         return glasslet_shell::time::now_ms();
     }
     ts.tv_sec * 1000 + ts.tv_nsec / 1_000_000
@@ -1321,6 +1327,7 @@ pub fn boot_ms() -> i64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as i64
 }
 
+#[must_use]
 pub fn dev_build(exe: &std::path::Path) -> bool {
     exe.components().any(|c| c.as_os_str() == "target")
 }
@@ -1395,7 +1402,7 @@ mod tests {
             crate::sheet::REPEATS
                 .iter()
                 .chain(crate::menus::LOOK_WORDS.iter())
-                .map(|w| w.to_string()),
+                .map(std::string::ToString::to_string),
         );
         let mut missing: Vec<String> = words
             .into_iter()

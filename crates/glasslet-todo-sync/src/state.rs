@@ -52,6 +52,7 @@ fn base_path(dir: &Path, prev: bool, name: &str) -> PathBuf {
 }
 
 impl State {
+    #[must_use]
     pub fn file(dir: &Path) -> PathBuf {
         dir.join(FILE)
     }
@@ -124,6 +125,7 @@ impl State {
     }
 
     /// The base text of a document when it is what the state says.
+    #[must_use]
     pub fn base(&self, dir: &Path, name: &str) -> Option<String> {
         let d = self.docs.get(name)?;
         let t = std::fs::read_to_string(base_path(dir, false, name)).ok()?;
@@ -131,6 +133,7 @@ impl State {
     }
 
     /// The previous base (after an upload of ours was overwritten).
+    #[must_use]
     pub fn prev_base(&self, dir: &Path, name: &str) -> Option<String> {
         let d = self.docs.get(name)?;
         let t = std::fs::read_to_string(base_path(dir, true, name)).ok()?;

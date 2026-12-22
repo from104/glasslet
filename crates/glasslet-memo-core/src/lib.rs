@@ -36,6 +36,7 @@ pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 /// Memo's data folder: `$GLASSLET_MEMO_DIR`, else the folder chosen in
 /// Memo's settings, else `~/.local/share/glasslet/memo` (`%APPDATA%` on
 /// Windows). Clock uses it too (attach a memo, send laps to a new memo).
+#[must_use]
 pub fn data_root(prefs: &Prefs) -> std::path::PathBuf {
     if let Some(d) = std::env::var_os("GLASSLET_MEMO_DIR") {
         return d.into();
@@ -65,6 +66,7 @@ pub fn default_root() -> std::path::PathBuf {
 }
 
 /// [`data_root`] from Memo's saved settings (for other Suite apps).
+#[must_use]
 pub fn data_root_saved() -> std::path::PathBuf {
     let prefs = glasslet_shell::paths::config_root()
         .and_then(|r| std::fs::read_to_string(r.join("memo").join("settings.json")).ok())
@@ -78,6 +80,7 @@ pub fn data_root_saved() -> std::path::PathBuf {
 /// sync never replaces a memo between the app's check and its write. Kept
 /// in the state folder, not the data folder (a folder sync must not copy
 /// it to another PC).
+#[must_use]
 pub fn write_lock_dir(root: &std::path::Path) -> std::path::PathBuf {
     // FNV-1a of the folder's path: one lock per data folder.
     // The same folder however it is written (a trailing /, a symlink).

@@ -60,7 +60,7 @@ impl Google<'_> {
             h.push(("Content-Type".into(), "application/json".into()));
         }
         h.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-        let text = body.map(|b| b.to_string());
+        let text = body.map(std::string::ToString::to_string);
         let r = self.t.send(method, url, &h, text.as_deref())?;
         if r.status == 401 {
             return Err(NetError::Auth("Google refused the sign-in".into()));
@@ -296,7 +296,7 @@ fn extras_from(v: &Value) -> Vec<String> {
         .iter()
         .filter_map(|(k, v)| Some((k.strip_prefix(EXTRA_KEY)?.parse().ok()?, v.as_str()?)))
         .collect();
-    keys.sort();
+    keys.sort_unstable();
     keys.iter()
         .flat_map(|(_, s)| s.lines().map(str::to_string))
         .filter(|l| {
@@ -352,8 +352,7 @@ pub fn to_ics(master: &Value, exceptions: &[&Value]) -> String {
         .get("start")
         .and_then(|s| s.get("timeZone"))
         .and_then(Value::as_str)
-        .map(|z| Zone::Named(z.to_string()))
-        .unwrap_or_else(Zone::system);
+        .map_or_else(Zone::system, |z| Zone::Named(z.to_string()));
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let mut l = vec![
         "BEGIN:VCALENDAR".to_string(),
@@ -461,6 +460,7 @@ fn when_json(m: Moment, zone: &Zone) -> Value {
 }
 
 /// The fields Day owns, for insert or PATCH (others on Google stay).
+#[must_use]
 pub fn master_json(ev: &Event) -> Value {
     let z = &ev.zone;
     let mut rec: Vec<String> = Vec::new();
@@ -494,6 +494,7 @@ pub fn master_json(ev: &Event) -> Value {
 }
 
 /// Google's id of one occurrence: `<master>_<start in UTC basic>`.
+#[must_use]
 pub fn instance_id(master: &str, rid: Moment, zone: &Zone) -> String {
     match rid {
         Moment::Day(d) => format!("{master}_{}", d.to_compact()),
@@ -814,13 +815,13 @@ impl Google<'_> {
 }
 
 /// One tag for a series (any change in it changes the tag), with the
-/// master's own ETag after `|` for If-Match.
+/// master's own `ETag` after `|` for If-Match.
 fn group_etag(group: &[Value], master: &Value) -> String {
     let mut tags: Vec<&str> = group
         .iter()
         .filter_map(|e| e.get("etag").and_then(Value::as_str))
         .collect();
-    tags.sort();
+    tags.sort_unstable();
     let m = master.get("etag").and_then(Value::as_str).unwrap_or("");
     format!("{:016x}|{m}", hash(&tags.join(",")))
 }

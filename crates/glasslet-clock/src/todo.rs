@@ -122,7 +122,7 @@ mod tests {
         assert!(s.get(&id).unwrap().done);
         assert!(glasslet_todo_core::acks::recorded(&roots).contains_key(&key));
         // The finished task's reminder is gone; a second sync changes nothing.
-        assert!(reminder_ids(&roots).is_empty());
+        assert_eq!(reminder_ids(&roots), [] as [std::string::String; 0]);
         assert!(!sync(&roots, now, true).unwrap());
     }
 
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(pending.len(), 1);
         drop(lock);
         assert!(retry(&roots, &mut pending, now + 2000));
-        assert!(pending.is_empty());
+        assert_eq!(pending, [] as [(std::string::String, i64); 0]);
         assert!(Store::load(roots.clone()).get(&id).unwrap().done);
         // Past ten minutes a busy one is given up.
         let mut old = vec![(occ, now)];
@@ -155,7 +155,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(!retry(&roots, &mut old, now + RETRY_MS + 1));
-        assert!(old.is_empty());
+        assert_eq!(old, [] as [(std::string::String, i64); 0]);
     }
 
     #[test]
@@ -179,6 +179,6 @@ mod tests {
         sync(&roots, now, true).unwrap();
         assert!(Store::load(roots.clone()).get(&id).unwrap().done);
         assert!(glasslet_todo_core::acks::recorded(&roots).contains_key(&key));
-        assert!(reminder_ids(&roots).is_empty());
+        assert_eq!(reminder_ids(&roots), [] as [std::string::String; 0]);
     }
 }

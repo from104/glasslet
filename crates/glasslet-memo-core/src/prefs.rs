@@ -287,6 +287,7 @@ impl Prefs {
         p
     }
 
+    #[must_use]
     pub fn to_json(&self) -> String {
         let mut o = self.other.clone();
         o.insert("v".into(), json!(1));

@@ -45,6 +45,7 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
+    #[must_use]
     pub fn code(self) -> &'static str {
         match self {
             ErrorKind::Offline => "offline",
@@ -56,6 +57,7 @@ impl ErrorKind {
         }
     }
 
+    #[must_use]
     pub fn parse(s: &str) -> ErrorKind {
         match s {
             "offline" => ErrorKind::Offline,
@@ -110,6 +112,7 @@ impl Report {
     }
 
     /// Every error is "offline" (none other): wait quietly (§31.3).
+    #[must_use]
     pub fn only_offline(&self) -> bool {
         !self.errors.is_empty() && self.offline == self.errors.len()
     }
@@ -128,7 +131,7 @@ pub fn link_calendars(
         if acc.calendars.iter().any(|l| l.remote == c.id) || acc.ignored.contains(&c.id) {
             continue;
         }
-        let tint = c.color.as_deref().map(tint_of_color).unwrap_or("ocean");
+        let tint = c.color.as_deref().map_or("ocean", tint_of_color);
         let local = store
             .cal_add(&c.name, tint)
             .map_err(|e| RemoteError::Other(e.to_string()))?;
@@ -216,7 +219,7 @@ pub fn sync_calendar(
     let mut again = false;
     // ---- the server's changes
     let mut listed: BTreeSet<String> = BTreeSet::new();
-    for item in changes.items.iter_mut() {
+    for item in &mut changes.items {
         if item.uid.is_empty() {
             continue;
         }
@@ -261,10 +264,7 @@ pub fn sync_calendar(
                 let h = if wrote {
                     hash(&item.ics)
                 } else {
-                    local
-                        .as_deref()
-                        .map(hash)
-                        .unwrap_or_else(|| hash(&item.ics))
+                    local.as_deref().map_or_else(|| hash(&item.ics), hash)
                 };
                 cs.items.insert(
                     item.uid.clone(),
@@ -666,9 +666,7 @@ mod tests {
             uid: &str,
             ics: &str,
         ) -> Result<(String, String), RemoteError> {
-            let href = href
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("/cal/{uid}.ics"));
+            let href = href.map_or_else(|| format!("/cal/{uid}.ics"), str::to_string);
             if let (Some(e), Some((cur, _))) = (etag, self.items.get(&href))
                 && e != cur
             {
@@ -756,7 +754,7 @@ mod tests {
         srv.log.clear();
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!((r.pulled, r.pushed), (0, 0));
-        assert!(srv.log.is_empty());
+        assert_eq!(srv.log, [] as [std::string::String; 0]);
         // 4. Both sides change one event: the server's in place, ours kept as a conflict copy.
         srv.server_put("/cal/s1.ics", &ics("s1", "Server again"));
         store
@@ -828,7 +826,7 @@ mod tests {
         assert!(a2.calendars.is_empty() && a2.ignored == vec!["cal".to_string()]);
         let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
         assert_eq!(r.new_calendars, 0);
-        assert!(srv.log.is_empty());
+        assert_eq!(srv.log, [] as [std::string::String; 0]);
         let _ = std::fs::remove_dir_all(base);
     }
 
@@ -912,7 +910,7 @@ mod tests {
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
         assert_eq!((r.new_calendars, r.pulled), (2, 2));
         assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert!(state.last_error.is_empty());
+        assert_eq!(state.last_error, "");
         let local = |acc: &Account, c: &str| {
             acc.calendars
                 .iter()
@@ -922,7 +920,10 @@ mod tests {
                 .clone()
         };
         let (home, work) = (local(&acc, "home"), local(&acc, "work"));
-        assert!(store.conflicts.is_empty());
+        assert_eq!(
+            store.conflicts,
+            [] as [glasslet_day_core::store::Conflict; 0]
+        );
         let text = |s: &Store, c: &str| s.text_of(&key(c, "x@google.com")).unwrap();
         assert!(text(&store, &home).contains("Party (home)"));
         assert!(text(&store, &work).contains("Party (work)"));
@@ -944,7 +945,7 @@ mod tests {
             std::fs::read(&store.item(&key(&home, "x@google.com")).unwrap().file).unwrap();
         store
             .modify(&key(&work, "x@google.com"), 0, |e| {
-                e.title = "Edited".into()
+                e.title = "Edited".into();
             })
             .unwrap();
         let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);

@@ -23,6 +23,7 @@ pub struct Paths {
 }
 
 impl Paths {
+    #[must_use]
     pub fn default_places() -> Option<Paths> {
         let config_root = glasslet_shell::paths::config_root()?;
         let state = glasslet_shell::paths::state_root()?.join("memo");
@@ -33,6 +34,7 @@ impl Paths {
         })
     }
     /// The Suite's sync places (sign-in, lock).
+    #[must_use]
     pub fn suite(&self) -> glasslet_drive::Paths {
         glasslet_drive::Paths {
             config_root: self.config_root.clone(),
@@ -54,6 +56,7 @@ pub struct Status {
 }
 
 /// Reads the keychain: not on a UI thread.
+#[must_use]
 pub fn status(p: &Paths) -> Status {
     let s = account::status(&p.suite());
     let st = State::load(&p.state);
@@ -277,8 +280,7 @@ pub fn set_aside(dir: &Path, keep: &Path) -> Result<Option<std::path::PathBuf>, 
         .collect();
     let name = dir
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "memo".into());
+        .map_or_else(|| "memo".into(), |n| n.to_string_lossy().into_owned());
     let mut to = dir.with_file_name(format!("{name}.old-{stamp}"));
     let mut n = 2;
     while to.exists() {

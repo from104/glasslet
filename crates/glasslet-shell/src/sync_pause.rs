@@ -14,6 +14,7 @@ fn file(state_root: &Path) -> PathBuf {
 }
 
 /// When the pause ends (Unix ms), while one holds at `now`.
+#[must_use]
 pub fn until(state_root: &Path, now: i64) -> Option<i64> {
     let t = std::fs::read_to_string(file(state_root)).ok()?;
     let end: i64 = t.trim().parse().ok()?;
@@ -22,6 +23,7 @@ pub fn until(state_root: &Path, now: i64) -> Option<i64> {
 }
 
 /// Automatic sync paused now, in the Suite's state folder.
+#[must_use]
 pub fn paused_now() -> bool {
     crate::paths::state_root().is_some_and(|r| until(&r, crate::time::now_ms()).is_some())
 }

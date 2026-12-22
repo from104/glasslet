@@ -1,7 +1,7 @@
-//! History in QCalc's CSV format (`useRecordManager.ts`), used both for
+//! History in `QCalc`'s CSV format (`useRecordManager.ts`), used both for
 //! export/import and for Glasslet's own `history.csv`:
 //! `id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp`,
-//! newest first. Operator codes are QCalc's `Operator` enum values.
+//! newest first. Operator codes are `QCalc`'s `Operator` enum values.
 
 use serde_json::{Value, json};
 
@@ -11,7 +11,7 @@ use crate::{BinaryOp, Record, RecordKind, UnaryOp};
 /// Schema version for `trash/history.json` (shared between GUI and CLI).
 pub const TRASH_SCHEMA_VERSION: u32 = 1;
 
-/// QCalc's columns, then `expression` (formula text), which QCalc's
+/// `QCalc`'s columns, then `expression` (formula text), which `QCalc`'s
 /// importer ignores.
 const HEADER: &str =
     "id,previousNumber,operator,argumentNumber,resultNumber,memo,timestamp,expression";
@@ -54,7 +54,8 @@ fn unary_code(op: UnaryOp) -> &'static str {
     }
 }
 
-/// QCalc operator code of a record kind. Percent is `%,×` / `%,÷`.
+/// `QCalc` operator code of a record kind. Percent is `%,×` / `%,÷`.
+#[must_use]
 pub fn code(kind: &RecordKind) -> String {
     match kind {
         RecordKind::Binary(op) => binary_code(*op).into(),
@@ -65,6 +66,7 @@ pub fn code(kind: &RecordKind) -> String {
     }
 }
 
+#[must_use]
 pub fn kind(code: &str) -> RecordKind {
     use BinaryOp as B;
     use UnaryOp as U;
@@ -122,6 +124,7 @@ fn field(out: &mut String, v: &str) {
 }
 
 /// Records (newest first) as CSV, CRLF line ends like Papa.unparse.
+#[must_use]
 pub fn to_csv(records: &[Record]) -> String {
     let mut out = String::from(HEADER);
     for r in records {
@@ -194,7 +197,7 @@ impl std::fmt::Display for CsvError {
     }
 }
 
-/// Parse a QCalc or Glasslet history CSV (newest first). Columns are found
+/// Parse a `QCalc` or Glasslet history CSV (newest first). Columns are found
 /// by header name, so their order does not matter. Rows without a result
 /// are skipped.
 pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
@@ -237,7 +240,7 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
         .collect())
 }
 
-/// Parse a QCalc or Glasslet history CSV (newest first), keeping positive
+/// Parse a `QCalc` or Glasslet history CSV (newest first), keeping positive
 /// unique `id` values when present and otherwise assigning sequential ids
 /// oldest-first (`1..=n`).
 pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
@@ -301,6 +304,7 @@ pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
 ///   addition gets `max_id + 1`.
 /// - Result is ordered newest-first (`timestamp` desc, `id` desc) and capped
 ///   at [`crate::MAX_RECORDS`].
+#[must_use]
 pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<Record> {
     use std::collections::{HashMap, HashSet};
 
@@ -381,6 +385,7 @@ impl std::fmt::Display for TrashError {
 impl std::error::Error for TrashError {}
 
 /// Serialize trashed history entries to a versioned JSON document.
+#[must_use]
 pub fn trash_to_json(entries: &[TrashEntry]) -> String {
     let items: Vec<Value> = entries
         .iter()

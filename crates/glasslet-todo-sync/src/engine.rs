@@ -100,6 +100,7 @@ pub struct Report {
 }
 
 impl Report {
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.errors.is_empty() && self.blocked.is_none() && !self.auth && self.clock.is_none()
     }
@@ -421,17 +422,16 @@ fn run(
                 .get(name)
                 .filter(|d| d.id == f.id && d.drive_md5 == f.md5)
                 .and_then(|_| st.base(&o.state_dir, name));
-            let text = match known {
-                Some(t) => t,
-                None => {
-                    let t = remote.download(&f.id).map_err(|e| net(e, r))?;
-                    if md5_hex(t.as_bytes()) != f.md5 {
-                        return Err(format!(
-                            "{name}: the download does not match Drive's checksum; trying again later"
-                        ));
-                    }
-                    t
+            let text = if let Some(t) = known {
+                t
+            } else {
+                let t = remote.download(&f.id).map_err(|e| net(e, r))?;
+                if md5_hex(t.as_bytes()) != f.md5 {
+                    return Err(format!(
+                        "{name}: the download does not match Drive's checksum; trying again later"
+                    ));
                 }
+                t
             };
             if i == 0 {
                 drive.insert(name.clone(), (f.clone(), text));
@@ -819,17 +819,17 @@ fn run(
             // done file alone is left alone everywhere.
             Some(DocName::Done(id)) if up_needed(n, d, &drive) => {
                 if drive.contains_key(&merge::list_doc(&id)) {
-                    order.push((n.clone(), None))
+                    order.push((n.clone(), None));
                 } else {
-                    late_done.push((n.clone(), None))
+                    late_done.push((n.clone(), None));
                 }
             }
             Some(DocName::List(_)) if up_needed(n, d, &drive) => {
                 let had = drive.get(n).map(|(_, t)| list_ids(t)).unwrap_or_default();
                 if list_ids(&d.text).is_subset(&had) {
-                    other.push((n.clone(), None))
+                    other.push((n.clone(), None));
                 } else {
-                    gain.push((n.clone(), None))
+                    gain.push((n.clone(), None));
                 }
             }
             _ => {}
@@ -992,45 +992,41 @@ fn upload(
     let mut props: BTreeMap<String, Option<String>> = BTreeMap::new();
     props.insert("k".into(), Some(kind_of(name).into()));
     props.insert("gone".into(), deleted.map(|d| d.to_string()));
-    let f = match cur {
-        Some(f) => {
-            let now = remote.get(&f.id).map_err(|e| net(e, r))?;
-            match now {
-                Some(n) if n.md5 == f.md5 && n.props == f.props => {}
-                Some(_) => return Ok(None),
-                // Gone meanwhile: made again below.
-                None => return upload(remote, name, text, deleted, None, st, o, r),
-            }
-            let tracked = st
-                .docs
-                .get(name)
-                .filter(|d| d.id == f.id)
-                .map(|d| d.n)
-                .unwrap_or(0);
-            let n = tracked.max(gen_of(f)) + 1;
-            let mut h = vec![format!("{n}:{}", &md5[..6])];
-            h.extend(
-                generations(f)
-                    .into_iter()
-                    .filter(|(g, _)| *g != n)
-                    .map(|(g, m)| format!("{g}:{m}")),
-            );
-            h.truncate(GENERATIONS);
-            props.insert("n".into(), Some(n.to_string()));
-            props.insert("h".into(), Some(h.join(",")));
-            remote
-                .update(&f.id, None, &props, Some(text))
-                .map_err(|e| net(e, r))?
+    let f = if let Some(f) = cur {
+        let now = remote.get(&f.id).map_err(|e| net(e, r))?;
+        match now {
+            Some(n) if n.md5 == f.md5 && n.props == f.props => {}
+            Some(_) => return Ok(None),
+            // Gone meanwhile: made again below.
+            None => return upload(remote, name, text, deleted, None, st, o, r),
         }
-        None => {
-            let mut p: BTreeMap<String, String> = props
+        let tracked = st
+            .docs
+            .get(name)
+            .filter(|d| d.id == f.id)
+            .map_or(0, |d| d.n);
+        let n = tracked.max(gen_of(f)) + 1;
+        let mut h = vec![format!("{n}:{}", &md5[..6])];
+        h.extend(
+            generations(f)
                 .into_iter()
-                .filter_map(|(k, v)| Some((k, v?)))
-                .collect();
-            p.insert("n".into(), "1".into());
-            p.insert("h".into(), format!("1:{}", &md5[..6]));
-            remote.create(name, &p, text).map_err(|e| net(e, r))?
-        }
+                .filter(|(g, _)| *g != n)
+                .map(|(g, m)| format!("{g}:{m}")),
+        );
+        h.truncate(GENERATIONS);
+        props.insert("n".into(), Some(n.to_string()));
+        props.insert("h".into(), Some(h.join(",")));
+        remote
+            .update(&f.id, None, &props, Some(text))
+            .map_err(|e| net(e, r))?
+    } else {
+        let mut p: BTreeMap<String, String> = props
+            .into_iter()
+            .filter_map(|(k, v)| Some((k, v?)))
+            .collect();
+        p.insert("n".into(), "1".into());
+        p.insert("h".into(), format!("1:{}", &md5[..6]));
+        remote.create(name, &p, text).map_err(|e| net(e, r))?
     };
     r.up += 1;
     if let Some(m) = modified_ms(&f) {

@@ -127,7 +127,13 @@ fn an_older_sign_in_joins_its_suite_account_and_leaves_with_it() {
     // The Suite account removed (Settings): the Day account goes with it.
     Config::update(&suite, |c| c.accounts.clear()).unwrap();
     let out = service::sync_with(&Fake, &mut store, &config_day, &state_day, None, 0);
-    assert!(out.is_empty());
-    assert!(Accounts::load(&config_day).list.is_empty());
+    assert_eq!(
+        out,
+        [] as [(std::string::String, glasslet_day_sync::Report); 0]
+    );
+    assert_eq!(
+        Accounts::load(&config_day).list,
+        [] as [glasslet_day_sync::Account; 0]
+    );
     let _ = std::fs::remove_dir_all(base);
 }

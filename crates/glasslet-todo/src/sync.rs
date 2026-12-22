@@ -237,7 +237,7 @@ pub fn on_focus(app: &Shared) {
 pub fn tick(app: &Shared) {
     let msg = {
         let mut a = app.borrow_mut();
-        match a.sync.rx.as_ref().map(|r| r.try_recv()) {
+        match a.sync.rx.as_ref().map(std::sync::mpsc::Receiver::try_recv) {
             Some(Ok(m)) => {
                 a.sync.rx = None;
                 Some(m)
@@ -822,7 +822,7 @@ pub fn toggle_gtasks_for(app: &Shared, id: &str) {
         std::thread::spawn(move || {
             let open = |url: &str| crate::platform::open_url(url);
             let r = gtasks::sign_in_account(&paths, &id, &open, &stop)
-                .and_then(|_| gtasks::set_on_for(&paths, &id, true));
+                .and_then(|()| gtasks::set_on_for(&paths, &id, true));
             let _ = tx.send(Msg::TasksOn(Some(email), r));
         });
         let mut a = app.borrow_mut();

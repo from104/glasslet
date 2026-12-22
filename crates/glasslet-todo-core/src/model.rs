@@ -60,6 +60,7 @@ fn signed(n: &str) -> Option<i64> {
 }
 
 impl Remind {
+    #[must_use]
     pub fn parse(s: &str) -> Option<Remind> {
         let t = s.trim();
         let kind = if let Some((d, hm)) = t.split_once("d@") {
@@ -93,11 +94,13 @@ impl Remind {
         })
     }
 
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
 
     /// The instant it rings for a due, in the zone of the moment.
+    #[must_use]
     pub fn at(&self, due: &Due, z: &Zone) -> i64 {
         match self.kind {
             RemindKind::Offset(min) => due.start_ms(z) + min * 60_000,
@@ -127,6 +130,7 @@ pub struct Repeat {
 }
 
 impl Repeat {
+    #[must_use]
     pub fn new(rule: &Rule, from: RepeatFrom, start: Option<Date>) -> Repeat {
         Repeat {
             rrule: rule.to_rrule(),
@@ -136,6 +140,7 @@ impl Repeat {
         }
     }
 
+    #[must_use]
     pub fn rule(&self) -> Option<Rule> {
         Rule::parse(&self.rrule).ok()
     }
@@ -211,6 +216,7 @@ fn pct_decode(s: &str) -> Option<String> {
 }
 
 impl Link {
+    #[must_use]
     pub fn new(app: &str, id: &str) -> Link {
         Link {
             app: app.into(),
@@ -219,11 +225,13 @@ impl Link {
     }
 
     /// `glasslet:todo/<id>` (the id percent-encoded).
+    #[must_use]
     pub fn uri(&self) -> String {
         format!("glasslet:{}/{}", self.app, pct_encode(&self.id))
     }
 
     /// Reads `glasslet:<app>/<id>`; checked with `reminders::valid_open`.
+    #[must_use]
     pub fn from_uri(s: &str) -> Option<Link> {
         let (app, id) = s.trim().strip_prefix("glasslet:")?.split_once('/')?;
         let l = Link {
@@ -363,6 +371,7 @@ impl Task {
         })
     }
 
+    #[must_use]
     pub fn to_json(&self) -> Value {
         let mut o = self.extra.clone();
         let mut put = |k: &str, v: Value| {
@@ -415,24 +424,29 @@ impl Task {
         self.extra.remove(key);
     }
 
+    #[must_use]
     pub fn done_ms(&self) -> Option<i64> {
         ms_of(self.done_at.as_deref())
     }
 
+    #[must_use]
     pub fn undone_ms(&self) -> Option<i64> {
         ms_of(self.undone_at.as_deref())
     }
 
+    #[must_use]
     pub fn updated_ms(&self) -> i64 {
         ms_of(Some(&self.updated)).unwrap_or(0)
     }
 
     /// A repeat that can move on (it has a due and a readable rule).
+    #[must_use]
     pub fn recurring(&self) -> bool {
         self.due.is_some() && self.repeat.as_ref().is_some_and(|r| r.rule().is_some())
     }
 
     /// `<id>@<due>` (the open occurrence), or the id without a due.
+    #[must_use]
     pub fn occ_id(&self) -> String {
         match self.due {
             Some(d) => format!("{}@{}", self.id, d.text()),
@@ -562,6 +576,7 @@ impl History {
         (id, occ.and_then(Due::parse))
     }
 
+    #[must_use]
     pub fn done_ms(&self) -> Option<i64> {
         ms_of(Some(&self.done_at))
     }

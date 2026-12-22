@@ -128,17 +128,15 @@ pub fn settings_rows(app: &Shared) {
         "en" => 2,
         _ => 0,
     };
-    let def = a
-        .store
-        .list(&s.default_list)
-        .map(|l| l.name.clone())
-        .unwrap_or_else(|| {
+    let def = a.store.list(&s.default_list).map_or_else(
+        || {
             a.store
                 .lists
                 .first()
-                .map(|l| l.list.name.clone())
-                .unwrap_or_else(|| t("Tasks").into())
-        });
+                .map_or_else(|| t("Tasks").into(), |l| l.list.name.clone())
+        },
+        |l| l.name.clone(),
+    );
     let remind = REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0) as i32;
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
@@ -169,19 +167,19 @@ pub fn settings_rows(app: &Shared) {
             "week",
             "Week starts on (all Glasslet apps)",
             &["Sunday", "Monday"],
-            if a.shared.week_start == 0 { 1 } else { 0 },
+            i32::from(a.shared.week_start == 0),
         ),
         group(
             "h24",
             "Clock (all Glasslet apps)",
             &["24-hour", "12-hour"],
-            if a.shared.h24 { 0 } else { 1 },
+            i32::from(!a.shared.h24),
         ),
         group(
             "datestyle",
             "Dates (all Glasslet apps)",
             &["12/24", "2026-12-24"],
-            if a.shared.date_style == "ymd" { 1 } else { 0 },
+            i32::from(a.shared.date_style == "ymd"),
         ),
     ];
     let mut rows = rows;
@@ -342,12 +340,12 @@ pub fn setting(app: &Shared, id: &str) {
                 a.settings.remind = REMINDS[next(cur, 4).clamp(0, 3) as usize].into();
             }
             "week" => {
-                let cur = if a.shared.week_start == 0 { 1 } else { 0 };
+                let cur = i32::from(a.shared.week_start == 0);
                 a.shared.week_start = if next(cur, 2) == 1 { 0 } else { 6 };
                 let _ = a.shared.save(&a.config_root);
             }
             "h24" => {
-                let cur = if a.shared.h24 { 0 } else { 1 };
+                let cur = i32::from(!a.shared.h24);
                 a.shared.h24 = next(cur, 2) == 0;
                 let _ = a.shared.save(&a.config_root);
             }
@@ -414,7 +412,7 @@ pub fn setting(app: &Shared, id: &str) {
     view::refresh(app);
 }
 
-/// The suite's About page (glasslet_shell::about).
+/// The suite's About page (`glasslet_shell::about`).
 pub fn about_rows(app: &Shared) {
     let rows: Vec<DocRow> = glasslet_shell::about::page(
         "Glasslet Todo",

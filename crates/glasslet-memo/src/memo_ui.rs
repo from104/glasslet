@@ -1,6 +1,6 @@
 //! A memo on screen: its own window on the desktop, or (later) a frame in a
 //! board window. main.rs reaches a memo only through this, with the names
-//! Slint gives MemoWindow (docs/MEMO-BOARD-FRAMES-PLAN.md step 2).
+//! Slint gives `MemoWindow` (docs/MEMO-BOARD-FRAMES-PLAN.md step 2).
 
 use crate::{BoardWindow, FrameCard, MdLine, MemoOuts, MemoWindow, MenuEntry, Tint};
 use slint::Model;
@@ -15,7 +15,7 @@ pub enum MemoUi {
 }
 
 /// A board's memos: the rows its frames are drawn from, and what each
-/// frame's body last told (MemoOuts), by memo id. A hidden frame's row is
+/// frame's body last told (`MemoOuts`), by memo id. A hidden frame's row is
 /// kept aside until its memo window goes, so saving it never sees an empty
 /// memo.
 #[derive(Clone)]

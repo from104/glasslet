@@ -16,3 +16,6 @@ serde_json.workspace = true
 default = ["tls-native"]
 tls-native = ["glasslet-google/tls-native"]
 tls-rustls = ["glasslet-google/tls-rustls"]
+
+[lints]
+workspace = true

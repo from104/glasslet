@@ -705,7 +705,7 @@ pub fn flush(app: &Shared) {
                         t("(No title)").into()
                     } else {
                         d.title.trim().to_string()
-                    })
+                    });
                 }
                 "place" => ch.location = Some(d.place.clone()),
                 "note" => ch.note = Some(d.note.clone()),

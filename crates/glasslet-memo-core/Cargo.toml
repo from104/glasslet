@@ -20,3 +20,6 @@ glasslet-shell.workspace = true
 serde_json.workspace = true
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
 zeroize = "1.9.2"
+
+[lints]
+workspace = true

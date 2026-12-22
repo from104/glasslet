@@ -11,3 +11,6 @@ rust-version.workspace = true
 glasslet-shell.workspace = true
 bigdecimal = "0.4"
 serde_json.workspace = true
+
+[lints]
+workspace = true

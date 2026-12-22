@@ -1,13 +1,13 @@
-//! Formula mode (QCalc `formulaStore.ts`, `FormulaMath.ts`): an
+//! Formula mode (`QCalc` `formulaStore.ts`, `FormulaMath.ts`): an
 //! expression parser over 64-digit decimals, and the key-by-key expression
 //! builder (`append`, `wrapLastToken`, `canAppend`).
 //!
-//! QCalc evaluated with mathjs. Glasslet supports what QCalc's help lists:
+//! `QCalc` evaluated with mathjs. Glasslet supports what `QCalc`'s help lists:
 //! `+ − * / ^ %` (`%` between numbers is the remainder, after one it is
 //! percent), `!`, parentheses, implicit multiplication (`2pi`, `2(3)`),
 //! `@` (the current number), `$` (memory), constants `pi e phi tau`,
 //! `deg`/`rad` after a number, and the functions in [`FUNCTIONS`].
-//! Angles are degrees, as in QCalc.
+//! Angles are degrees, as in `QCalc`.
 
 use std::str::FromStr;
 
@@ -468,7 +468,8 @@ fn is_op(c: char) -> bool {
     "+-*/^%".contains(c)
 }
 
-/// QCalc `canAppend`: whether `s` may follow the expression.
+/// `QCalc` `canAppend`: whether `s` may follow the expression.
+#[must_use]
 pub fn can_append(expr: &str, s: &str) -> bool {
     let expr = expr.trim_end();
     let first = s.chars().next().unwrap_or(' ');
@@ -528,7 +529,7 @@ pub fn can_append(expr: &str, s: &str) -> bool {
     true
 }
 
-/// QCalc `append`: an operator first puts `@` before it.
+/// `QCalc` `append`: an operator first puts `@` before it.
 pub fn append(expr: &mut String, s: &str) {
     if expr.is_empty() && s.starts_with(['+', '-', '*', '/', '^', '%']) {
         *expr = format!("@{s}");
@@ -537,7 +538,7 @@ pub fn append(expr: &mut String, s: &str) {
     }
 }
 
-/// Where the last token starts (QCalc `_findWrapStart`): after the last
+/// Where the last token starts (`QCalc` `_findWrapStart`): after the last
 /// top-level `+`/`−`, else 0.
 fn wrap_start(expr: &str) -> usize {
     let mut depth = 0;
@@ -552,7 +553,7 @@ fn wrap_start(expr: &str) -> usize {
     0
 }
 
-/// QCalc `wrapLastToken`: `(x)^2`, `sqrt(x)`… around the last token, or
+/// `QCalc` `wrapLastToken`: `(x)^2`, `sqrt(x)`… around the last token, or
 /// around `@` when the expression is empty.
 pub fn wrap_last(expr: &mut String, f: impl Fn(&str) -> String) {
     let e = expr.trim_end().to_string();
@@ -568,6 +569,7 @@ pub fn wrap_last(expr: &mut String, f: impl Fn(&str) -> String) {
 }
 
 /// The value a placeholder stands for, as written into a record.
+#[must_use]
 pub fn resolve(expr: &str, scope: &Scope) -> String {
     let plain = |n: &BigDecimal| {
         if n.is_zero() {
@@ -699,7 +701,7 @@ mod tests {
     }
 }
 
-/// The formula being built in formula mode, with QCalc's ↑/↓ history.
+/// The formula being built in formula mode, with `QCalc`'s ↑/↓ history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Input {
     pub expr: String,
@@ -776,7 +778,8 @@ impl Input {
         Ok(())
     }
 
-    /// Check without evaluating into the calculator (QCalc `expressionError`).
+    /// Check without evaluating into the calculator (`QCalc` `expressionError`).
+    #[must_use]
     pub fn error(&self, calc: &crate::Calculator) -> Option<FormulaError> {
         let expr = self.expr.trim();
         if expr.is_empty() {

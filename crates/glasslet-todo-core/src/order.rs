@@ -18,6 +18,7 @@ fn ch(d: u8) -> char {
     char::from(b'a' + d)
 }
 
+#[must_use]
 pub fn valid(k: &str) -> bool {
     !k.is_empty() && k.bytes().all(|c| c.is_ascii_lowercase()) && !k.ends_with('a')
 }
@@ -52,19 +53,20 @@ fn mid(a: &[u8], b: Option<&[u8]>) -> String {
 }
 
 /// `n` keys spread evenly, as short as they can be.
+#[must_use]
 pub fn spread(n: usize) -> Vec<String> {
     let mut w = 1u32;
-    while (BASE as u128).pow(w) <= (n as u128 + 1) * 2 {
+    while u128::from(BASE).pow(w) <= (n as u128 + 1) * 2 {
         w += 1;
     }
-    let span = (BASE as u128).pow(w);
+    let span = u128::from(BASE).pow(w);
     (0..n)
         .map(|i| {
             let mut v = span * (i as u128 + 1) / (n as u128 + 1);
             let mut digits = vec![0u8; w as usize];
             for d in digits.iter_mut().rev() {
-                *d = (v % BASE as u128) as u8;
-                v /= BASE as u128;
+                *d = (v % u128::from(BASE)) as u8;
+                v /= u128::from(BASE);
             }
             while digits.last() == Some(&0) {
                 digits.pop();

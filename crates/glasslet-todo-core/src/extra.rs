@@ -9,6 +9,7 @@ use crate::store::{Store, WriteError, free_name};
 
 /// A note's checklist: (ticked, all) over its `- [ ]` / `- [x]` lines
 /// (also `*` and `+` bullets, and indented ones).
+#[must_use]
 pub fn steps(note: &str) -> (usize, usize) {
     let mut c = (0, 0);
     for l in note.lines() {

@@ -1,5 +1,5 @@
 //! Moving a frameless window by a drag on its glass, and asking where it
-//! is: shared by every Suite window with a MoveHandle.
+//! is: shared by every Suite window with a `MoveHandle`.
 
 use crate::native;
 use crate::snap;
@@ -103,20 +103,19 @@ impl Mover {
     /// memo on its board); else the screens' work areas and the Suite's
     /// other windows beside this one.
     fn gather(&self, window: &slint::Window, bounds: Option<(i32, i32, u32, u32)>) {
-        let t = match bounds {
-            Some(b) => snap::Targets {
+        let t = if let Some(b) = bounds {
+            snap::Targets {
                 areas: vec![b],
                 others: Vec::new(),
-            },
-            None => {
-                let t = snap::Targets {
-                    areas: native::work_areas(window),
-                    others: native::suite_windows(window),
-                };
-                match outer_rect(window) {
-                    Some(r) => t.without_nested(r),
-                    None => t,
-                }
+            }
+        } else {
+            let t = snap::Targets {
+                areas: native::work_areas(window),
+                others: native::suite_windows(window),
+            };
+            match outer_rect(window) {
+                Some(r) => t.without_nested(r),
+                None => t,
             }
         };
         *self.pulls.borrow_mut() = t;
@@ -125,6 +124,7 @@ impl Mover {
 
 /// Where a rectangle (x, y, w, h) goes to lie inside `bounds`; one larger
 /// than the bounds keeps its top left inside.
+#[must_use]
 pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>) -> (i32, i32) {
     let Some((bx, by, bw, bh)) = bounds else {
         return (r.0, r.1);

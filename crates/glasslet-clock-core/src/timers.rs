@@ -27,6 +27,7 @@ pub struct Timer {
 }
 
 impl Timer {
+    #[must_use]
     pub fn new(id: String, dur: i64, label: String) -> Timer {
         Timer {
             id,
@@ -40,15 +41,18 @@ impl Timer {
         }
     }
 
+    #[must_use]
     pub fn running(&self) -> bool {
         self.ends_at.is_some()
     }
 
+    #[must_use]
     pub fn remaining(&self, now: i64) -> i64 {
         self.ends_at.map_or(self.remain, |e| (e - now).max(0))
     }
 
     /// 0.0 at the start, 1.0 at the end.
+    #[must_use]
     pub fn progress(&self, now: i64) -> f32 {
         if self.dur <= 0 {
             return 1.0;
@@ -71,9 +75,9 @@ impl Timer {
 
     pub fn toggle(&mut self, now: i64) {
         if self.running() {
-            self.pause(now)
+            self.pause(now);
         } else {
-            self.start(now)
+            self.start(now);
         }
     }
 
@@ -122,6 +126,7 @@ impl Timer {
         true
     }
 
+    #[must_use]
     pub fn to_json(&self) -> Value {
         json!({
             "id": self.id, "label": self.label, "dur_ms": self.dur,
@@ -168,6 +173,7 @@ pub struct Stopwatch {
 }
 
 impl Stopwatch {
+    #[must_use]
     pub fn new(id: String, label: String) -> Stopwatch {
         Stopwatch {
             id,
@@ -178,10 +184,12 @@ impl Stopwatch {
         }
     }
 
+    #[must_use]
     pub fn running(&self) -> bool {
         self.run_since.is_some()
     }
 
+    #[must_use]
     pub fn elapsed(&self, now: i64) -> i64 {
         self.acc + self.run_since.map_or(0, |s| (now - s).max(0))
     }
@@ -207,6 +215,7 @@ impl Stopwatch {
     }
 
     /// Each lap's own length (not the running total).
+    #[must_use]
     pub fn splits(&self) -> Vec<i64> {
         let mut prev = 0;
         self.laps
@@ -220,6 +229,7 @@ impl Stopwatch {
     }
 
     /// The indexes of the fastest and slowest lap (with at least two laps).
+    #[must_use]
     pub fn extremes(&self) -> Option<(usize, usize)> {
         let s = self.splits();
         if s.len() < 2 {
@@ -231,6 +241,7 @@ impl Stopwatch {
     }
 
     /// Laps as tab-separated text (number, lap, total), for the clipboard.
+    #[must_use]
     pub fn laps_tsv(&self, csv: bool) -> String {
         let sep = if csv { "," } else { "\t" };
         let mut out = format!("#{sep}lap{sep}total\n");
@@ -246,6 +257,7 @@ impl Stopwatch {
     }
 
     /// Laps as an md table (for a new memo).
+    #[must_use]
     pub fn laps_md(&self, title: &str) -> String {
         let mut out = format!("# {title}\n\n| # | lap | total |\n|---|---|---|\n");
         for (i, (s, t)) in self.splits().iter().zip(&self.laps).enumerate() {
@@ -259,6 +271,7 @@ impl Stopwatch {
         out
     }
 
+    #[must_use]
     pub fn to_json(&self) -> Value {
         json!({"id": self.id, "label": self.label, "acc_ms": self.acc, "run_since": self.run_since, "laps": self.laps})
     }

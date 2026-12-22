@@ -113,17 +113,16 @@ pub fn flush_inline(app: &Shared) {
         }
         return;
     };
-    match live.filter(|(r, _)| *r == row) {
-        Some((_, text)) => edit_done(app, &row, &text, "flush"),
-        None => {
-            {
-                let mut a = app.borrow_mut();
-                a.edit = None;
-                a.draft = None;
-            }
-            set_editing(app, false);
-            view::refresh(app);
+    if let Some((_, text)) = live.filter(|(r, _)| *r == row) {
+        edit_done(app, &row, &text, "flush")
+    } else {
+        {
+            let mut a = app.borrow_mut();
+            a.edit = None;
+            a.draft = None;
         }
+        set_editing(app, false);
+        view::refresh(app);
     }
 }
 
@@ -653,75 +652,71 @@ pub fn drag(app: &Shared, id: &str, dx: f32, dy: f32, phase: i32) -> bool {
                 } else {
                     None
                 };
-                match over.filter(|l| *l != src) {
-                    Some(dst) => {
-                        // Into another list: in its column's terms (each scrolls on its own).
-                        let sc = |l: &str| a.board.scroll.get(l).copied().unwrap_or(0.0);
-                        let c = centre - sc(&src) + sc(&dst);
-                        let theirs = shown_rows(&a, view::rows_of(&a, &dst));
-                        let (place, line) = cross_drop(&theirs, c);
-                        let by_hand = list_by_hand(&a, &dst);
+                if let Some(dst) = over.filter(|l| *l != src) {
+                    // Into another list: in its column's terms (each scrolls on its own).
+                    let sc = |l: &str| a.board.scroll.get(l).copied().unwrap_or(0.0);
+                    let c = centre - sc(&src) + sc(&dst);
+                    let theirs = shown_rows(&a, view::rows_of(&a, &dst));
+                    let (place, line) = cross_drop(&theirs, c);
+                    let by_hand = list_by_hand(&a, &dst);
+                    a.drag = Some(Drag {
+                        target: None,
+                        cross: Some((dst.clone(), by_hand.then_some(place))),
+                        ..d
+                    });
+                    (if by_hand { line } else { -1.0 }, 0.0, dst)
+                } else {
+                    let col = if a.board.on {
+                        src.clone()
+                    } else {
+                        String::new()
+                    };
+                    if list_by_hand(&a, &src) {
+                        let rest: Vec<&(Shown, f32, f32)> = rows
+                            .iter()
+                            .filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id))
+                            .collect();
+                        let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
+                        let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
+                        // On the board the sideways move picks the column too:
+                        // a subtask is made within half a column.
+                        let target = drop_target(&shown, id, slot, dx);
+                        // The line: at the top of the row below the gap; a drop
+                        // after a top-level task lands below its subtasks, and so
+                        // does the line (agy review #17).
+                        let gap = match rest.get(slot) {
+                            Some(r) => r.1,
+                            None => rest.last().map_or(y0, |r| r.1 + r.2),
+                        };
+                        let line_y = match &target {
+                            Some((None, Place::After(top))) => rest
+                                .iter()
+                                .filter(|r| {
+                                    r.0.id == *top || r.0.parent.as_deref() == Some(top.as_str())
+                                })
+                                .map(|r| r.1 + r.2)
+                                .reduce(f32::max)
+                                .unwrap_or(gap),
+                            _ => gap,
+                        };
+                        let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
                         a.drag = Some(Drag {
-                            target: None,
-                            cross: Some((dst.clone(), by_hand.then_some(place))),
+                            target,
+                            cross: None,
                             ..d
                         });
-                        (if by_hand { line } else { -1.0 }, 0.0, dst)
-                    }
-                    None => {
-                        let col = if a.board.on {
-                            src.clone()
-                        } else {
-                            String::new()
-                        };
-                        if !list_by_hand(&a, &src) {
-                            a.drag = Some(Drag {
-                                target: None,
-                                cross: None,
-                                ..d
-                            });
+                        if a.drag.as_ref().is_some_and(|d| d.target.is_none()) {
                             (-1.0, 0.0, col)
                         } else {
-                            let rest: Vec<&(Shown, f32, f32)> = rows
-                                .iter()
-                                .filter(|r| r.0.id != id && r.0.parent.as_deref() != Some(id))
-                                .collect();
-                            let slot = rest.iter().filter(|r| r.1 + r.2 / 2.0 < centre).count();
-                            let shown: Vec<Shown> = rows.iter().map(|r| r.0.clone()).collect();
-                            // On the board the sideways move picks the column too:
-                            // a subtask is made within half a column.
-                            let target = drop_target(&shown, id, slot, dx);
-                            // The line: at the top of the row below the gap; a drop
-                            // after a top-level task lands below its subtasks, and so
-                            // does the line (agy review #17).
-                            let gap = match rest.get(slot) {
-                                Some(r) => r.1,
-                                None => rest.last().map_or(y0, |r| r.1 + r.2),
-                            };
-                            let line_y = match &target {
-                                Some((None, Place::After(top))) => rest
-                                    .iter()
-                                    .filter(|r| {
-                                        r.0.id == *top
-                                            || r.0.parent.as_deref() == Some(top.as_str())
-                                    })
-                                    .map(|r| r.1 + r.2)
-                                    .reduce(f32::max)
-                                    .unwrap_or(gap),
-                                _ => gap,
-                            };
-                            let sub = target.as_ref().is_some_and(|t0| t0.0.is_some());
-                            a.drag = Some(Drag {
-                                target,
-                                cross: None,
-                                ..d
-                            });
-                            if a.drag.as_ref().is_some_and(|d| d.target.is_none()) {
-                                (-1.0, 0.0, col)
-                            } else {
-                                (line_y, if sub { 1.0 } else { 0.0 }, col)
-                            }
+                            (line_y, if sub { 1.0 } else { 0.0 }, col)
                         }
+                    } else {
+                        a.drag = Some(Drag {
+                            target: None,
+                            cross: None,
+                            ..d
+                        });
+                        (-1.0, 0.0, col)
                     }
                 }
             };

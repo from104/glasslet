@@ -55,7 +55,7 @@ fn add() {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect(),
-        Err(_) => FONTS.iter().map(|s| s.to_string()).collect(),
+        Err(_) => FONTS.iter().map(std::string::ToString::to_string).collect(),
     };
     if names.is_empty() {
         return;

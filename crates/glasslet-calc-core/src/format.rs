@@ -1,7 +1,7 @@
 //! Number format settings and the settings file.
 //!
-//! The settings file has the shape of QCalc's settings export
-//! (`useSettingsManager.ts`, schemaVersion 2), so a QCalc export imports
+//! The settings file has the shape of `QCalc`'s settings export
+//! (`useSettingsManager.ts`, schemaVersion 2), so a `QCalc` export imports
 //! as is, and Glasslet keeps its own extras under `"glasslet"`.
 
 use std::collections::BTreeMap;
@@ -23,10 +23,10 @@ pub use glasslet_shell::tint::TINTS;
 /// The tint a new Calc starts with (its icon's colour).
 pub const DEFAULT_TINT: i32 = 3;
 
-/// QCalc `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
+/// `QCalc` `DECIMAL_PLACES`: setting level → places (−1 = as many as needed).
 pub const DECIMAL_PLACES: [i32; 7] = [-1, 0, 2, 4, 6, 8, 16];
 
-/// How numbers are written: QCalc `useGrouping`, `groupingUnit`, `decimalPlaces`.
+/// How numbers are written: `QCalc` `useGrouping`, `groupingUnit`, `decimalPlaces`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NumberFormat {
     pub use_grouping: bool,
@@ -47,11 +47,13 @@ impl Default for NumberFormat {
 }
 
 impl NumberFormat {
+    #[must_use]
     pub fn places(&self) -> i32 {
         DECIMAL_PLACES[(self.decimal_level.clamp(-1, 5) + 1) as usize]
     }
 
     /// Group the integer part; keeps a trailing dot while typing.
+    #[must_use]
     pub fn group(&self, raw: &str) -> String {
         let (sign, rest) = raw.strip_prefix('-').map_or(("", raw), |r| ("-", r));
         let (int, frac) = rest
@@ -76,14 +78,15 @@ impl NumberFormat {
     /// A result as shown: fixed places when set (half-even, padded, as
     /// `formatDecimalPlaces`), else up to 16 significant digits; scientific
     /// when it cannot fit.
+    #[must_use]
     pub fn number(&self, raw: &str) -> String {
         let places = self.places();
         let n =
             BigDecimal::from_str(raw.trim_end_matches('.')).unwrap_or_else(|_| BigDecimal::zero());
         if places >= 0 && !n.is_zero() && magnitude(&n) < DISPLAY_DIGITS as i64 {
-            let r = n.with_scale_round(places as i64, RoundingMode::HalfEven);
+            let r = n.with_scale_round(i64::from(places), RoundingMode::HalfEven);
             let s = r.to_plain_string();
-            let s = if s.starts_with("-") && s.trim_start_matches(['-', '0', '.']).is_empty() {
+            let s = if s.starts_with('-') && s.trim_start_matches(['-', '0', '.']).is_empty() {
                 s[1..].to_string()
             } else {
                 s
@@ -135,7 +138,7 @@ fn scientific_or_plain(n: &BigDecimal) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prefs {
     pub format: NumberFormat,
-    /// History text size, 0..=2 (QCalc `recordFontSize`).
+    /// History text size, 0..=2 (`QCalc` `recordFontSize`).
     pub record_font_size: u8,
     pub shift_locked: bool,
     pub memory: Option<String>,
@@ -151,39 +154,40 @@ pub struct Prefs {
     pub radix: RadixPrefs,
     pub unit: UnitPrefs,
     pub currency: CurrencyPrefs,
-    /// QCalc `numberFormatPerCalculator`: each mode keeps its own format.
+    /// `QCalc` `numberFormatPerCalculator`: each mode keeps its own format.
     pub per_mode: bool,
     pub mode_formats: BTreeMap<String, NumberFormat>,
     pub always_on_top: bool,
-    /// QCalc `initPanel`: start with 0 instead of the last number.
+    /// `QCalc` `initPanel`: start with 0 instead of the last number.
     pub init_panel: bool,
-    /// QCalc `showButtonAddedLabel`: each key also shows its shift-layer
+    /// `QCalc` `showButtonAddedLabel`: each key also shows its shift-layer
     /// label, small above the main one.
     pub show_added_label: bool,
     /// Glasslet's own: each key shows its keyboard letter.
     pub key_hints: bool,
-    /// QCalc `hapticsMode`: a buzz on copy and paste (phones).
+    /// `QCalc` `hapticsMode`: a buzz on copy and paste (phones).
     pub haptics: bool,
     /// The number on the display when the app closed.
     pub current: Option<String>,
     /// Glass opacity in percent (Glasslet's own).
     pub glass_opacity: u8,
-    /// `system` or a language code (QCalc `useSystemLocale`, `locale`).
+    /// `system` or a language code (`QCalc` `useSystemLocale`, `locale`).
     pub language: String,
     /// Screen transitions (Glasslet's own; on by default).
     pub animations: bool,
-    /// QCalc `showTips`: the tips dialog at start.
+    /// `QCalc` `showTips`: the tips dialog at start.
     pub show_tips: bool,
 }
 
 /// Steps the opacity setting cycles through.
 pub const GLASS_OPACITY: [u8; 5] = [100, 90, 78, 65, 50];
 
-/// Modes that can have their own number format (QCalc's four).
+/// Modes that can have their own number format (`QCalc`'s four).
 pub const FORMAT_MODES: [&str; 4] = ["calc", "unit", "currency", "radix"];
 
 impl Prefs {
     /// The number format for a mode, own or shared.
+    #[must_use]
     pub fn format_for(&self, mode: Mode) -> NumberFormat {
         if self.per_mode
             && let Some(f) = self.mode_formats.get(mode.name())
@@ -222,7 +226,7 @@ fn format_json(f: &NumberFormat) -> Value {
     json!({ "useGrouping": f.use_grouping, "groupingUnit": f.grouping_unit, "decimalPlaces": f.decimal_level })
 }
 
-/// QCalc `currencyStore`.
+/// `QCalc` `currencyStore`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CurrencyPrefs {
     pub source: String,
@@ -242,14 +246,14 @@ impl Default for CurrencyPrefs {
     }
 }
 
-/// QCalc `unitStore`: the category, and the chosen units per category.
+/// `QCalc` `unitStore`: the category, and the chosen units per category.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitPrefs {
     pub category: String,
     pub source: BTreeMap<String, String>,
     pub target: BTreeMap<String, String>,
     pub show: bool,
-    /// QCalc `favoriteCategories`, `favoriteUnits` (per category).
+    /// `QCalc` `favoriteCategories`, `favoriteUnits` (per category).
     pub favorite_categories: Vec<String>,
     pub favorite_units: BTreeMap<String, Vec<String>>,
 }
@@ -268,12 +272,14 @@ impl Default for UnitPrefs {
 }
 
 impl UnitPrefs {
+    #[must_use]
     pub fn category(&self) -> &'static units::Category {
         units::category(&self.category).unwrap_or(&units::CATEGORIES[0])
     }
 
     /// Source and target unit of the current category, falling back to
-    /// QCalc's defaults when unset or unknown.
+    /// `QCalc`'s defaults when unset or unknown.
+    #[must_use]
     pub fn pair(&self) -> (&'static str, &'static str) {
         let c = self.category();
         let (ds, dt) = c.default_units();
@@ -290,7 +296,7 @@ impl UnitPrefs {
     }
 }
 
-/// QCalc `radixStore`.
+/// `QCalc` `radixStore`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RadixPrefs {
     pub source: u32,
@@ -298,7 +304,7 @@ pub struct RadixPrefs {
     pub word_size: u32,
     /// Show the base next to numbers.
     pub show: bool,
-    /// `0x` before (true) or `₁₆` after (false, QCalc's default).
+    /// `0x` before (true) or `₁₆` after (false, `QCalc`'s default).
     pub prefix: bool,
 }
 
@@ -316,6 +322,7 @@ impl Default for RadixPrefs {
 
 impl RadixPrefs {
     /// A number in `radix` with its base mark, if shown.
+    #[must_use]
     pub fn mark(&self, text: &str, radix: u32) -> String {
         if !self.show {
             return text.to_string();
@@ -365,7 +372,7 @@ fn get<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
     path.iter().try_fold(v, |v, k| v.get(k))
 }
 
-/// QCalc stores numbers in JSON either as numbers or strings.
+/// `QCalc` stores numbers in JSON either as numbers or strings.
 fn int(v: Option<&Value>) -> Option<i64> {
     match v? {
         Value::Number(n) => n.as_i64(),
@@ -385,12 +392,13 @@ impl std::fmt::Display for SettingsError {
 
 impl Prefs {
     /// The tint's name (saved by name, so the list can change).
+    #[must_use]
     pub fn tint_name(&self) -> &'static str {
         TINTS[self.tint.rem_euclid(TINTS.len() as i32) as usize]
     }
 
-    /// Read a Glasslet settings file or a QCalc settings export. Missing
-    /// keys keep their current value. Records inside (QCalc `calc.records`)
+    /// Read a Glasslet settings file or a `QCalc` settings export. Missing
+    /// keys keep their current value. Records inside (`QCalc` `calc.records`)
     /// come back separately, newest first.
     pub fn merge_json(&mut self, text: &str) -> Result<Option<Vec<Record>>, SettingsError> {
         let v: Value = serde_json::from_str(text).map_err(|_| SettingsError)?;
@@ -427,7 +435,7 @@ impl Prefs {
         match (system, locale) {
             (Some(true), _) => self.language = "system".into(),
             (_, Some(l)) if crate::i18n::LANGS.iter().any(|(c, _)| *c == l) => {
-                self.language = l.into()
+                self.language = l.into();
             }
             _ => {}
         }
@@ -596,7 +604,7 @@ impl Prefs {
     }
 
     /// The settings file. With `records`, the history goes inside too, as a
-    /// QCalc export has it (for the settings export, not the saved file).
+    /// `QCalc` export has it (for the settings export, not the saved file).
     pub fn to_json(&self, records: Option<&[Record]>) -> String {
         let mut calc = Map::new();
         calc.insert("isShiftLocked".into(), json!(self.shift_locked));
@@ -709,7 +717,7 @@ fn text(v: Option<&Value>) -> String {
     }
 }
 
-/// QCalc `ResultRecord` objects → records, skipping broken ones.
+/// `QCalc` `ResultRecord` objects → records, skipping broken ones.
 fn records_from_json(a: &[Value]) -> Vec<Record> {
     a.iter()
         .filter_map(|r| {

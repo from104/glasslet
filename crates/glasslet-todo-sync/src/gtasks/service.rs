@@ -16,6 +16,7 @@ use super::gstate::GState;
 use super::mirror::{self, Env, Opts, Report};
 use super::pairs::{self, Pairs};
 
+#[must_use]
 pub fn file(roots: &Roots) -> PathBuf {
     file_for(roots, None)
 }
@@ -23,6 +24,7 @@ pub fn file(roots: &Roots) -> PathBuf {
 /// The pairs file of the Drive account (`None`: `gtasks.json`, the one
 /// older PCs know) or of another account (`gtasks@<id>.json`,
 /// GOOGLE-ACCOUNTS-DESIGN §6.1).
+#[must_use]
 pub fn file_for(roots: &Roots, acct: Option<&str>) -> PathBuf {
     match acct {
         None => roots.todo.join(pairs::FILE),
@@ -31,6 +33,7 @@ pub fn file_for(roots: &Roots, acct: Option<&str>) -> PathBuf {
 }
 
 /// The pairs' Drive document of that account.
+#[must_use]
 pub fn doc_for(acct: Option<&str>) -> String {
     match acct {
         None => pairs::DOC.to_string(),
@@ -371,7 +374,7 @@ pub fn run_with_for(
     }
     let mut save_err = None;
     let mut save = |s: &GState, p: &Pairs| {
-        if let Err(e) = write_for(roots, acct, p).and_then(|_| s.save(dir)) {
+        if let Err(e) = write_for(roots, acct, p).and_then(|()| s.save(dir)) {
             save_err = Some(e.to_string());
         }
     };
@@ -682,7 +685,7 @@ fn back_up_all(root: &Path, data: &Path, now: i64) -> std::io::Result<()> {
 /// Turns one account's mirror off with a note (`None`: the Drive account's).
 pub(super) fn set_off_for(p: &Paths, acct: Option<&str>, note: &str) -> Result<(), String> {
     Config::update(p, |c| {
-        let id = acct.map(str::to_string).unwrap_or_else(|| c.drive.clone());
+        let id = acct.map_or_else(|| c.drive.clone(), str::to_string);
         match acct {
             None => c.gtasks = false,
             Some(_) => {
@@ -830,6 +833,7 @@ pub fn sign_in_account(
     Ok(())
 }
 
+#[must_use]
 pub fn has_scope(p: &Paths) -> bool {
     Config::load(p)
         .drive_account()
@@ -912,6 +916,7 @@ pub struct AccountStatus {
 }
 
 /// Every account but the Drive account, with its mirror's state (files only).
+#[must_use]
 pub fn others_status(p: &Paths) -> Vec<AccountStatus> {
     let c = Config::load(p);
     c.accounts
@@ -946,6 +951,7 @@ pub struct Status {
     pub more: bool,
 }
 
+#[must_use]
 pub fn status(p: &Paths) -> Status {
     let c = Config::load(p);
     let st = GState::load(&state_dir(p));
@@ -971,6 +977,7 @@ fn load_quiet(r: &Roots) -> Option<Pairs> {
 }
 
 /// Folded lists for a line: "Work", or "My Tasks → 할일" when the names differ.
+#[must_use]
 pub fn joined_names(j: &[(String, String)]) -> String {
     j.iter()
         .map(|(from, to)| {
@@ -984,6 +991,7 @@ pub fn joined_names(j: &[(String, String)]) -> String {
         .join(", ")
 }
 
+#[must_use]
 pub fn line(r: &Report) -> String {
     let mut s = format!("Google Tasks ↑{} ↓{}", r.sent, r.received);
     if r.to_trash > 0 {
@@ -1025,6 +1033,7 @@ pub fn line(r: &Report) -> String {
     s
 }
 
+#[must_use]
 pub fn json(r: &Report) -> serde_json::Value {
     serde_json::json!({
         "sent": r.sent, "received": r.received, "created_there": r.created_there, "created_here": r.created_here,

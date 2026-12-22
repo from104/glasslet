@@ -906,7 +906,7 @@ pub fn timer_act(app: &Shared, id: &str, act: &str) {
                 let d = a.state.timers[i].dur;
                 if !a.presets.contains(&d) {
                     a.presets.push(d);
-                    a.presets.sort();
+                    a.presets.sort_unstable();
                     let _ = store::save_presets(&a.paths, &a.presets);
                 }
             }

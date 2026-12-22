@@ -860,6 +860,7 @@ pub const CITIES: &[City] = cities![
 
 /// Cities matching a query (English, Korean, 초성, country or IANA id),
 /// prefix matches first. An empty query gives all of them.
+#[must_use]
 pub fn search(q: &str) -> Vec<&'static City> {
     let q = q.trim();
     if q.is_empty() {
@@ -908,6 +909,7 @@ fn is_initial(c: char) -> bool {
 
 /// The city a zone is named after (Europe/London → London), else the
 /// first city in it.
+#[must_use]
 pub fn by_tz(tz: &str) -> Option<&'static City> {
     let last = tz.rsplit('/').next().unwrap_or(tz).replace('_', " ");
     CITIES
@@ -917,6 +919,7 @@ pub fn by_tz(tz: &str) -> Option<&'static City> {
 }
 
 /// A name for a zone: the city's, else the last part of the id.
+#[must_use]
 pub fn name_of(tz: &str, lang: &str) -> String {
     match by_tz(tz) {
         Some(c) if lang == "ko" => c.ko.to_string(),

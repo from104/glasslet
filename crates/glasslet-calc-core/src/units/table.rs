@@ -1,7 +1,7 @@
-//! Unit table generated from QCalc `src/constants/UnitBaseData.ts`
+//! Unit table generated from `QCalc` `src/constants/UnitBaseData.ts`
 //! (16 categories, 175 units). Linear units hold how many base units one
 //! unit is; temperatures hold `unit = celsius × a + b`.
-//! Edit here when QCalc's table changes; keep the order (the first two units are the defaults).
+//! Edit here when `QCalc`'s table changes; keep the order (the first two units are the defaults).
 
 use super::{Category, Scale, Unit};
 

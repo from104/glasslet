@@ -23,6 +23,7 @@ pub enum NetError {
 impl NetError {
     /// The network could not be reached (no connection, DNS, TLS, timeout):
     /// wait quietly and try again; not a server's answer.
+    #[must_use]
     pub fn is_offline(&self) -> bool {
         matches!(self, NetError::Net(_))
     }
@@ -57,6 +58,7 @@ impl Resp {
             .get(&name.to_ascii_lowercase())
             .map(String::as_str)
     }
+    #[must_use]
     pub fn ok(&self) -> bool {
         (200..300).contains(&self.status)
     }
@@ -152,6 +154,7 @@ impl Transport for Ureq {
 
 /// The scheme and host of an address (lowercase, no port); None when it has
 /// a user name or password in it, or no host.
+#[must_use]
 pub fn host_of(url: &str) -> Option<(String, String)> {
     let (scheme, rest) = url.split_once("://")?;
     let auth = rest.split(['/', '?', '#']).next()?;
@@ -167,6 +170,7 @@ pub fn host_of(url: &str) -> Option<(String, String)> {
 }
 
 /// True for https://, or http:// to this computer (tests, a local server).
+#[must_use]
 pub fn allowed(url: &str) -> bool {
     match host_of(url) {
         Some((s, _)) if s == "https" => true,
@@ -189,6 +193,7 @@ fn site(host: &str) -> String {
 }
 
 /// Whether a sign-in may go to `b` when the account is at `a`.
+#[must_use]
 pub fn same_site(a: &str, b: &str) -> bool {
     match (host_of(a), host_of(b)) {
         (Some((_, x)), Some((_, y))) => x == y || site(&x) == site(&y),
@@ -197,6 +202,7 @@ pub fn same_site(a: &str, b: &str) -> bool {
 }
 
 /// Resolves `href` (absolute, `/path` or relative) against `base`.
+#[must_use]
 pub fn join(base: &str, href: &str) -> String {
     if href.starts_with("http://") || href.starts_with("https://") {
         return href.to_string();
@@ -253,6 +259,7 @@ pub fn send_follow(
 }
 
 /// Base64 (standard alphabet, padded) for Basic sign-in.
+#[must_use]
 pub fn base64(data: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -277,6 +284,7 @@ pub fn base64(data: &[u8]) -> String {
 }
 
 /// Base64url without padding (PKCE).
+#[must_use]
 pub fn base64url(data: &[u8]) -> String {
     base64(data)
         .replace('+', "-")
@@ -286,6 +294,7 @@ pub fn base64url(data: &[u8]) -> String {
 }
 
 /// `a=b&c=d` with percent-encoding.
+#[must_use]
 pub fn form(pairs: &[(&str, &str)]) -> String {
     pairs
         .iter()
@@ -294,6 +303,7 @@ pub fn form(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
+#[must_use]
 pub fn pct(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {

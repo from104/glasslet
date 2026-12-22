@@ -57,6 +57,7 @@ impl Shared {
         }
     }
 
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         o.insert(
@@ -68,6 +69,7 @@ impl Shared {
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
+    #[must_use]
     pub fn load(config_root: &Path) -> Shared {
         std::fs::read_to_string(config_root.join("shared.json"))
             .map(|t| Shared::parse(&t))

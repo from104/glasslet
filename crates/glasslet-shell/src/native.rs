@@ -145,13 +145,15 @@ pub fn outer_size(window: &slint::Window) -> (u32, u32) {
             (f64::from(s.height) * k).round() as u32,
         );
     }
-    window.with_winit_window(|w| w.outer_size()).map_or_else(
-        || {
-            let s = window.size();
-            (s.width, s.height)
-        },
-        |s| (s.width, s.height),
-    )
+    window
+        .with_winit_window(slint::winit_030::winit::window::Window::outer_size)
+        .map_or_else(
+            || {
+                let s = window.size();
+                (s.width, s.height)
+            },
+            |s| (s.width, s.height),
+        )
 }
 
 /// Make the window (w, h) physical pixels big.
@@ -205,7 +207,7 @@ pub fn set_on_top(window: &slint::Window, on: bool) {
             WindowLevel::AlwaysOnTop
         } else {
             WindowLevel::Normal
-        })
+        });
     });
 }
 
@@ -216,7 +218,7 @@ pub fn focus(window: &slint::Window) {
         qt::activate(window);
         return;
     }
-    window.with_winit_window(|w| w.focus_window());
+    window.with_winit_window(slint::winit_030::winit::window::Window::focus_window);
 }
 
 /// A monitor: name, rectangle in physical pixels, scale.
@@ -232,6 +234,7 @@ pub struct Monitor {
 
 impl Monitor {
     /// True when (x, y) is on it.
+    #[must_use]
     pub fn holds(&self, x: i32, y: i32) -> bool {
         x >= self.x
             && x < self.x + self.width as i32
@@ -296,7 +299,7 @@ pub fn current_monitor(window: &slint::Window) -> Option<Monitor> {
 }
 
 /// True once the platform window exists (Slint makes it lazily, after
-/// show(), from the event loop).
+/// `show()`, from the event loop).
 pub fn exists(window: &slint::Window) -> bool {
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
@@ -499,7 +502,7 @@ mod x11 {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, MapState};
 
-    /// Every mapped, not minimised client whose WM_CLASS names a Glasslet
+    /// Every mapped, not minimised client whose `WM_CLASS` names a Glasslet
     /// app, but `own`.
     pub fn suite_windows(own: u32) -> Vec<Rect> {
         let Ok((conn, screen)) = x11rb::connect(None) else {
@@ -526,7 +529,10 @@ mod x11 {
         else {
             return Vec::new();
         };
-        let ids: Vec<u32> = clients.value32().map(|v| v.collect()).unwrap_or_default();
+        let ids: Vec<u32> = clients
+            .value32()
+            .map(std::iter::Iterator::collect)
+            .unwrap_or_default();
         ids.into_iter()
             .filter(|&w| w != own)
             .filter_map(|w| {
@@ -566,7 +572,7 @@ mod x11 {
             .collect()
     }
 
-    /// WM_CLASS is "instance\0class\0": a Glasslet app's binary name.
+    /// `WM_CLASS` is "instance\0class\0": a Glasslet app's binary name.
     fn is_suite(class: &[u8]) -> bool {
         class
             .split(|&b| b == 0)

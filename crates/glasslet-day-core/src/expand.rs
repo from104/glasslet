@@ -25,6 +25,7 @@ pub struct Occurrence {
 
 impl Occurrence {
     /// `uid@rid` or `uid` (CONTRACT §2).
+    #[must_use]
     pub fn id(&self) -> String {
         match &self.rid {
             Some(r) => format!("{}@{r}", self.uid),
@@ -32,21 +33,22 @@ impl Occurrence {
         }
     }
 
+    #[must_use]
     pub fn all_day(&self) -> bool {
         matches!(self.start, Moment::Day(_))
     }
 
     /// The first and last day it covers (an all-day end is exclusive).
+    #[must_use]
     pub fn days(&self) -> (Date, Date) {
-        match (self.start, self.end) {
-            (Moment::Day(a), Moment::Day(b)) => (a, b.add_days(-1).max(a)),
-            _ => {
-                let a = crate::time::from_ms(self.start_ms, &Zone::Floating).date;
-                // An end at midnight does not cover that day.
-                let b = crate::time::from_ms((self.end_ms - 1).max(self.start_ms), &Zone::Floating)
-                    .date;
-                (a, b.max(a))
-            }
+        if let (Moment::Day(a), Moment::Day(b)) = (self.start, self.end) {
+            (a, b.add_days(-1).max(a))
+        } else {
+            let a = crate::time::from_ms(self.start_ms, &Zone::Floating).date;
+            // An end at midnight does not cover that day.
+            let b =
+                crate::time::from_ms((self.end_ms - 1).max(self.start_ms), &Zone::Floating).date;
+            (a, b.max(a))
         }
     }
 }
@@ -151,6 +153,7 @@ fn base_dates(ev: &Event, from: Date, until: Date) -> Vec<Date> {
 }
 
 /// Occurrences that overlap `[from_ms, to_ms)`, sorted by start.
+#[must_use]
 pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
     if ev.deleted.is_some() {
         return Vec::new();
@@ -211,6 +214,7 @@ pub fn occurrences(ev: &Event, from_ms: i64, to_ms: i64) -> Vec<Occurrence> {
 }
 
 /// The occurrence with id part `rid`, wherever it is (also outside a window).
+#[must_use]
 pub fn find(ev: &Event, rid: &str) -> Option<Occurrence> {
     let m = Moment::parse_rid(rid)?;
     if ev.exdates.contains(&m) {
@@ -246,6 +250,7 @@ pub fn find(ev: &Event, rid: &str) -> Option<Occurrence> {
 }
 
 /// The next occurrences starting at or after `after_ms`.
+#[must_use]
 pub fn next(ev: &Event, after_ms: i64, count: usize) -> Vec<Occurrence> {
     let mut out = Vec::new();
     let mut from = after_ms;

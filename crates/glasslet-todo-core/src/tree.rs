@@ -14,6 +14,7 @@ use crate::store::{At, Key, Store, WriteError};
 use crate::views::Row;
 
 /// The parent `t` really has in `l`: a top-level task of the same list.
+#[must_use]
 pub fn parent_in<'a>(l: &'a List, t: &Task) -> Option<&'a str> {
     let p = t.parent.as_deref()?;
     let pt = l.items.iter().find(|x| x.id == p)?;
@@ -42,6 +43,7 @@ pub(crate) fn sibling_keys(
 }
 
 /// The open subtasks of `id` in hand order (ids).
+#[must_use]
 pub fn children(l: &List, id: &str) -> Vec<String> {
     sibling_keys(l, Some(id), true)
         .into_iter()
@@ -132,6 +134,7 @@ impl Sort {
         Sort::Title,
     ];
 
+    #[must_use]
     pub fn parse(s: &str) -> Option<Sort> {
         match s {
             "mine" | "my" | "manual" | "order" => Some(Sort::Mine),
@@ -143,6 +146,7 @@ impl Sort {
         }
     }
 
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Sort::Mine => "mine",
@@ -153,6 +157,7 @@ impl Sort {
         }
     }
 
+    #[must_use]
     pub fn cmp(self, a: &Task, b: &Task) -> Ordering {
         let hand = || a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id));
         match self {
@@ -196,6 +201,7 @@ impl Store {
     /// `rows` (open rows of any lists) as trees: each top-level task, then
     /// its subtasks that are among `rows`. A subtask whose parent is not
     /// among `rows` shows at the top level. Both levels sorted by `sort`.
+    #[must_use]
     pub fn tree(&self, rows: &[Row], sort: Sort) -> Vec<TreeRow> {
         let task = |r: &Row| self.task_of(*r);
         let parent = |r: &Row| -> Option<String> {
@@ -245,6 +251,7 @@ impl Store {
     }
 
     /// Open subtasks of a task, in hand order.
+    #[must_use]
     pub fn children_of(&self, id: &str) -> Vec<String> {
         match self.find(id) {
             Some((li, At::Open(_))) => children(&self.lists[li].list, id),
@@ -415,6 +422,7 @@ pub const INDENT_PX: f32 = 24.0;
 /// first); `dx`: how far it went right (negative: left). Returns the new
 /// parent and the place among the new siblings, or `None` when it would
 /// land where it is.
+#[must_use]
 pub fn drop_target(
     rows: &[Shown],
     dragged: &str,
@@ -488,6 +496,7 @@ pub fn drop_target(
 /// The board's column under a dragged task (TODO-DESIGN §24): the task was
 /// in column `from` of `n`, each `stride` wide, and went `dx` sideways.
 /// Its middle decides, so a short sideways tremor stays in its column.
+#[must_use]
 pub fn column_at(from: usize, dx: f32, stride: f32, n: usize) -> usize {
     if n == 0 || stride <= 0.0 {
         return 0;

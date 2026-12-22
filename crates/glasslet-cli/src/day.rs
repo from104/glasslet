@@ -392,17 +392,13 @@ fn cal_json(ctx: &Ctx, cal: &str) -> Value {
     let name = ctx
         .store
         .cal(cal)
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| cal.to_string());
+        .map_or_else(|| cal.to_string(), |c| c.name.clone());
     json!({"id": cal, "name": name})
 }
 
 fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
     let ev = ctx.store.item(&key(cal, &o.uid)).map(|i| i.event.clone());
-    let z = ev
-        .as_ref()
-        .map(|e| e.zone.clone())
-        .unwrap_or(Zone::Floating);
+    let z = ev.as_ref().map_or(Zone::Floating, |e| e.zone.clone());
     let tint = ctx
         .store
         .cal(cal)
@@ -442,7 +438,7 @@ fn occ_line(ctx: &Ctx, o: &Occurrence, cal: &str) -> String {
         let e = from_ms(o.end_ms, &Zone::Floating);
         format!("{}  {:02}:{:02}-{:02}:{:02}", s.date, s.h, s.m, e.h, e.m)
     };
-    let name = ctx.store.cal(cal).map(|c| c.name.as_str()).unwrap_or(cal);
+    let name = ctx.store.cal(cal).map_or(cal, |c| c.name.as_str());
     let rep = if o.recurring { " ↻" } else { "" };
     format!(
         "{when}  {}{rep}  [{name}]  {}",
@@ -704,7 +700,7 @@ fn change_from(
             "one repeat kind at a time (--days, --every, --monthly, --yearly, --lunar, --rrule, --no-repeat)",
         ));
     }
-    let start_day = start.map(|m| m.date()).unwrap_or_else(|| civil_now().date);
+    let start_day = start.map_or_else(|| civil_now().date, |m| m.date());
     let week_days = days
         .as_ref()
         .map(|d| parse::days(d).ok_or_else(|| CliError::usage(format!("--days: {d}"))))
@@ -1100,7 +1096,7 @@ fn edit(ctx: &mut Ctx, args: &[String], mv: bool) -> CliResult<()> {
     // A date alone on a timed event keeps its time; --all-day makes it all-day.
     match (ch.start, base) {
         (Some(Moment::Day(d)), Some(Moment::At(w))) if !all_day => {
-            ch.start = Some(Moment::At(Wall { date: d, ..w }))
+            ch.start = Some(Moment::At(Wall { date: d, ..w }));
         }
         (None, Some(Moment::At(w))) if all_day => {
             ch.start = Some(Moment::Day(w.date));
@@ -1369,7 +1365,7 @@ fn ui(opts: &GlobalOpts, args: &[String]) -> CliResult<()> {
 }
 
 fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("ls");
+    let sub = args.first().map_or("ls", String::as_str);
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let find = |ctx: &Ctx, q: &str| {
         ctx.store
@@ -1595,7 +1591,7 @@ fn report_line(name: &str, r: &glasslet_day_sync::Report) -> String {
 }
 
 fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("ls");
+    let sub = args.first().map_or("ls", String::as_str);
     let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let state_day = ctx.store.roots().state.clone();
     match sub {

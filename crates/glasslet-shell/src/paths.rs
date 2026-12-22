@@ -30,6 +30,7 @@ pub fn config_root_or(override_dir: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The Suite's config root using environment and platform defaults.
+#[must_use]
 pub fn config_root() -> Option<PathBuf> {
     config_root_or(None)
 }
@@ -82,6 +83,7 @@ pub fn state_root() -> Option<PathBuf> {
 
 /// A run with any Suite folder overridden (tests, headless checks): it must
 /// not ring aloud, notify the desktop or register itself to start at login.
+#[must_use]
 pub fn is_scratch() -> bool {
     [
         "GLASSLET_CONFIG_DIR",
@@ -95,8 +97,7 @@ pub fn is_scratch() -> bool {
 /// Exports go to Downloads when it exists, else home.
 pub fn export_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ".".into());
+        .map_or_else(|| ".".into(), PathBuf::from);
     let downloads = home.join("Downloads");
     if downloads.is_dir() { downloads } else { home }
 }
@@ -182,6 +183,7 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// Last modification time of `path`, used by GUIs to notice external CLI edits.
+#[must_use]
 pub fn mtime(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }
@@ -266,6 +268,7 @@ impl DirLock {
     /// For a lock held longer than [`LOCK_STALE_AFTER`] (a sync over the
     /// network): touches the lock file every few seconds while held, so
     /// another process never takes a live holder's lock for a stale one.
+    #[must_use]
     pub fn keep_fresh(mut self) -> Self {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (flag, path) = (stop.clone(), self.path.clone());
@@ -331,6 +334,7 @@ fn process_alive(_pid: u32) -> bool {
 
 /// One app's config folder under an explicit `root`, copying `legacy` files once
 /// if `root/app` does not exist yet.
+#[must_use]
 pub fn app_config_dir_in(root: &Path, app: &str, legacy: &[&str]) -> PathBuf {
     let _ = copy_legacy(root, app, legacy);
     root.join(app)
@@ -340,6 +344,7 @@ pub fn app_config_dir_in(root: &Path, app: &str, legacy: &[&str]) -> PathBuf {
 /// Glasslet 0.2 kept the calculator's files in the root itself: name them
 /// in `legacy`, and the first time the app's folder is missing they are
 /// copied into it (see [`copy_legacy`]).
+#[must_use]
 pub fn app_config_dir(app: &str, legacy: &[&str]) -> Option<PathBuf> {
     let root = config_root()?;
     Some(app_config_dir_in(&root, app, legacy))

@@ -17,6 +17,7 @@ use crate::remote::Remote;
 /// rules for installed apps, but not shared either): the Suite's place
 /// next to Day's config folder, shared with Memo; Day's older place still
 /// reads (`glasslet_google::oauth::client_file`).
+#[must_use]
 pub fn google_client_file(config_day: &Path) -> std::path::PathBuf {
     glasslet_google::oauth::client_file(config_day.parent().unwrap_or(config_day))
 }
@@ -41,6 +42,7 @@ fn secret(acc: &Account) -> Result<String, String> {
 }
 
 /// The Suite's places around Day's folders: both sit right under them.
+#[must_use]
 pub fn suite_paths(config_day: &Path, state_day: &Path) -> Paths {
     Paths {
         config_root: config_day.parent().unwrap_or(config_day).to_path_buf(),
@@ -193,7 +195,7 @@ pub fn sync_with(
     };
     let mut out = Vec::new();
     let mut moved = Vec::new();
-    for acc in accounts.list.iter_mut() {
+    for acc in &mut accounts.list {
         if !acc.on || gone.contains(&acc.id) || only.is_some_and(|o| !acc.id.starts_with(o)) {
             continue;
         }
@@ -225,7 +227,7 @@ pub fn sync_with(
     // above); the list is read again so nothing added or removed meanwhile
     // is undone.
     let mut now_list = Accounts::load(config_day);
-    for a in now_list.list.iter_mut() {
+    for a in &mut now_list.list {
         if let Some(done) = accounts.list.iter().find(|x| x.id == a.id) {
             a.calendars = done.calendars.clone();
             a.ignored = done.ignored.clone();

@@ -24,6 +24,7 @@ const DOWNLOADS: &str = "https://github.com/from104/glasslet/releases/download/"
 pub const EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// This build's version (the workspace version).
+#[must_use]
 pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
@@ -40,12 +41,14 @@ pub enum Format {
 
 impl Format {
     /// Whether the app can install the update itself.
+    #[must_use]
     pub fn installs(self) -> bool {
         matches!(self, Format::Msi | Format::Deb | Format::Rpm)
     }
 }
 
 /// How this copy was installed, from what the package put next to it.
+#[must_use]
 pub fn format() -> Format {
     if std::env::var_os("FLATPAK_ID").is_some() {
         return Format::Flatpak;
@@ -58,6 +61,7 @@ pub fn format() -> Format {
 
 /// The marker for an exe at `exe`: `<dir>/package.txt` (Windows) or
 /// `<dir>/../share/glasslet/package` (Linux).
+#[must_use]
 pub fn format_for(exe: &Path) -> Format {
     let Some(dir) = exe.parent() else {
         return Format::Other;
@@ -80,6 +84,7 @@ pub fn format_for(exe: &Path) -> Format {
 
 /// The release file for `format` and `version` (the names packaging/build.sh
 /// gives). None where there is none to fetch.
+#[must_use]
 pub fn asset_name(format: Format, version: &str) -> Option<String> {
     Some(match format {
         Format::Msi => format!("GlassletSuite-{version}-x86_64.msi"),
@@ -105,6 +110,7 @@ fn parse(v: &str) -> Option<(u64, u64, u64)> {
 
 /// Whether `latest` is newer than `current`. A version either side cannot
 /// read is never newer.
+#[must_use]
 pub fn newer(current: &str, latest: &str) -> bool {
     matches!((parse(current), parse(latest)), (Some(c), Some(l)) if l > c)
 }
@@ -126,8 +132,8 @@ pub struct Release {
 /// repository's release downloads count.
 pub fn parse_release(json: &str, format: Format) -> Option<Release> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    if v.get("draft").and_then(|d| d.as_bool()) == Some(true)
-        || v.get("prerelease").and_then(|d| d.as_bool()) == Some(true)
+    if v.get("draft").and_then(serde_json::Value::as_bool) == Some(true)
+        || v.get("prerelease").and_then(serde_json::Value::as_bool) == Some(true)
     {
         return None;
     }
@@ -138,8 +144,10 @@ pub fn parse_release(json: &str, format: Format) -> Option<Release> {
         .get("html_url")
         .and_then(|u| u.as_str())
         .filter(|u| u.starts_with("https://github.com/from104/glasslet/releases/"))
-        .map(String::from)
-        .unwrap_or_else(|| format!("https://github.com/{REPO}/releases/tag/{tag}"));
+        .map_or_else(
+            || format!("https://github.com/{REPO}/releases/tag/{tag}"),
+            String::from,
+        );
     let notes: String = v
         .get("body")
         .and_then(|b| b.as_str())
@@ -184,6 +192,7 @@ pub fn parse_release(json: &str, format: Format) -> Option<Release> {
 }
 
 /// The hash for `name` in a SHA256SUMS file (`<hex>  <name>` lines).
+#[must_use]
 pub fn sum_for(sums: &str, name: &str) -> Option<String> {
     sums.lines().find_map(|l| {
         let (hash, file) = l.split_once(char::is_whitespace)?;
@@ -193,6 +202,7 @@ pub fn sum_for(sums: &str, name: &str) -> Option<String> {
 }
 
 /// The command a person runs to install `file` where the app cannot.
+#[must_use]
 pub fn manual_command(format: Format, file: &str) -> Option<String> {
     match format {
         Format::Flatpak => Some(format!("flatpak install --user {file}")),
@@ -228,10 +238,11 @@ fn write_stamp(state_root: &Path, key: &str, value: serde_json::Value) {
 }
 
 /// Whether a daily check is due.
+#[must_use]
 pub fn due(state_root: &Path, now_ms: i64) -> bool {
     let last = read_stamp(state_root)
         .get("checked")
-        .and_then(|c| c.as_i64());
+        .and_then(serde_json::Value::as_i64);
     // Never checked, a day gone, or a clock set back.
     last.is_none_or(|last| now_ms - last >= EVERY_MS || now_ms < last)
 }
@@ -255,6 +266,7 @@ pub fn skip(state_root: &Path, version: &str) {
 
 /// Whether this run may reach the network: never in a test run (scratch
 /// folders) or a development build.
+#[must_use]
 pub fn allowed() -> bool {
     if crate::paths::is_scratch() || std::env::var_os("GLASSLET_NO_UPDATE").is_some() {
         return false;
@@ -267,6 +279,7 @@ pub fn allowed() -> bool {
 
 /// Whether to check at all: a real install, or a test run pointed at a
 /// fake release with `GLASSLET_UPDATE_URL` (which never installs).
+#[must_use]
 pub fn may_check() -> bool {
     allowed() || (crate::paths::is_scratch() && std::env::var_os("GLASSLET_UPDATE_URL").is_some())
 }
@@ -274,6 +287,7 @@ pub fn may_check() -> bool {
 // ---------------------------------------------------------------- SHA-256
 
 /// SHA-256 of `data`, as lower-case hex (FIPS 180-4; no crate for 60 lines).
+#[must_use]
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut s = Sha256::new();
     s.update(data);
@@ -304,6 +318,7 @@ impl Default for Sha256 {
 }
 
 impl Sha256 {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             h: [
@@ -334,6 +349,7 @@ impl Sha256 {
         self.buf.extend_from_slice(rest);
     }
 
+    #[must_use]
     pub fn hex(mut self) -> String {
         let bits = self.len.wrapping_mul(8);
         let mut tail = std::mem::take(&mut self.buf);
@@ -392,7 +408,9 @@ impl Sha256 {
 
 #[cfg(feature = "update")]
 mod net {
-    use super::*;
+    use super::{
+        API, Format, Path, PathBuf, Release, Sha256, current, newer, parse_release, sum_for,
+    };
     use std::io::{Read, Write};
 
     fn agent(secs: u64) -> ureq::Agent {
@@ -504,7 +522,7 @@ pub fn install(
         return Err("not in a test run or a development build".into());
     }
     match format {
-        Format::Msi => install_msi(file, memo_state).map(|_| Started::Msi),
+        Format::Msi => install_msi(file, memo_state).map(|()| Started::Msi),
         Format::Deb | Format::Rpm => {
             let file = file.to_path_buf();
             let mut cmd = std::process::Command::new("pkexec");

@@ -196,8 +196,7 @@ fn conflict(a: &App, k: &str) -> bool {
 pub fn cal_tint(a: &App, cal: &str) -> String {
     a.store
         .cal(cal)
-        .map(|c| c.tint.clone())
-        .unwrap_or_else(|| "azalea".into())
+        .map_or_else(|| "azalea".into(), |c| c.tint.clone())
 }
 
 // ---------------------------------------------------------------- month
@@ -274,10 +273,8 @@ pub fn refresh_month(app: &Shared) {
         let wd = d.weekday();
         let kind = if wd == 6 || hol.is_some() {
             2
-        } else if wd == 5 {
-            1
         } else {
-            0
+            i32::from(wd == 5)
         };
         let room = 6usize;
         let more = (count - room as i32).max(0);
@@ -694,10 +691,8 @@ pub fn date_cells(a: &App, y: i32, m: u8, picked: Option<Date>, lunar_on: bool) 
                 picked: Some(*d) == picked,
                 kind: if d.weekday() == 6 || hol {
                     2
-                } else if d.weekday() == 5 {
-                    1
                 } else {
-                    0
+                    i32::from(d.weekday() == 5)
                 },
                 lunar: l.into(),
                 spoken: day_text_y(*d).into(),
@@ -833,15 +828,12 @@ fn lanes(pieces: &[(f32, f32)]) -> Vec<(usize, i32, i32)> {
         if s >= group_end && !group.is_empty() {
             flush(&mut group, &mut lane_ends, &mut out);
         }
-        let lane = match lane_ends.iter().position(|&end| end <= s) {
-            Some(l) => {
-                lane_ends[l] = e;
-                l
-            }
-            None => {
-                lane_ends.push(e);
-                lane_ends.len() - 1
-            }
+        let lane = if let Some(l) = lane_ends.iter().position(|&end| end <= s) {
+            lane_ends[l] = e;
+            l
+        } else {
+            lane_ends.push(e);
+            lane_ends.len() - 1
         };
         out[i] = (i, lane as i32, 1);
         group.push(i);
@@ -886,10 +878,8 @@ pub fn refresh_grid(app: &Shared) {
                 sel: d == a.cursor,
                 kind: if wd == 6 || hol.is_some() {
                     2
-                } else if wd == 5 {
-                    1
                 } else {
-                    0
+                    i32::from(wd == 5)
                 },
                 holiday: hol
                     .map(|h| if lang() == "ko" { h.name_ko } else { h.name_en })
@@ -986,41 +976,38 @@ pub fn refresh_grid(app: &Shared) {
             continue;
         }
         let id = format!("todo:{}", t.id);
-        match t.time {
-            Some((h, m)) => {
-                let top = f32::from(h) * 60.0 + f32::from(m);
-                timed[col as usize].push((top, top + 30.0, blocks.len()));
-                blocks.push(GridBlock {
-                    id: id.clone().into(),
-                    col: col as i32,
-                    top,
-                    len: 30.0,
-                    lane: 0,
-                    lanes: 1,
-                    title: t.title.clone().into(),
-                    time: hm(h, m, h24).into(),
-                    sub: t.list.1.clone().into(),
-                    accent: accent(ui, &t.tint),
-                    sel: a.sel.as_deref() == Some(&id),
-                    moving: false,
-                    task: true,
-                    done: t.done,
-                });
-            }
-            None => {
-                let row = put(col, col);
-                bands.push(GridBand {
-                    id: id.clone().into(),
-                    col: col as i32,
-                    span: 1,
-                    row,
-                    title: t.title.clone().into(),
-                    accent: accent(ui, &t.tint),
-                    sel: a.sel.as_deref() == Some(&id),
-                    task: true,
-                    done: t.done,
-                });
-            }
+        if let Some((h, m)) = t.time {
+            let top = f32::from(h) * 60.0 + f32::from(m);
+            timed[col as usize].push((top, top + 30.0, blocks.len()));
+            blocks.push(GridBlock {
+                id: id.clone().into(),
+                col: col as i32,
+                top,
+                len: 30.0,
+                lane: 0,
+                lanes: 1,
+                title: t.title.clone().into(),
+                time: hm(h, m, h24).into(),
+                sub: t.list.1.clone().into(),
+                accent: accent(ui, &t.tint),
+                sel: a.sel.as_deref() == Some(&id),
+                moving: false,
+                task: true,
+                done: t.done,
+            });
+        } else {
+            let row = put(col, col);
+            bands.push(GridBand {
+                id: id.clone().into(),
+                col: col as i32,
+                span: 1,
+                row,
+                title: t.title.clone().into(),
+                accent: accent(ui, &t.tint),
+                sel: a.sel.as_deref() == Some(&id),
+                task: true,
+                done: t.done,
+            });
         }
     }
     for col in &timed {

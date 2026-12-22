@@ -26,6 +26,7 @@ pub const OLD_CALC_TINTS: [&str; 13] = [
 /// A saved tint name as one of [`TINTS`]: a removed tint becomes the one
 /// whose light paper it shared (slate and high contrast → grey). `None` for
 /// a name no version knew.
+#[must_use]
 pub fn canonical(name: &str) -> Option<&'static str> {
     let to = match name {
         "slate" | "highcontrast" => "grey",
@@ -39,6 +40,7 @@ pub fn canonical(name: &str) -> Option<&'static str> {
 }
 
 /// The place of a saved tint name in [`TINTS`].
+#[must_use]
 pub fn index(name: &str) -> Option<usize> {
     canonical(name).and_then(|c| TINTS.iter().position(|t| *t == c))
 }

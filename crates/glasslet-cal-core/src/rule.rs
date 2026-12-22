@@ -73,11 +73,13 @@ impl Rule {
     }
 
     /// Every day.
+    #[must_use]
     pub fn daily() -> Rule {
         Rule::empty(Freq::Daily)
     }
 
     /// Every week on the given weekdays (0 = Monday); empty = the start's weekday.
+    #[must_use]
     pub fn weekly(days: &[u8]) -> Rule {
         Rule {
             by_day: days.iter().map(|&d| (0, d)).collect(),
@@ -86,6 +88,7 @@ impl Rule {
     }
 
     /// Lunar `month`/`day` every lunar year (FREQ=YEARLY).
+    #[must_use]
     pub fn lunar_yearly(month: u8, day: u8, leap: LeapMode) -> Rule {
         Rule {
             lunar: Some(LunarRule {
@@ -98,6 +101,7 @@ impl Rule {
     }
 
     /// Lunar `day` every lunar month (FREQ=MONTHLY).
+    #[must_use]
     pub fn lunar_monthly(day: u8, leap: LeapMode) -> Rule {
         Rule {
             lunar: Some(LunarRule {
@@ -139,7 +143,7 @@ impl Rule {
                         "MONTHLY" => Freq::Monthly,
                         "YEARLY" => Freq::Yearly,
                         _ => return Err(format!("unsupported FREQ \"{v}\"")),
-                    })
+                    });
                 }
                 "INTERVAL" => r.interval = v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?,
                 "COUNT" => r.count = Some(v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?),
@@ -270,12 +274,14 @@ impl Rule {
     }
 
     /// The first occurrence on or after `from`.
+    #[must_use]
     pub fn next_on_or_after(&self, start: Date, from: Date) -> Option<Date> {
         self.dates(start, from).next()
     }
 
     /// A short phrase such as "2주마다 화" or "Every 2 weeks on Tue";
     /// `lang` "ko" is Korean, anything else English.
+    #[must_use]
     pub fn describe(&self, lang: &str) -> String {
         crate::phrase::describe(self, lang)
     }
@@ -394,7 +400,7 @@ impl<'a> Dates<'a> {
     /// YEARLY: the first period index at or after `p` whose month is expanded.
     fn wanted_month_at_or_after(&self, p: i64) -> i64 {
         let m = p.rem_euclid(12) as u32; // 0-based month
-        let ahead = (self.months >> 1) as u32 & 0xfff;
+        let ahead = u32::from(self.months >> 1) & 0xfff;
         let later = ahead >> m;
         if later != 0 {
             p + i64::from(later.trailing_zeros())
@@ -643,7 +649,7 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
     if !r.by_month_day.is_empty() {
         for &md in &r.by_month_day {
             let d = if md > 0 {
-                md as i32
+                i32::from(md)
             } else {
                 i32::from(dim) + 1 + i32::from(md)
             };
@@ -665,7 +671,7 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
                         y,
                         m,
                         d: first_w + 7 * k,
-                    })
+                    });
                 });
             } else {
                 let k = if n > 0 {
@@ -1079,7 +1085,7 @@ mod tests {
         let mut n = 0;
         for i in 0..10_000 {
             let r = &rules[i % rules.len()];
-            n += r.next_on_or_after(start, from).is_some() as usize;
+            n += usize::from(r.next_on_or_after(start, from).is_some());
         }
         assert_eq!(n, 10_000);
         eprintln!("10,000 next occurrences: {:?}", t.elapsed());

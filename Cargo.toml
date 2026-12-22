@@ -9,6 +9,11 @@ license = "MIT"
 repository = "https://github.com/from104/glasslet"
 rust-version = "1.95"
 
+# clippy's strict group, for every crate. A finding is fixed, never switched
+# off here or with #[allow] (CLAUDE.md "Zero warnings").
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
 # Dependencies shared by several crates, versions in one place. A member writes
 # `name.workspace = true` and adds the features it needs. Crates with default
 # features are listed with them off; a member that wants them names the feature

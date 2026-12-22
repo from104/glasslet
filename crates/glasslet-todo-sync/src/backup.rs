@@ -13,6 +13,7 @@ const KEEP_ALL_MS: i64 = 48 * 3_600_000;
 const KEEP_DAYS: i64 = 30;
 
 /// The backup folder (`<state root>/sync/backup`).
+#[must_use]
 pub fn root(state_root: &Path) -> PathBuf {
     state_root.join("sync").join("backup")
 }
@@ -54,6 +55,7 @@ pub fn keep(
 }
 
 /// Every backup file, newest day first.
+#[must_use]
 pub fn list(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut days: Vec<PathBuf> = std::fs::read_dir(root)

@@ -27,7 +27,7 @@ pub struct Settings {
     /// Ring a late alarm up to this many minutes late; later is "missed".
     pub late_min: u32,
     pub autostart: bool,
-    /// Look for a new Glasslet release once a day (glasslet-shell::update).
+    /// Look for a new Glasslet release once a day (`glasslet-shell::update`).
     pub update_check: bool,
     /// This PC rings alarms (off on a second PC that shares the folder).
     pub ring_here: bool,
@@ -163,6 +163,7 @@ impl Settings {
         }
     }
 
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         let v = json!({
@@ -186,6 +187,7 @@ impl Settings {
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
+    #[must_use]
     pub fn load(p: &crate::store::Paths) -> Settings {
         std::fs::read_to_string(p.settings())
             .map(|t| Settings::parse(&t))
@@ -197,6 +199,7 @@ impl Settings {
     }
 
     /// The language in use: the setting, else the system's (ko or en).
+    #[must_use]
     pub fn language(&self) -> &'static str {
         let code = if self.lang.is_empty() {
             system_lang()
@@ -208,6 +211,7 @@ impl Settings {
 }
 
 /// The system language code (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`).
+#[must_use]
 pub fn system_lang() -> String {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()

@@ -10,6 +10,7 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
 /// The zone named `name`, or the system's for "" or an unknown name.
+#[must_use]
 pub fn zone(name: &str) -> TimeZone {
     if name.is_empty() {
         return TimeZone::system();
@@ -18,11 +19,13 @@ pub fn zone(name: &str) -> TimeZone {
 }
 
 /// Whether `name` is a zone this PC knows.
+#[must_use]
 pub fn valid(name: &str) -> bool {
     TimeZone::get(name).is_ok()
 }
 
 /// The system zone's IANA name, if it has one.
+#[must_use]
 pub fn system_name() -> String {
     TimeZone::system().iana_name().unwrap_or("").to_string()
 }
@@ -33,6 +36,7 @@ pub fn reset() {
 }
 
 /// The instant (ms) of `date` at `h:m` in `tz`.
+#[must_use]
 pub fn instant(date: Date, h: u8, m: u8, tz: &TimeZone) -> Option<i64> {
     let dt = DateTime::new(
         date.y as i16,
@@ -60,6 +64,7 @@ pub struct Parts {
     pub offset: i32,
 }
 
+#[must_use]
 pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
     let z = ts.to_zoned_datetime(tz.clone());
@@ -79,6 +84,7 @@ pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
 }
 
 /// `+9`, `-3:30`: the difference of two offsets in hours (for world clocks).
+#[must_use]
 pub fn offset_text(diff_secs: i32) -> String {
     let sign = if diff_secs < 0 { '-' } else { '+' };
     let a = diff_secs.unsigned_abs();

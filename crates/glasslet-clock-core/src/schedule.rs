@@ -25,6 +25,7 @@ pub struct Schedule {
 
 impl Schedule {
     /// Compute every alarm's next ringing after `now`.
+    #[must_use]
     pub fn build(alarms: &[Alarm], holidays: &Holidays, now: i64) -> Schedule {
         let mut next: Vec<(i64, String)> = alarms
             .iter()
@@ -36,16 +37,19 @@ impl Schedule {
     }
 
     /// The soonest (instant, id).
+    #[must_use]
     pub fn first(&self) -> Option<(i64, &str)> {
         self.next.first().map(|(t, id)| (*t, id.as_str()))
     }
 
     /// The next ringing of one alarm.
+    #[must_use]
     pub fn of(&self, id: &str) -> Option<i64> {
         self.next.iter().find(|(_, i)| i == id).map(|(t, _)| *t)
     }
 
     /// All (instant, id), soonest first.
+    #[must_use]
     pub fn all(&self) -> &[(i64, String)] {
         &self.next
     }

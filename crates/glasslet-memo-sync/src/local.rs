@@ -34,17 +34,20 @@ pub struct Local {
 }
 
 /// The relative path of a folder's board.json.
+#[must_use]
 pub fn board_path(folder: &str) -> String {
     join(folder, &format!("{APP_DIR}/board.json"))
 }
 
 /// The folder a board.json path belongs to (`None` if it is not one).
+#[must_use]
 pub fn board_folder(path: &str) -> Option<&str> {
     let rest = path.strip_suffix("board.json")?;
     let rest = rest.strip_suffix(&format!("{APP_DIR}/"))?;
     Some(rest.strip_suffix('/').unwrap_or(rest))
 }
 
+#[must_use]
 pub fn abs(root: &Path, rel: &str) -> PathBuf {
     let mut p = root.to_path_buf();
     rel.split('/')
@@ -149,6 +152,7 @@ fn walk(
 }
 
 /// Is `rel` (a memo path) inside something [`scan`] skipped (frozen)?
+#[must_use]
 pub fn frozen(l: &Local, rel: &str) -> bool {
     l.skipped
         .iter()
@@ -156,6 +160,7 @@ pub fn frozen(l: &Local, rel: &str) -> bool {
 }
 
 /// The sync's own folder in the data folder (hidden from memos and boards).
+#[must_use]
 pub fn sync_dir(root: &Path) -> PathBuf {
     root.join(APP_DIR).join("sync")
 }
@@ -231,6 +236,7 @@ pub fn write_if(root: &Path, rel: &str, expect: Option<&str>, text: &str) -> io:
 }
 
 /// A free name for a memo in `folder`, starting from `name`.
+#[must_use]
 pub fn free_path(root: &Path, folder: &str, name: &str) -> String {
     let stem = name.strip_suffix(".md").unwrap_or(name);
     let file = names::unique_name(names::base_stem(stem), ".md", |n| {
@@ -286,6 +292,7 @@ pub fn trash_if(root: &Path, rel: &str, expect: &str) -> io::Result<Option<Strin
 
 /// A conflict copy's path for `path` holding content `md5`: named from
 /// the content, so two PCs that settle the same conflict make one copy.
+#[must_use]
 pub fn conflict_path(path: &str, md5: &str) -> String {
     let folder = parent_of(path);
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -311,6 +318,7 @@ fn day_number(d: &str) -> i64 {
 }
 
 /// Remove an empty board folder (only empty; never what is inside).
+#[must_use]
 pub fn remove_empty_dir(root: &Path, rel: &str) -> bool {
     if !is_safe(rel) || rel.is_empty() {
         return false;
@@ -318,17 +326,15 @@ pub fn remove_empty_dir(root: &Path, rel: &str) -> bool {
     let Ok(_lock) = lock(root) else { return false };
     let p = abs(root, rel);
     // Its own app folder may hold only a board.json and an empty trash.
-    let only_app = std::fs::read_dir(&p)
-        .map(|rd| rd.flatten().all(|e| e.file_name() == APP_DIR))
-        .unwrap_or(false);
+    let only_app =
+        std::fs::read_dir(&p).is_ok_and(|rd| rd.flatten().all(|e| e.file_name() == APP_DIR));
     if !only_app {
         return false;
     }
     let app = p.join(APP_DIR);
     if app.exists() {
-        let empty_trash = std::fs::read_dir(app.join("trash"))
-            .map(|mut rd| rd.next().is_none())
-            .unwrap_or(true);
+        let empty_trash =
+            std::fs::read_dir(app.join("trash")).map_or(true, |mut rd| rd.next().is_none());
         if !empty_trash {
             return false;
         }

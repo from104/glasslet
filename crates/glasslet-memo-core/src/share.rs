@@ -26,6 +26,7 @@ pub enum Refused {
 
 impl Refused {
     /// The message key (glasslet-memo `t()`).
+    #[must_use]
     pub fn message(self) -> &'static str {
         match self {
             Refused::Empty => "There was nothing to put in a memo.",
@@ -60,6 +61,7 @@ pub enum Incoming {
 impl Incoming {
     /// The inbox command (`glasslet_shell::instance`), also written by
     /// Android's share receiver (Share.java).
+    #[must_use]
     pub fn to_json(&self) -> String {
         match self {
             Incoming::New { title, text } => {

@@ -39,6 +39,7 @@ pub struct Alarm {
 }
 
 impl Alarm {
+    #[must_use]
     pub fn new(id: String, hour: u8, minute: u8, start: Date) -> Alarm {
         Alarm {
             id,
@@ -60,6 +61,7 @@ impl Alarm {
     }
 
     /// `07:30`.
+    #[must_use]
     pub fn time_text(&self) -> String {
         format!("{:02}:{:02}", self.hour, self.minute)
     }
@@ -67,6 +69,7 @@ impl Alarm {
     /// The next ringing strictly after `after` (ms): its instant and date.
     /// Holidays and the one skipped date are left out. None when the series
     /// has ended (or a one-time alarm is past).
+    #[must_use]
     pub fn next_after(&self, after: i64, holidays: &Holidays) -> Option<(i64, Date)> {
         let tz = zone::zone(&self.tz);
         let Some(rule) = &self.rule else {
@@ -93,6 +96,7 @@ impl Alarm {
     }
 
     /// The next `n` ringings after `after`.
+    #[must_use]
     pub fn upcoming(&self, after: i64, n: usize, holidays: &Holidays) -> Vec<(i64, Date)> {
         let mut out = Vec::new();
         let mut t = after;
@@ -107,6 +111,7 @@ impl Alarm {
     }
 
     /// The repeat in words ("평일", "Once, Dec 24").
+    #[must_use]
     pub fn repeat_text(&self, lang: &str) -> String {
         let ko = lang == "ko";
         let mut s = match &self.rule {

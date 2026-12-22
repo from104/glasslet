@@ -63,6 +63,7 @@ pub struct Paths {
 }
 
 impl Paths {
+    #[must_use]
     pub fn default_places() -> Option<Paths> {
         Some(Paths {
             config_root: glasslet_shell::paths::config_root()?,
@@ -70,6 +71,7 @@ impl Paths {
         })
     }
     /// With `--config-dir`: everything under it.
+    #[must_use]
     pub fn under(config_root: PathBuf) -> Paths {
         Paths {
             state_root: config_root.join("state"),
@@ -77,6 +79,7 @@ impl Paths {
         }
     }
     /// One app's sync state folder (`<state>/<app>`).
+    #[must_use]
     pub fn state(&self, app: &str) -> PathBuf {
         self.state_root.join(app)
     }
@@ -114,6 +117,7 @@ impl Account {
         s
     }
 
+    #[must_use]
     pub fn has(&self, scope: &str) -> bool {
         self.keys
             .iter()
@@ -121,11 +125,13 @@ impl Account {
     }
 
     /// The token to use for `scope` (the first that has it).
+    #[must_use]
     pub fn key_for(&self, scope: &str) -> Option<&Key> {
         self.key_for_all(&[scope])
     }
 
     /// The token that has every one of `scopes` (one call may need two).
+    #[must_use]
     pub fn key_for_all(&self, scopes: &[&str]) -> Option<&Key> {
         self.keys
             .iter()
@@ -135,6 +141,7 @@ impl Account {
 
 /// An account's id: `g` and the first 12 hex digits of the SHA-256 of its
 /// lower-case email. Names files, never the email (§2).
+#[must_use]
 pub fn id_of(email: &str) -> String {
     let h = glasslet_google::hash::hex(&oauth::sha256(email.trim().to_lowercase().as_bytes()));
     format!("g{}", &h[..12])
@@ -170,6 +177,7 @@ impl Config {
         p.config_root.join("sync.json")
     }
 
+    #[must_use]
     pub fn load(p: &Paths) -> Config {
         let text = match std::fs::read_to_string(Self::file(p)) {
             Ok(t) => t,
@@ -183,6 +191,7 @@ impl Config {
     /// The account list only when sync.json was read and understood: None
     /// for a missing, unreadable or broken file. For deciding an account
     /// is gone (Day forgets a link only on a sure answer).
+    #[must_use]
     pub fn load_sure(p: &Paths) -> Option<Config> {
         let text = std::fs::read_to_string(Self::file(p)).ok()?;
         // Written by this version: an `accounts` list of rows with addresses.
@@ -254,8 +263,7 @@ impl Config {
                     let id = x
                         .get("id")
                         .and_then(Value::as_str)
-                        .map(str::to_string)
-                        .unwrap_or_else(|| id_of(&email));
+                        .map_or_else(|| id_of(&email), str::to_string);
                     Some(Account {
                         id,
                         email,
@@ -357,7 +365,7 @@ impl Config {
         for (k, v) in [
             ("v", json!(1)),
             ("google", json!(d.is_some())),
-            ("email", json!(d.map(|a| a.email.as_str()).unwrap_or(""))),
+            ("email", json!(d.map_or("", |a| a.email.as_str()))),
             ("memos", json!(self.memos)),
             ("settings", json!(self.settings)),
             ("todo", json!(self.todo)),
@@ -401,6 +409,7 @@ impl Config {
 
     /// With `email` signed in as the Drive account, granted `scopes` (its
     /// token's key named as a sign-in names it). For tests and tools.
+    #[must_use]
     pub fn with_drive(mut self, email: &str, scopes: &[&str]) -> Config {
         let id = id_of(email);
         self.accounts.retain(|a| a.id != id);
@@ -409,7 +418,10 @@ impl Config {
             email: email.to_lowercase(),
             keys: vec![Key {
                 k: format!("google-{id}"),
-                scopes: scopes.iter().map(|s| s.to_string()).collect(),
+                scopes: scopes
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
             }],
             tasks: false,
         });
@@ -418,6 +430,7 @@ impl Config {
         self
     }
 
+    #[must_use]
     pub fn account(&self, id: &str) -> Option<&Account> {
         if id.is_empty() {
             return None;
@@ -430,6 +443,7 @@ impl Config {
     }
 
     /// By id or email (the CLI's argument).
+    #[must_use]
     pub fn find(&self, who: &str) -> Option<&Account> {
         let w = who.trim().to_lowercase();
         self.accounts
@@ -437,12 +451,14 @@ impl Config {
             .find(|a| a.id == w || a.email.to_lowercase() == w)
     }
 
+    #[must_use]
     pub fn drive_account(&self) -> Option<&Account> {
         self.account(&self.drive)
     }
 
     /// The accounts whose Google Tasks mirror runs: the Drive account
     /// first (when its mirror is on), then the others with theirs on.
+    #[must_use]
     pub fn tasks_accounts(&self) -> Vec<&Account> {
         let mut v: Vec<&Account> = self
             .drive_account()
@@ -468,6 +484,7 @@ pub struct Status {
 }
 
 /// Reads only (moves nothing).
+#[must_use]
 pub fn status(p: &Paths) -> Status {
     let c = Config::load(p);
     let has = |s, k| glasslet_shell::secrets::get(s, k).ok().flatten().is_some();
@@ -785,7 +802,7 @@ pub fn sign_in_for(
     )
 }
 
-/// Who signed in when the token answer had no ID token: OpenID's user
+/// Who signed in when the token answer had no ID token: `OpenID`'s user
 /// info, else Drive's `about` (that also checks Drive's API is on).
 fn who_is(
     t: &Ureq,
@@ -856,7 +873,7 @@ pub fn sign_in_until(
     let s = sign_in_for(p, client_text, &For::Drive, extra, open, cancel)?;
     let c = Config::load(p);
     if s.other {
-        let d = c.drive_account().map(|a| a.email.as_str()).unwrap_or("");
+        let d = c.drive_account().map_or("", |a| a.email.as_str());
         return Err(format!(
             "signed in as {}, not {d}: added it as another account; Drive sync stays with {d}",
             s.email
@@ -1163,11 +1180,13 @@ pub fn drive<'t>(p: &Paths, t: &'t Ureq, now: i64) -> Result<Drive<'t>, Need> {
 }
 
 /// True when the error means "sign in again" (pause, do not retry).
+#[must_use]
 pub fn is_auth(e: &NetError) -> bool {
     matches!(e, NetError::Auth(_))
 }
 
 /// True when the network could not be reached (wait quietly, try again).
+#[must_use]
 pub fn is_offline(e: &NetError) -> bool {
     e.is_offline()
 }
@@ -1314,7 +1333,10 @@ mod tests {
         Came {
             email: email.into(),
             refresh: refresh.into(),
-            scopes: scopes.iter().map(|s| s.to_string()).collect(),
+            scopes: scopes
+                .iter()
+                .map(std::string::ToString::to_string)
+                .collect(),
         }
     }
 
@@ -1536,7 +1558,7 @@ mod tests {
             c.account_mut(&a.id).unwrap().keys.push(Key {
                 k: "google-a-stuck".into(),
                 scopes: vec![SCOPE_APPDATA.into()],
-            })
+            });
         })
         .unwrap();
         record(
@@ -1614,7 +1636,7 @@ mod tests {
             c.account_mut(&a.id).unwrap().keys.push(Key {
                 k: "google-a-stuck".into(),
                 scopes: vec![],
-            })
+            });
         })
         .unwrap();
         assert!(remove_with(&p, &v, &a.id).unwrap_err().contains("locked"));

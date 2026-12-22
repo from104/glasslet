@@ -121,21 +121,18 @@ pub fn narrow(help: &str, path: &[&str]) -> Option<String> {
     // The usage block: under "Usage:" to the first note (a line at column
     // 0), blank lines inside it skipped; with no "Usage:", from the top to
     // the first blank line.
-    let (start, end) = match lines.iter().position(|l| l.trim() == "Usage:") {
-        Some(u) => {
-            let end = lines[u + 1..]
-                .iter()
-                .position(|l| !l.trim().is_empty() && !l.starts_with(' '))
-                .map_or(lines.len(), |i| u + 1 + i);
-            (u + 1, end)
-        }
-        None => {
-            let end = lines
-                .iter()
-                .position(|l| l.trim().is_empty())
-                .unwrap_or(lines.len());
-            (0, end)
-        }
+    let (start, end) = if let Some(u) = lines.iter().position(|l| l.trim() == "Usage:") {
+        let end = lines[u + 1..]
+            .iter()
+            .position(|l| !l.trim().is_empty() && !l.starts_with(' '))
+            .map_or(lines.len(), |i| u + 1 + i);
+        (u + 1, end)
+    } else {
+        let end = lines
+            .iter()
+            .position(|l| l.trim().is_empty())
+            .unwrap_or(lines.len());
+        (0, end)
     };
     for p in tries {
         let mut out: Vec<&str> = Vec::new();
@@ -201,7 +198,7 @@ mod tests {
     use super::*;
 
     fn s(v: &[&str]) -> Vec<String> {
-        v.iter().map(|x| x.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

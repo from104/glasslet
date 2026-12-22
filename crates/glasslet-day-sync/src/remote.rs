@@ -48,6 +48,7 @@ pub enum RemoteError {
 
 impl RemoteError {
     /// The network could not be reached (DAY-DESIGN §31.3: wait quietly).
+    #[must_use]
     pub fn is_offline(&self) -> bool {
         matches!(self, RemoteError::Net(e) if e.is_offline())
     }

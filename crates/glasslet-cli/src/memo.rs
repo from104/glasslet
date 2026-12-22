@@ -120,7 +120,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         Some("sync") => sync(&args[1..], opts),
         Some("board") => board(&args[1..], opts, root()?),
         Some("hide") => hide(&args[1..], opts),
-        None | Some("-h") | Some("--help") | Some("help") => {
+        None | Some("-h" | "--help" | "help") => {
             println!("{}", crate::memo_notes::HELP);
             Ok(())
         }

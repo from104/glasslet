@@ -49,6 +49,7 @@ pub struct Quick {
 }
 
 /// Minutes in "10", "10m", "1h", "2d", "1w", "1시간", "30분".
+#[must_use]
 pub fn minutes(s: &str) -> Option<i64> {
     let s = s.trim();
     if let Ok(n) = s.parse::<i64>() {
@@ -125,6 +126,7 @@ fn blank(text: &str, ranges: &[Range<usize>]) -> String {
 }
 
 /// Reads a quick-add line.
+#[must_use]
 pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
     let mut chips = Vec::new();
     let mut used: Vec<Range<usize>> = Vec::new();
@@ -156,8 +158,7 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
     let date = when
         .as_ref()
         .filter(|w| w.date_given || (w.time.is_some() && d.date == now.date))
-        .map(|w| w.date)
-        .unwrap_or(d.date);
+        .map_or(d.date, |w| w.date);
     let time =
         when.as_ref()
             .and_then(|w| w.time)

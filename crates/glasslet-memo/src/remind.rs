@@ -47,7 +47,12 @@ pub fn next_of(path: &str) -> Option<i64> {
                 .as_ref()
                 .is_some_and(|o| o.app == "memo" && o.id == path)
         })
-        .filter(|i| i.extra.get("on").and_then(|v| v.as_bool()).unwrap_or(true))
+        .filter(|i| {
+            i.extra
+                .get("on")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true)
+        })
         .filter_map(|i| i.at_ms())
         .filter(|t| *t > now);
     own.chain(clock).min()

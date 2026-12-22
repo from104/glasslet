@@ -8,6 +8,7 @@
 pub type Geometry = ((u32, u32), Option<(i32, i32)>);
 
 /// `on` / `off` for a full screen request; anything else (`toggle`) flips.
+#[must_use]
 pub fn on_off(word: &str) -> Option<bool> {
     match word {
         "on" | "true" | "1" => Some(true),
@@ -17,6 +18,7 @@ pub fn on_off(word: &str) -> Option<bool> {
 }
 
 /// The geometry to save (see [`Track::normal_geometry`]).
+#[must_use]
 pub fn pick_normal(fullscreen: bool, normal: Option<Geometry>, now: Geometry) -> Geometry {
     match (fullscreen, normal) {
         (true, Some(n)) => n,
@@ -41,6 +43,7 @@ pub enum Big {
 /// True when `size` covers one of the `big` sizes (logical, ±2 px: the
 /// monitor, its work area): the window manager has made it full screen or
 /// maximized, or not yet given the normal size back.
+#[must_use]
 pub fn screen_sized(size: (u32, u32), big: &[(u32, u32)]) -> bool {
     big.iter()
         .any(|&(w, h)| w > 0 && h > 0 && size.0 + 2 >= w && size.1 + 2 >= h)
@@ -113,6 +116,7 @@ impl Track {
 
     /// The geometry to save: the normal one while full screen, while leaving
     /// it, or while the window still has the screen's size; else the window's.
+    #[must_use]
     pub fn normal_geometry(
         &self,
         is_full: bool,

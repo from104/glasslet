@@ -61,11 +61,13 @@ impl Roots {
     /// the `data_dir` setting, else `<data>/glasslet/todo`. A scratch
     /// `GLASSLET_CONFIG_DIR` moves the reminders and state folders too, so a
     /// test never rings the real Clock.
+    #[must_use]
     pub fn resolve(data_dir: Option<&Path>) -> Option<Roots> {
         Roots::resolve_with(None, data_dir)
     }
 
     /// [`Roots::resolve`] with the CLI's `--config-dir`.
+    #[must_use]
     pub fn resolve_with(config_dir: Option<&Path>, data_dir: Option<&Path>) -> Option<Roots> {
         let config = glasslet_shell::paths::config_root_or(config_dir)?;
         let data = match data_dir {
@@ -95,6 +97,7 @@ impl Roots {
     }
 
     /// Everything under one folder (tests and scratch runs).
+    #[must_use]
     pub fn under(base: &Path) -> Roots {
         Roots {
             todo: base.join("todo"),
@@ -103,18 +106,22 @@ impl Roots {
         }
     }
 
+    #[must_use]
     pub fn lists(&self) -> PathBuf {
         self.todo.join("lists")
     }
 
+    #[must_use]
     pub fn trash(&self) -> PathBuf {
         self.todo.join("trash")
     }
 
+    #[must_use]
     pub fn list_file(&self, id: &str) -> PathBuf {
         self.lists().join(format!("{id}.json"))
     }
 
+    #[must_use]
     pub fn done_file(&self, id: &str) -> PathBuf {
         self.lists().join(format!("{id}.done.json"))
     }
@@ -161,9 +168,7 @@ impl Seen {
 
     /// Same mtime and size (the cheap check before reading again).
     fn same_stat(&self, path: &Path) -> bool {
-        fs::metadata(path)
-            .ok()
-            .is_some_and(|m| m.modified().ok() == self.mtime && m.len() == self.size)
+        fs::metadata(path).is_ok_and(|m| m.modified().ok() == self.mtime && m.len() == self.size)
     }
 }
 
@@ -229,6 +234,7 @@ pub struct ListEntry {
 
 impl ListEntry {
     /// A newer format: shown, never written.
+    #[must_use]
     pub fn read_only(&self) -> bool {
         self.list.v > VERSION
     }
@@ -414,6 +420,7 @@ fn read_done(path: &Path) -> DoneEntry {
 
 impl Store {
     /// Reads every list (never writes; `.done.json` waits for [`Store::load_done`]).
+    #[must_use]
     pub fn load(roots: Roots) -> Store {
         let mut s = Store {
             roots,
@@ -432,18 +439,21 @@ impl Store {
     }
 
     /// [`Store::load`] with every `.done.json` too.
+    #[must_use]
     pub fn load_all(roots: Roots) -> Store {
         let mut s = Store::load(roots);
         s.load_done();
         s
     }
 
+    #[must_use]
     pub fn roots(&self) -> &Roots {
         &self.roots
     }
 
     /// How long a write waits for the lock (2 s; Clock's UI thread waits
     /// about 0.4 s and tries again on its next beat, CONTRACT §10.2).
+    #[must_use]
     pub fn with_lock_wait(mut self, wait: Duration) -> Store {
         self.lock_wait = wait;
         self
@@ -750,7 +760,7 @@ impl Store {
         self.problems.retain(|p| !p.0.starts_with(&dir));
         let Ok(rd) = fs::read_dir(&dir) else { return };
         let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by_key(std::fs::DirEntry::file_name);
         for e in entries {
             let name = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
@@ -791,7 +801,7 @@ impl Store {
                         .ok()
                         .and_then(|t| List::parse(&t).ok());
                     self.trash_lists.push(TrashList {
-                        id: id.to_string(),
+                        id: id.clone(),
                         name: list.map(|l| l.name).unwrap_or_default(),
                         deleted_at: meta
                             .get("deleted_at")
@@ -851,6 +861,7 @@ impl Store {
     }
 
     /// True when the data folder changed since the last read (1 s poll).
+    #[must_use]
     pub fn changed_outside(&self) -> bool {
         let r = &self.roots;
         let now = vec![
@@ -869,15 +880,18 @@ impl Store {
 
     // ------------------------------------------------------------ lookups
 
+    #[must_use]
     pub fn list_index(&self, id: &str) -> Option<usize> {
         self.lists.iter().position(|e| e.list.id == id)
     }
 
+    #[must_use]
     pub fn list(&self, id: &str) -> Option<&List> {
         self.lists.iter().find(|e| e.list.id == id).map(|e| &e.list)
     }
 
     /// A list by id, name, or the start of either, else by 초성.
+    #[must_use]
     pub fn find_list(&self, q: &str) -> Option<&List> {
         let names: Vec<(String, String)> = self
             .lists
@@ -889,6 +903,7 @@ impl Store {
     }
 
     /// The task with this id (not history rows).
+    #[must_use]
     pub fn find(&self, id: &str) -> Option<(usize, At)> {
         for (li, e) in self.lists.iter().enumerate() {
             if let Some(i) = e.list.items.iter().position(|t| t.id == id) {
@@ -903,6 +918,7 @@ impl Store {
         None
     }
 
+    #[must_use]
     pub fn task(&self, li: usize, at: At) -> Option<&Task> {
         let e = self.lists.get(li)?;
         match at {
@@ -921,6 +937,7 @@ impl Store {
         }
     }
 
+    #[must_use]
     pub fn get(&self, id: &str) -> Option<&Task> {
         self.find(id).and_then(|(li, at)| self.task(li, at))
     }
@@ -1210,7 +1227,12 @@ impl Store {
                 .collect();
             other.items.retain(|t| !live.contains(t.id.as_str()));
             // Nor the history row of an occurrence that is open again.
-            let open: HashSet<String> = e.list.items.iter().map(|t| t.occ_id()).collect();
+            let open: HashSet<String> = e
+                .list
+                .items
+                .iter()
+                .map(super::model::Task::occ_id)
+                .collect();
             other.history.retain(|h| !open.contains(&h.id));
             other.history.retain(|h| {
                 !e.list
@@ -1425,6 +1447,7 @@ pub fn read_purged(roots: &Roots) -> std::collections::BTreeMap<String, String> 
         .unwrap_or_default()
 }
 
+#[must_use]
 pub fn purged_text(ids: &std::collections::BTreeMap<String, String>) -> String {
     serde_json::to_string_pretty(&json!({"v": VERSION, "ids": ids})).unwrap_or_default() + "\n"
 }
@@ -1458,8 +1481,7 @@ pub(crate) fn safe_name(id: &str) -> String {
 pub(crate) fn free_name(dir: &Path, file: &Path) -> PathBuf {
     let name = file
         .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
+        .map_or_else(|| "file".into(), |s| s.to_string_lossy().into_owned());
     let mut p = dir.join(&name);
     let mut n = 1;
     while p.exists() {

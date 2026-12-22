@@ -664,26 +664,25 @@ fn alarm_add(ctx: &Ctx, args: &[String], edit: Option<&String>) -> CliResult<()>
     let mut a = args.to_vec();
     let (mut alarms, h) = load(ctx)?;
     let dry = take_flag(&mut a, "--dry-run");
-    let mut al = match edit {
-        Some(id) => one(&alarms, id)?.clone(),
-        None => {
-            let t = a
-                .first()
-                .filter(|x| !x.starts_with("--"))
-                .cloned()
-                .ok_or_else(|| CliError::usage("clock alarm add TIME [options]"))?;
-            a.remove(0);
-            let (hh, mm) =
-                parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
-            let mut al = Alarm::new(
-                glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some()),
-                hh,
-                mm,
-                today(),
-            );
-            al.created = now_ms();
-            al
-        }
+    let mut al = if let Some(id) = edit {
+        one(&alarms, id)?.clone()
+    } else {
+        let t = a
+            .first()
+            .filter(|x| !x.starts_with("--"))
+            .cloned()
+            .ok_or_else(|| CliError::usage("clock alarm add TIME [options]"))?;
+        a.remove(0);
+        let (hh, mm) =
+            parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
+        let mut al = Alarm::new(
+            glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some()),
+            hh,
+            mm,
+            today(),
+        );
+        al.created = now_ms();
+        al
     };
     if edit.is_some()
         && let Some(t) = take_opt(&mut a, "--time")?
@@ -1108,7 +1107,10 @@ fn send_and_wait(ctx: &Ctx, text: &str, done: impl Fn(&State) -> bool) -> CliRes
 
 /// One timer's JSON, to see whether a command changed it.
 fn timer_of(s: &State, id: &str) -> Option<Value> {
-    s.timers.iter().find(|t| t.id == id).map(|t| t.to_json())
+    s.timers
+        .iter()
+        .find(|t| t.id == id)
+        .map(glasslet_clock_core::timers::Timer::to_json)
 }
 
 /// One stopwatch's JSON, to see whether a command changed it.
@@ -1116,7 +1118,7 @@ fn stopwatch_of(s: &State, id: &str) -> Option<Value> {
     s.stopwatches
         .iter()
         .find(|w| w.id == id)
-        .map(|w| w.to_json())
+        .map(glasslet_clock_core::timers::Stopwatch::to_json)
 }
 
 /// A running Clock's steady clock is its wall clock at start; this is close.
@@ -1260,15 +1262,14 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             need_running(ctx, false)?;
             let s = State::load(&ctx.paths);
             let id = find_id(s.timers.iter().map(|t| &t.id), &q)?;
-            let text = match add {
-                Some(ms) => cmd::timer_add(&id, ms),
-                None => {
-                    let verb = match sub.as_str() {
-                        "remove" | "delete" => "rm",
-                        s => s,
-                    };
-                    cmd::on(&format!("timer.{verb}"), &id)
-                }
+            let text = if let Some(ms) = add {
+                cmd::timer_add(&id, ms)
+            } else {
+                let verb = match sub.as_str() {
+                    "remove" | "delete" => "rm",
+                    s => s,
+                };
+                cmd::on(&format!("timer.{verb}"), &id)
             };
             let old = timer_of(&s, &id);
             let s = send_and_wait(ctx, &text, |s| timer_of(s, &id) != old)?;
@@ -1473,8 +1474,7 @@ fn doctor(ctx: &Ctx) -> CliResult<()> {
         ctx.paths.state.display(),
         alarms
             .as_ref()
-            .map(|a| a.list.len().to_string())
-            .unwrap_or_else(|_| "file damaged".into()),
+            .map_or_else(|_| "file damaged".into(), |a| a.list.len().to_string()),
         others.len(),
         zone::system_name(),
         player.unwrap_or("none found (pw-play, paplay, aplay)"),

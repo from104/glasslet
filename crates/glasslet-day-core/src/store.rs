@@ -40,12 +40,14 @@ impl Roots {
     /// `<data_dir>/day` (CLI `--data-dir`), else the `data_dir` setting, else
     /// `<data>/glasslet/day`. A scratch `GLASSLET_CONFIG_DIR` moves the
     /// reminders and state folders too, so a test never rings the real Clock.
+    #[must_use]
     pub fn resolve(data_dir: Option<&Path>) -> Option<Roots> {
         Roots::resolve_with(None, data_dir)
     }
 
     /// [`Roots::resolve`] with the CLI's `--config-dir` (its `data/` and
     /// `state/` then hold the data and the lock, as for Clock).
+    #[must_use]
     pub fn resolve_with(config_dir: Option<&Path>, data_dir: Option<&Path>) -> Option<Roots> {
         let config = glasslet_shell::paths::config_root_or(config_dir)?;
         let data = match data_dir {
@@ -75,6 +77,7 @@ impl Roots {
     }
 
     /// Everything under one folder (tests and scratch runs).
+    #[must_use]
     pub fn under(base: &Path) -> Roots {
         Roots {
             day: base.join("day"),
@@ -197,6 +200,7 @@ pub enum Scope {
 }
 
 impl Scope {
+    #[must_use]
     pub fn parse(s: &str) -> Option<Scope> {
         match s {
             "this" => Some(Scope::This),
@@ -241,10 +245,11 @@ pub const TRASH_DAYS: i64 = 30;
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// The nearest of the six tints to a `#rrggbb` colour (khal `color`).
+#[must_use]
 pub fn tint_of_color(hex: &str) -> &'static str {
     let h = hex.trim().trim_start_matches('#');
     let p = |i: usize| {
-        u8::from_str_radix(h.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128) as f32 / 255.0
+        f32::from(u8::from_str_radix(h.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128)) / 255.0
     };
     let (r, g, b) = (p(0), p(2), p(4));
     let max = r.max(g).max(b);
@@ -275,11 +280,11 @@ pub fn tint_of_color(hex: &str) -> &'static str {
             let db = (hue - b.0).abs().min(360.0 - (hue - b.0).abs());
             da.total_cmp(&db)
         })
-        .map(|c| c.1)
-        .unwrap_or("grey")
+        .map_or("grey", |c| c.1)
 }
 
 /// The colour written to a khal `color` file for a tint.
+#[must_use]
 pub fn color_of_tint(t: &str) -> &'static str {
     match t {
         "autumn" => "#e08a3c",
@@ -319,6 +324,7 @@ fn safe_file_name(uid: &str) -> String {
 /// invited event in each calendar it is in). A bare `uid` still works where
 /// it is in one calendar only. A calendar id is a folder name, so it never
 /// holds `/`; the split is at the first one ([`Store::split_key`]).
+#[must_use]
 pub fn key(cal: &str, id: &str) -> String {
     format!("{cal}/{id}")
 }
@@ -403,6 +409,7 @@ fn ics_files(dir: &Path) -> Vec<PathBuf> {
 
 impl Store {
     /// Reads everything under `roots` (never writes).
+    #[must_use]
     pub fn load(roots: Roots) -> Store {
         let mut s = Store {
             roots: Some(roots),
@@ -491,9 +498,9 @@ impl Store {
                         shared_file,
                     };
                     if trash {
-                        self.trash.push(it)
+                        self.trash.push(it);
                     } else {
-                        self.items.push(it)
+                        self.items.push(it);
                     }
                 }
             }
@@ -1539,42 +1546,39 @@ impl Store {
             .cal(cal)
             .map(|c| c.dir.clone())
             .ok_or_else(|| WriteError::NotFound(cal.into()))?;
-        match self
+        if let Some(i) = self
             .items
             .iter()
             .position(|i| i.event.uid == uid && i.cal == cal)
         {
-            Some(i) => {
-                let it = self.items[i].clone();
-                if it.shared_file {
-                    return Err(WriteError::Usage(
-                        "this event is in a file with other events".into(),
-                    ));
-                }
-                if fs::read_to_string(&it.file)
-                    .map(|t| Seen::of(&t, &it.file))
-                    .ok()
-                    != Some(it.seen)
-                {
-                    return Err(self.changed(uid));
-                }
-                write_atomic(&it.file, text)?;
-                self.items[i].event = ev;
-                self.items[i].seen = Seen::of(text, &it.file);
+            let it = self.items[i].clone();
+            if it.shared_file {
+                return Err(WriteError::Usage(
+                    "this event is in a file with other events".into(),
+                ));
             }
-            None => {
-                fs::create_dir_all(&dir)?;
-                let file = free_name(&dir, &dir.join(format!("{}.ics", safe_file_name(&uid))));
-                write_atomic(&file, text)?;
-                let seen = Seen::of(text, &file);
-                self.items.push(Item {
-                    event: ev,
-                    cal: cal.to_string(),
-                    file,
-                    seen,
-                    shared_file: false,
-                });
+            if fs::read_to_string(&it.file)
+                .map(|t| Seen::of(&t, &it.file))
+                .ok()
+                != Some(it.seen)
+            {
+                return Err(self.changed(uid));
             }
+            write_atomic(&it.file, text)?;
+            self.items[i].event = ev;
+            self.items[i].seen = Seen::of(text, &it.file);
+        } else {
+            fs::create_dir_all(&dir)?;
+            let file = free_name(&dir, &dir.join(format!("{}.ics", safe_file_name(&uid))));
+            write_atomic(&file, text)?;
+            let seen = Seen::of(text, &file);
+            self.items.push(Item {
+                event: ev,
+                cal: cal.to_string(),
+                file,
+                seen,
+                shared_file: false,
+            });
         }
         self.after_write(now);
         Ok(uid)
@@ -1853,8 +1857,7 @@ fn shift_like(base: Moment, occ_old: Moment, occ_new: Moment) -> Moment {
 fn free_name(dir: &Path, file: &Path) -> PathBuf {
     let stem = file
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "event".into());
+        .map_or_else(|| "event".into(), |s| s.to_string_lossy().into_owned());
     let mut p = dir.join(format!("{stem}.ics"));
     let mut n = 1;
     while p.exists() {
@@ -1865,6 +1868,7 @@ fn free_name(dir: &Path, file: &Path) -> PathBuf {
 }
 
 /// A day's end for inclusive human input → exclusive storage (CONTRACT §10.4).
+#[must_use]
 pub fn end_from_inclusive(last_day: Date) -> Moment {
     Moment::Day(last_day.add_days(1))
 }

@@ -10,3 +10,6 @@ rust-version.workspace = true
 # for `import … from "@glasslet-ui/…"`.
 
 [dependencies]
+
+[lints]
+workspace = true

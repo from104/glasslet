@@ -35,3 +35,6 @@ winresource.workspace = true
 # CLOCK_BOOTTIME for timers across a suspend; already in the tree via winit.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[lints]
+workspace = true

@@ -17,6 +17,7 @@ use crate::time::Due;
 /// The next due after finishing the open occurrence on `today`.
 /// `finished` = how many occurrences are in the history already (COUNT
 /// for `from: "done"`).
+#[must_use]
 pub fn next_due(task: &Task, today: Date, finished: usize) -> Option<Due> {
     let due = task.due?;
     let rep = task.repeat.as_ref()?;

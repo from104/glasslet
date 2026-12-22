@@ -17,6 +17,7 @@ pub enum Zone {
 }
 
 impl Zone {
+    #[must_use]
     pub fn tz(&self) -> TimeZone {
         match self {
             Zone::Floating => TimeZone::system(),
@@ -26,6 +27,7 @@ impl Zone {
     }
 
     /// The zone name for JSON (`null` for floating, "UTC").
+    #[must_use]
     pub fn name(&self) -> Option<String> {
         match self {
             Zone::Floating => None,
@@ -35,6 +37,7 @@ impl Zone {
     }
 
     /// The system's zone by name (falls back to floating when it has none).
+    #[must_use]
     pub fn system() -> Zone {
         match TimeZone::system().iana_name() {
             Some(n) if !n.is_empty() => Zone::Named(n.to_string()),
@@ -53,11 +56,13 @@ pub struct Wall {
 }
 
 impl Wall {
+    #[must_use]
     pub fn new(date: Date, h: u8, m: u8) -> Wall {
         Wall { date, h, m, s: 0 }
     }
 
     /// `YYYY-MM-DDTHH:MM` (an occurrence id; seconds only when not zero).
+    #[must_use]
     pub fn rid(&self) -> String {
         if self.s == 0 {
             format!("{}T{:02}:{:02}", self.date, self.h, self.m)
@@ -66,6 +71,7 @@ impl Wall {
         }
     }
 
+    #[must_use]
     pub fn parse_rid(s: &str) -> Option<Wall> {
         let date = Date::parse(s.get(..10)?)?;
         if s.as_bytes().get(10) != Some(&b'T') {
@@ -87,6 +93,7 @@ impl Wall {
     }
 
     /// Seconds since 0000-03-01-ish (for differences only).
+    #[must_use]
     pub fn secs(&self) -> i64 {
         self.date.days() * 86_400
             + i64::from(self.h) * 3600
@@ -94,6 +101,7 @@ impl Wall {
             + i64::from(self.s)
     }
 
+    #[must_use]
     pub fn from_secs(t: i64) -> Wall {
         let date = Date::from_days(t.div_euclid(86_400));
         let r = t.rem_euclid(86_400);
@@ -105,6 +113,7 @@ impl Wall {
         }
     }
 
+    #[must_use]
     pub fn add_secs(&self, n: i64) -> Wall {
         Wall::from_secs(self.secs() + n)
     }
@@ -112,6 +121,7 @@ impl Wall {
 
 /// The instant (ms) of a wall time in a zone (DST gaps move forward, a
 /// repeated hour takes the first: RFC 5545, jiff `compatible`).
+#[must_use]
 pub fn to_ms(w: Wall, z: &Zone) -> i64 {
     let Ok(dt) = DateTime::new(
         w.date.y as i16,
@@ -127,11 +137,11 @@ pub fn to_ms(w: Wall, z: &Zone) -> i64 {
     z.tz()
         .to_ambiguous_zoned_datetime(dt)
         .compatible()
-        .map(|z| z.timestamp().as_millisecond())
-        .unwrap_or(0)
+        .map_or(0, |z| z.timestamp().as_millisecond())
 }
 
 /// The wall time of an instant in a zone.
+#[must_use]
 pub fn from_ms(ms: i64, z: &Zone) -> Wall {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
     let d = ts.to_zoned_datetime(z.tz()).datetime();
@@ -148,11 +158,13 @@ pub fn from_ms(ms: i64, z: &Zone) -> Wall {
 }
 
 /// Local midnight of `date` (the system zone) in ms.
+#[must_use]
 pub fn day_ms(date: Date) -> i64 {
     to_ms(Wall::new(date, 0, 0), &Zone::Floating)
 }
 
 /// RFC 3339 with the offset of `z` at that instant.
+#[must_use]
 pub fn rfc3339(ms: i64, z: &Zone) -> String {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
     let zd = ts.to_zoned_datetime(z.tz());
@@ -160,6 +172,7 @@ pub fn rfc3339(ms: i64, z: &Zone) -> String {
 }
 
 /// `20261203T150000` / `20261203T060000Z`.
+#[must_use]
 pub fn ics_wall(w: Wall, utc: bool) -> String {
     format!(
         "{}T{:02}{:02}{:02}{}",
@@ -171,7 +184,8 @@ pub fn ics_wall(w: Wall, utc: bool) -> String {
     )
 }
 
-/// Reads `20261203T150000[Z]` → (wall, is_utc).
+/// Reads `20261203T150000[Z]` → (wall, `is_utc`).
+#[must_use]
 pub fn parse_ics_wall(v: &str) -> Option<(Wall, bool)> {
     let v = v.trim();
     let (body, utc) = match v.strip_suffix('Z').or_else(|| v.strip_suffix('z')) {

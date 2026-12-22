@@ -1,6 +1,7 @@
 //! Local time without a time crate.
 
 /// Milliseconds since the Unix epoch.
+#[must_use]
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -9,6 +10,7 @@ pub fn now_ms() -> i64 {
 
 /// The wait before the next try after `fails` failures in a row: `base`,
 /// then doubling, at most `max` (every app's sync backs off with this).
+#[must_use]
 pub fn retry_wait(base: i64, fails: u32, max: i64) -> i64 {
     base.saturating_mul(1i64 << fails.saturating_sub(1).min(30))
         .min(max)
@@ -38,6 +40,7 @@ mod retry_tests {
 }
 
 /// `YYYY-MM-DD` (UTC) of a millisecond timestamp.
+#[must_use]
 pub fn date_of(ms: i64) -> String {
     // Civil-from-days (Howard Hinnant), no time crate needed.
     let z = ms.div_euclid(86_400_000) + 719_468;
@@ -53,6 +56,7 @@ pub fn date_of(ms: i64) -> String {
 }
 
 /// `YYYY-MM-DD HH:MM:SS.mmm` in the local time zone.
+#[must_use]
 pub fn datetime(ms: i64) -> String {
     let local = ms + local_offset_secs(ms.div_euclid(1000)) * 1000;
     let t = local.rem_euclid(86_400_000);
@@ -70,12 +74,14 @@ pub fn datetime(ms: i64) -> String {
 /// English): "14:05" today, "11월 28일 14:05" / "Nov 28, 14:05" this year,
 /// "2025. 11. 28. 14:05" / "Nov 28, 2025, 14:05" before. `clock: false`
 /// leaves the time out except for today.
+#[must_use]
 pub fn when(ms: i64, lang: &str, clock: bool) -> String {
     when_in(&datetime(now_ms()), &datetime(ms), lang, clock)
 }
 
 /// The local day of a timestamp, by language: "11월 28일" / "Nov 28" this
 /// year, with the year before.
+#[must_use]
 pub fn day(ms: i64, lang: &str) -> String {
     let now = datetime(now_ms());
     let then = datetime(ms);
@@ -148,12 +154,13 @@ mod when_tests {
 
 /// Seconds east of UTC at `secs` (the system time zone).
 #[cfg(unix)]
+#[must_use]
 pub fn local_offset_secs(secs: i64) -> i64 {
     // SAFETY: localtime_r only writes the tm we hand it.
     unsafe {
         let t = secs as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&t, &mut tm).is_null() {
+        if libc::localtime_r(&raw const t, &raw mut tm).is_null() {
             return 0;
         }
         tm.tm_gmtoff

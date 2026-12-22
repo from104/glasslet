@@ -469,7 +469,7 @@ fn show_tips(app: &Shared) {
     }
 }
 
-/// The suite's About page (glasslet_shell::about).
+/// The suite's About page (`glasslet_shell::about`).
 fn about_rows() -> ModelRc<DocRow> {
     let rows: Vec<DocRow> = glasslet_shell::about::page(
         "Glasslet Clock",

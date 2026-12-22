@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 /// missing on one side is never a deletion (an older app may not know it):
 /// the other side's value stays. No base (a first sync): `there` wins,
 /// so a new PC's defaults never overwrite the settings everyone has.
+#[must_use]
 pub fn merge(base: Option<&Value>, here: &Value, there: &Value) -> Value {
     match base {
         None => merge3(here, here, there),
@@ -63,6 +64,7 @@ pub fn strip(v: &Value, pointers: &[&str]) -> Value {
 }
 
 /// Only `pointers` of `v` (the rest left out).
+#[must_use]
 pub fn pick(v: &Value, pointers: &[&str]) -> Value {
     let mut out = Value::Object(Map::new());
     for p in pointers {
@@ -87,6 +89,7 @@ pub fn pick(v: &Value, pointers: &[&str]) -> Value {
 
 /// Put every value of `synced` into `full` (this PC's whole file), keeping
 /// the keys `synced` does not have (this PC's window places and the like).
+#[must_use]
 pub fn overlay(full: &Value, synced: &Value) -> Value {
     match (full, synced) {
         (Value::Object(f), Value::Object(s)) => {
@@ -104,8 +107,9 @@ pub fn overlay(full: &Value, synced: &Value) -> Value {
     }
 }
 
-/// The same JSON as text, keys sorted (serde_json's map is ordered), so
+/// The same JSON as text, keys sorted (`serde_json`'s map is ordered), so
 /// formatting and key order never look like a change.
+#[must_use]
 pub fn canon(v: &Value) -> String {
     v.to_string()
 }

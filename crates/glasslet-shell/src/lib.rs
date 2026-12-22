@@ -36,7 +36,7 @@ pub mod window;
 
 /// Open a web page in the system browser (or a folder in the file manager).
 ///
-/// Windows: ShellExecuteW "open", which hands the URL to the default browser.
+/// Windows: `ShellExecuteW` "open", which hands the URL to the default browser.
 /// `explorer <url>` was used before, but explorer.exe parses its own command
 /// line (commas, quotes, length) and a long sign-in URL with a query made it
 /// open a File Explorer window instead (기현님, 2026-12-07).
@@ -163,8 +163,9 @@ fn portal_value(o: &str) -> &str {
 /// Xft.dpi / 96, but GNOME folds its text scaling into Xft.dpi (240 =
 /// 96 × 2 × 1.25 here), which made the window 1.25 times too big; take
 /// the text factor out. KDE puts only the screen scale in Xft.dpi, so
-/// without GNOME's setting nothing changes. WINIT_X11_SCALE_FACTOR set by
+/// without GNOME's setting nothing changes. `WINIT_X11_SCALE_FACTOR` set by
 /// the user wins.
+#[must_use]
 pub fn xwayland_scale() -> Option<f64> {
     if std::env::var_os("WINIT_X11_SCALE_FACTOR").is_some() {
         return None;

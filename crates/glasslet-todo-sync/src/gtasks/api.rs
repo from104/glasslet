@@ -60,6 +60,7 @@ pub struct Spot {
 
 impl Spot {
     /// `parent=…&previous=…` (empty when both are `None`), without `?` or `&` in front.
+    #[must_use]
     pub fn query(&self) -> String {
         let mut q = Vec::new();
         if let Some(p) = &self.parent {
@@ -96,10 +97,12 @@ pub struct Fields {
 }
 
 impl Fields {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self == &Fields::default()
     }
 
+    #[must_use]
     pub fn json(&self) -> Value {
         let mut o = Map::new();
         if let Some(t) = &self.title {
@@ -220,6 +223,7 @@ pub fn task_of(v: &Value) -> Option<GTask> {
 }
 
 /// Percent-encodes a path segment or query value.
+#[must_use]
 pub fn enc(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -293,6 +297,7 @@ impl<'t> Google<'t> {
 }
 
 /// An HTTP status (not 2xx) as a [`TErr`].
+#[must_use]
 pub fn status_err(status: u16, body: &str) -> TErr {
     let v = serde_json::from_str::<Value>(body).ok();
     let message = v

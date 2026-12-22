@@ -147,7 +147,7 @@ pub fn finish_before_quit(app: &Shared) {
 pub fn tick(app: &Shared) {
     let msg = {
         let mut a = app.borrow_mut();
-        match a.sync.rx.as_ref().map(|r| r.try_recv()) {
+        match a.sync.rx.as_ref().map(std::sync::mpsc::Receiver::try_recv) {
             Some(Ok(m)) => {
                 a.sync.rx = None;
                 Some(m)
@@ -297,7 +297,7 @@ fn finished(app: &Shared, m: Msg) {
                     t("Synced: up to date").to_string()
                 };
                 app.borrow_mut()
-                    .toast(&note, if errors.is_empty() { 0 } else { 1 }, "");
+                    .toast(&note, i32::from(!errors.is_empty()), "");
             }
         }
         Msg::Added(r) => {
@@ -314,7 +314,7 @@ fn finished(app: &Shared, m: Msg) {
                 }
                 Err(e) => {
                     app.borrow_mut()
-                        .toast(&tf("Could not add the account: {}", &[&e]), 1, "")
+                        .toast(&tf("Could not add the account: {}", &[&e]), 1, "");
                 }
             }
             load(app);

@@ -145,6 +145,7 @@ pub struct Report {
 }
 
 impl Report {
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.errors.is_empty() && !self.auth
     }
@@ -231,8 +232,7 @@ fn history_after(it: &RFile) -> BTreeMap<String, Option<String>> {
     for x in it
         .props
         .get("h")
-        .map(String::as_str)
-        .unwrap_or("")
+        .map_or("", String::as_str)
         .split(',')
         .filter(|x| x.len() == 8)
     {
@@ -457,13 +457,14 @@ fn run(
         let name = format!("cfg/{}", doc.file);
         let f = config_root.join(doc.file);
         let local = match std::fs::read(&f) {
-            Ok(b) => match String::from_utf8(b) {
-                Ok(t) => Some(t),
-                Err(_) => {
+            Ok(b) => {
+                if let Ok(t) = String::from_utf8(b) {
+                    Some(t)
+                } else {
                     rep.skipped.push(doc.file.into());
                     continue;
                 }
-            },
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
                 rep.errors.push(format!("{}: {e}", doc.file));
@@ -471,13 +472,14 @@ fn run(
             }
         };
         let here = match &local {
-            Some(t) => match project(doc, t) {
-                Some(p) => Some(p),
-                None => {
+            Some(t) => {
+                if let Some(p) = project(doc, t) {
+                    Some(p)
+                } else {
                     rep.skipped.push(doc.file.into());
                     continue;
                 }
-            },
+            }
             None => None,
         };
         let remote = items.get(&name).cloned();
@@ -493,12 +495,11 @@ fn run(
                 }
                 // Drive's text through the same lens (a newer app's device
                 // keys or an older form never reach this PC's file).
-                match project(doc, &t) {
-                    Some(p) => Some(p),
-                    None => {
-                        rep.skipped.push(doc.file.into());
-                        continue;
-                    }
+                if let Some(p) = project(doc, &t) {
+                    Some(p)
+                } else {
+                    rep.skipped.push(doc.file.into());
+                    continue;
                 }
             }
             None => None,
@@ -516,13 +517,14 @@ fn run(
             (None, None) => continue,
             (Some(h), None) => h.clone(),
             (None, Some(t)) => t.clone(),
-            (Some(h), Some(t)) => match merge_doc(doc, base.as_deref(), h, t) {
-                Some(m) => m,
-                None => {
+            (Some(h), Some(t)) => {
+                if let Some(m) = merge_doc(doc, base.as_deref(), h, t) {
+                    m
+                } else {
                     rep.skipped.push(doc.file.into());
                     continue;
                 }
-            },
+            }
         };
         // The merge through the lens again (a key the merge kept that the
         // lens drops, such as Calc's system locale).
@@ -534,19 +536,16 @@ fn run(
         // and the next run merges again (a local write with an old base
         // could later undo another PC's change).
         if there.as_deref() != Some(merged.as_str()) {
-            match &remote {
-                Some(it) => {
-                    // No If-Match on Drive: look again just before.
-                    let now = r.get(&it.id)?;
-                    if now.as_ref().map(|x| x.md5.as_str()) != Some(it.md5.as_str()) {
-                        continue;
-                    }
-                    r.update(&it.id, None, &history_after(it), Some(&merged))?;
+            if let Some(it) = &remote {
+                // No If-Match on Drive: look again just before.
+                let now = r.get(&it.id)?;
+                if now.as_ref().map(|x| x.md5.as_str()) != Some(it.md5.as_str()) {
+                    continue;
                 }
-                None => {
-                    let made = r.create(&name, &props(), &merged)?;
-                    items.insert(name.clone(), made);
-                }
+                r.update(&it.id, None, &history_after(it), Some(&merged))?;
+            } else {
+                let made = r.create(&name, &props(), &merged)?;
+                items.insert(name.clone(), made);
             }
             rep.up.push(doc.file.into());
             if let Some(b) = &base {

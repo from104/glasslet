@@ -33,6 +33,7 @@ pub struct Paths {
 impl Paths {
     /// From the environment, with optional overrides of the config and data
     /// roots (the CLI's `--config-dir`, `--data-dir`).
+    #[must_use]
     pub fn new(config_root: Option<&Path>, data_root: Option<&Path>) -> Option<Paths> {
         let config = glasslet_shell::paths::config_root_or(config_root)?;
         let data = match data_root {
@@ -53,24 +54,31 @@ impl Paths {
         })
     }
 
+    #[must_use]
     pub fn settings(&self) -> PathBuf {
         self.config.join("settings.json")
     }
+    #[must_use]
     pub fn state_file(&self) -> PathBuf {
         self.state.join("state.json")
     }
+    #[must_use]
     pub fn history(&self) -> PathBuf {
         self.state.join("history.jsonl")
     }
+    #[must_use]
     pub fn trash(&self) -> PathBuf {
         self.reminders.join(".trash").join("clock.json")
     }
+    #[must_use]
     pub fn presets(&self) -> PathBuf {
         self.data.join("presets.json")
     }
+    #[must_use]
     pub fn holidays(&self) -> PathBuf {
         self.data.join("holidays.json")
     }
+    #[must_use]
     pub fn cities(&self) -> PathBuf {
         self.data.join("cities.json")
     }
@@ -86,6 +94,7 @@ pub struct Alarms {
 }
 
 impl Alarms {
+    #[must_use]
     pub fn get(&self, id: &str) -> Option<&Alarm> {
         self.list.iter().find(|a| a.id == id)
     }
@@ -93,6 +102,7 @@ impl Alarms {
         self.list.iter_mut().find(|a| a.id == id)
     }
     /// Ids starting with `prefix` (the CLI lets you type the start of one).
+    #[must_use]
     pub fn matching(&self, prefix: &str) -> Vec<&Alarm> {
         if let Some(a) = self.get(prefix) {
             return vec![a];
@@ -209,6 +219,7 @@ pub struct Other {
 
 /// Memo's, Day's and Todo's reminders, soonest first. Bad files are
 /// reported in the second list (and left for their owner).
+#[must_use]
 pub fn others(p: &Paths) -> (Vec<Other>, Vec<String>) {
     let mut out = Vec::new();
     let mut bad = Vec::new();
@@ -232,6 +243,7 @@ pub fn others(p: &Paths) -> (Vec<Other>, Vec<String>) {
 
 /// The next time of another app's reminder after `after`: its `at`, or by
 /// its rrule when it has one and `at` has passed (the owner is not running).
+#[must_use]
 pub fn other_next(o: &Other, after: i64) -> Option<i64> {
     if o.at > after {
         return Some(o.at);
@@ -333,16 +345,27 @@ impl State {
         }
     }
 
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         o.insert("v".into(), json!(1));
         o.insert(
             "timers".into(),
-            Value::Array(self.timers.iter().map(|t| t.to_json()).collect()),
+            Value::Array(
+                self.timers
+                    .iter()
+                    .map(super::timers::Timer::to_json)
+                    .collect(),
+            ),
         );
         o.insert(
             "stopwatches".into(),
-            Value::Array(self.stopwatches.iter().map(|s| s.to_json()).collect()),
+            Value::Array(
+                self.stopwatches
+                    .iter()
+                    .map(super::timers::Stopwatch::to_json)
+                    .collect(),
+            ),
         );
         o.insert(
             "snoozes".into(),
@@ -361,6 +384,7 @@ impl State {
         serde_json::to_string_pretty(&Value::Object(o)).unwrap_or_default() + "\n"
     }
 
+    #[must_use]
     pub fn load(p: &Paths) -> State {
         std::fs::read_to_string(p.state_file())
             .map(|t| State::parse(&t))
@@ -390,6 +414,7 @@ pub fn log(p: &Paths, event: &str, key: &str, title: &str, now: i64) {
 }
 
 /// History lines since `since` (ms), oldest first.
+#[must_use]
 pub fn history(p: &Paths, since: i64) -> Vec<Value> {
     std::fs::read_to_string(p.history())
         .unwrap_or_default()
@@ -404,6 +429,7 @@ pub fn history(p: &Paths, since: i64) -> Vec<Value> {
 pub const DEFAULT_PRESETS: [i64; 5] = [60_000, 180_000, 300_000, 600_000, 1_500_000];
 
 /// Timer presets (ms), the defaults when there is no file.
+#[must_use]
 pub fn load_presets(p: &Paths) -> Vec<i64> {
     std::fs::read_to_string(p.presets())
         .ok()
@@ -428,6 +454,7 @@ pub fn save_presets(p: &Paths, presets: &[i64]) -> std::io::Result<()> {
 
 /// The holidays: built in, with the user's `holidays.json` on top. A bad
 /// file is ignored (the built-in set is used) and reported.
+#[must_use]
 pub fn load_holidays(p: &Paths) -> (Holidays, Option<String>) {
     match std::fs::read_to_string(p.holidays()) {
         Ok(t) => match Holidays::with_overrides(&t) {
@@ -439,6 +466,7 @@ pub fn load_holidays(p: &Paths) -> (Holidays, Option<String>) {
 }
 
 /// World clock zones (IANA ids), in order.
+#[must_use]
 pub fn load_cities(p: &Paths) -> Vec<String> {
     std::fs::read_to_string(p.cities())
         .ok()

@@ -33,13 +33,16 @@ pub struct Memo {
 }
 
 impl Memo {
+    #[must_use]
     pub fn board(&self) -> &str {
         parent_of(&self.path)
     }
+    #[must_use]
     pub fn name(&self) -> &str {
         self.path.rsplit('/').next().unwrap_or(&self.path)
     }
     /// A locked memo's title is the line it shows (its text is sealed).
+    #[must_use]
     pub fn title(&self) -> String {
         names::title_of(&self.text)
     }
@@ -112,10 +115,12 @@ pub struct Store {
 }
 
 /// "a/b/c.md" → "a/b"; "c.md" → "".
+#[must_use]
 pub fn parent_of(path: &str) -> &str {
     path.rfind('/').map_or("", |i| &path[..i])
 }
 
+#[must_use]
 pub fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_string()
@@ -155,6 +160,7 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 
 /// A relative path the store may touch: no `..`, no root or drive, no
 /// backslash (Windows would take it as a separator).
+#[must_use]
 pub fn is_safe(rel: &str) -> bool {
     !rel.contains('\\')
         && !rel.contains(':')
@@ -194,6 +200,7 @@ pub struct Listing {
 
 /// Walk the data folder (hidden folders, `node_modules` and anything past
 /// eight levels left out).
+#[must_use]
 pub fn list(root: &Path) -> Listing {
     let mut files = Vec::new();
     let mut boards = vec![String::new()];
@@ -261,6 +268,7 @@ impl Store {
     /// The file system path of a relative one. A path that would leave the
     /// data folder (see [`is_safe`]) gives the root's own hidden app folder
     /// path joined with nothing usable: callers check [`is_safe`] first.
+    #[must_use]
     pub fn abs(&self, rel: &str) -> PathBuf {
         let mut p = self.root.clone();
         if !is_safe(rel) {
@@ -288,10 +296,12 @@ impl Store {
 
     /// When the store last changed a file itself (a save, a move, the
     /// trash): the app's sync starts a little after it.
+    #[must_use]
     pub fn touched(&self) -> std::time::Instant {
         self.touched
     }
 
+    #[must_use]
     pub fn get(&self, path: &str) -> Option<&Memo> {
         self.memos.iter().find(|m| m.path == path)
     }
@@ -436,6 +446,7 @@ impl Store {
     }
 
     /// A free file name in `folder` for a memo with this text.
+    #[must_use]
     pub fn name_for(&self, folder: &str, text: &str, fallback: &str) -> String {
         let stem = names::stem_from_title(&names::title_of(text), fallback);
         names::unique_name(&stem, ".md", |n| self.taken(folder, n))
@@ -552,6 +563,7 @@ impl Store {
 
     /// The file changed on disk (or went) since the store last read or
     /// wrote it: someone else's change that a save would overwrite.
+    #[must_use]
     pub fn changed_on_disk(&self, path: &str) -> bool {
         let Some(m) = self.get(path) else {
             return false;
@@ -639,6 +651,7 @@ impl Store {
 
     /// A locked memo's text, to open the vault against (the password is
     /// checked on it). `None` when no memo here is locked.
+    #[must_use]
     pub fn a_locked_text(&self) -> Option<&str> {
         self.memos
             .iter()
@@ -1267,16 +1280,15 @@ impl Store {
     pub fn key_uses(&mut self) -> Vec<KeyUse> {
         let mut out: Vec<KeyUse> = Vec::new();
         let mut add = |info: lock::KeyInfo, memo: bool, board: Option<String>| {
-            let i = match out.iter().position(|u| u.info.id == info.id) {
-                Some(i) => i,
-                None => {
-                    out.push(KeyUse {
-                        info,
-                        memos: 0,
-                        boards: Vec::new(),
-                    });
-                    out.len() - 1
-                }
+            let i = if let Some(i) = out.iter().position(|u| u.info.id == info.id) {
+                i
+            } else {
+                out.push(KeyUse {
+                    info,
+                    memos: 0,
+                    boards: Vec::new(),
+                });
+                out.len() - 1
             };
             out[i].memos += usize::from(memo);
             if let Some(b) = board {
@@ -1454,6 +1466,7 @@ impl Store {
 
     /// How many memos a board holds, its sub-boards' included, and how many
     /// sub-boards it has.
+    #[must_use]
     pub fn board_size(&self, folder: &str) -> (usize, usize) {
         let inside = |p: &str| p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
         (
@@ -1567,6 +1580,7 @@ impl Store {
     }
 
     /// Everything in the trash, newest first.
+    #[must_use]
     pub fn trash_list(&self) -> Vec<TrashItem> {
         let troot = self.trash_root();
         let mut files = Vec::new();

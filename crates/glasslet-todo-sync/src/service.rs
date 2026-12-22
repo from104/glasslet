@@ -20,12 +20,14 @@ use crate::state::State;
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// Where Todo's sync state lives (`<state>/todo`).
+#[must_use]
 pub fn state_dir(p: &Paths) -> PathBuf {
     p.state("todo")
 }
 
 /// Todo's data folder for these sync places (a scratch `--config-dir`
 /// moves it under that folder, like every other Todo command).
+#[must_use]
 pub fn roots(p: &Paths) -> Option<Roots> {
     let default = Paths::default_places().is_some_and(|d| d.config_root == p.config_root);
     if default {
@@ -52,6 +54,7 @@ pub struct Status {
 }
 
 /// Reads the keychain: not on a UI thread.
+#[must_use]
 pub fn status(p: &Paths) -> Status {
     let s = account::status(p);
     let st = State::load(&state_dir(p));
@@ -186,6 +189,7 @@ pub fn sync_all(
 /// The mirror runs only after a Drive round that got to the end: nothing
 /// stopped, frozen or failed (§12.3 step 0), so it never writes Google
 /// from stale pairs or tasks.
+#[must_use]
 pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
     (c.gtasks || c.accounts.iter().any(|a| a.tasks))
         && r.ok()
@@ -218,6 +222,7 @@ impl Transport for Clocked {
 }
 
 /// `Wed, 03 Dec 2026 10:00:00 GMT` (RFC 9110's IMF-fixdate) as ms.
+#[must_use]
 pub fn http_date_ms(s: &str) -> Option<i64> {
     let p: Vec<&str> = s.split_whitespace().collect();
     let [_, day, mon, year, hms, "GMT"] = p.as_slice() else {
@@ -311,6 +316,7 @@ fn drive_round(
 }
 
 /// One line for people.
+#[must_use]
 pub fn line(r: &Report) -> String {
     let mut s = format!("↑{} ↓{}", r.up, r.down);
     if r.to_trash > 0 {
@@ -339,6 +345,7 @@ pub fn line(r: &Report) -> String {
     s
 }
 
+#[must_use]
 pub fn json(r: &Report) -> serde_json::Value {
     serde_json::json!({
         "up": r.up, "down": r.down, "to_trash": r.to_trash, "purged": r.purged, "aside": r.aside,

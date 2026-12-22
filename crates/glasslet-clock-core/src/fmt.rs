@@ -7,6 +7,7 @@ pub const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "S
 pub const WEEKDAYS_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 
 /// A timer's length or what is left: `5:00`, `25:30`, `1:02:03`.
+#[must_use]
 pub fn hms(ms: i64) -> String {
     // Rounded up: a timer shows 0:00 only when it has ended.
     let s = (ms.max(0) + 999) / 1000;
@@ -18,6 +19,7 @@ pub fn hms(ms: i64) -> String {
 }
 
 /// A stopwatch: `00:12.34`, `12:03.40`, `1:02:03.45`.
+#[must_use]
 pub fn stopwatch(ms: i64) -> String {
     let ms = ms.max(0);
     let cs = ms / 10 % 100;
@@ -30,6 +32,7 @@ pub fn stopwatch(ms: i64) -> String {
 }
 
 /// A time of day: `07:30`, `7:30 AM`, `오전 7:30`.
+#[must_use]
 pub fn clock(h: u8, m: u8, h24: bool, lang: &str) -> String {
     if h24 {
         return format!("{h:02}:{m:02}");
@@ -43,6 +46,7 @@ pub fn clock(h: u8, m: u8, h24: bool, lang: &str) -> String {
 }
 
 /// How far ahead: `in 16 h 5 min` / `16시간 5분 후`, `in 3 days`.
+#[must_use]
 pub fn ahead(ms: i64, lang: &str) -> String {
     let ko = lang == "ko";
     let min = (ms.max(0) + 59_999) / 60_000;
@@ -75,6 +79,7 @@ pub fn ahead(ms: i64, lang: &str) -> String {
 }
 
 /// How long ago: `2분 전` / `2 min ago`.
+#[must_use]
 pub fn ago(ms: i64, lang: &str) -> String {
     let ko = lang == "ko";
     let min = ms.max(0) / 60_000;
@@ -89,6 +94,7 @@ pub fn ago(ms: i64, lang: &str) -> String {
 }
 
 /// A date near today: `오늘`, `내일`, `12/2(수)` / `Today`, `Tomorrow`, `Wed 12/2`.
+#[must_use]
 pub fn day(d: glasslet_cal_core::Date, today: glasslet_cal_core::Date, lang: &str) -> String {
     let ko = lang == "ko";
     let diff = d.days() - today.days();

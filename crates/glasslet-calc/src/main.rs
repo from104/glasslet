@@ -30,7 +30,7 @@ use platform::{look, open_url};
 
 slint::include_modules!();
 
-/// "Clipboard has no number" (QCalc clipboardIsEmptyOrContainsDataThatCannotBePasted).
+/// "Clipboard has no number" (`QCalc` clipboardIsEmptyOrContainsDataThatCannotBePasted).
 const CLIP_BAD: &str = "The clipboard is empty or contains data that cannot be pasted.";
 
 thread_local! {
@@ -41,7 +41,7 @@ thread_local! {
     static MEMORY_TIMER: slint::Timer = slint::Timer::default();
 }
 
-/// The light-or-dark modes, as words (glasslet_shell::look).
+/// The light-or-dark modes, as words (`glasslet_shell::look`).
 const LOOK_WORDS: [&str; 3] = [
     if platform::MOBILE {
         "Follow the system"
@@ -59,13 +59,13 @@ fn look_next() {
     toast(0, t(LOOK_WORDS[m as usize]), "");
 }
 
-/// QCalc's notifications (NotificationUtils): kind 0 done and 1 error for
+/// `QCalc`'s notifications (NotificationUtils): kind 0 done and 1 error for
 /// 2 s, 2 a warning with an action (Undo) for 8 s. `\n` breaks the line.
 fn toast(kind: i32, text: &str, action: &str) {
     toast_for(kind, text, action, if kind == 2 { 8000 } else { 2000 });
 }
 
-/// [`toast`] for `ms` (QCalc's `$q.notify` without a timeout: 5 s).
+/// [`toast`] for `ms` (`QCalc`'s `$q.notify` without a timeout: 5 s).
 fn toast_for(kind: i32, text: &str, action: &str, ms: u64) {
     if text.is_empty() {
         return;
@@ -113,7 +113,7 @@ fn drop_toast(m: &Rc<VecModel<Toast>>, id: i32) {
 }
 
 /// Say `text` through the live region. A zero-width space alternates at the
-/// end, so the same result twice is still a change (QCalc re-keys its node).
+/// end, so the same result twice is still a change (`QCalc` re-keys its node).
 fn announce(ui: &AppWindow, text: &str) {
     thread_local!(static FLIP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
     let flip = FLIP.with(|f| {
@@ -136,7 +136,7 @@ fn show_memory(ui: &AppWindow) {
                     ui.set_memory_shown(false);
                 }
             },
-        )
+        );
     });
 }
 
@@ -145,7 +145,7 @@ fn has_sub(m: Mode) -> bool {
     matches!(m, Mode::Unit | Mode::Currency | Mode::Radix)
 }
 
-/// The line above the number (QCalc calculationExpression): the last
+/// The line above the number (`QCalc` calculationExpression): the last
 /// calculation while its result is shown, the left number while the
 /// second one is typed, else nothing.
 fn field_label(app: &App) -> String {
@@ -169,7 +169,7 @@ fn field_label(app: &App) -> String {
     String::new()
 }
 
-/// The pending operator's icon in the result field (QCalc operatorIcons).
+/// The pending operator's icon in the result field (`QCalc` operatorIcons).
 fn op_icon(app: &App) -> &'static str {
     use glasslet_calc_core::radix::BitOp;
     if app.mode() == Mode::Formula {
@@ -197,7 +197,7 @@ fn op_icon(app: &App) -> &'static str {
     }
 }
 
-/// Copy a field (QCalc handleCopy): `number` = the bare number, else the
+/// Copy a field (`QCalc` handleCopy): `number` = the bare number, else the
 /// field as shown with its unit, symbol or base mark.
 fn copy_field(app: &mut App, sub: bool, number: bool) -> Result<String, String> {
     let text = if number {
@@ -227,7 +227,7 @@ fn field_radix(app: &App, sub: bool) -> u32 {
     }
 }
 
-/// Paste the clipboard's number (QCalc handlePaste). Into the converted
+/// Paste the clipboard's number (`QCalc` handlePaste). Into the converted
 /// field it is converted back, so the field shows the pasted number.
 fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
     let text = app.paste_text().unwrap_or_default();
@@ -242,26 +242,22 @@ fn paste_field(app: &mut App, sub: bool) -> Result<String, String> {
         app.buzz(1);
         return Ok(t("The number has been pasted from the clipboard.").into());
     }
-    match mode {
-        Mode::Radix => {
-            let src = app.calc.radix();
-            app.calc.set_radix(radix);
-            app.calc.paste(&text);
-            app.calc.set_radix(src);
-        }
-        _ => {
-            let v: glasslet_calc_core::BigDecimal =
-                n.parse().map_err(|_| t(CLIP_BAD).to_string())?;
-            let back = if mode == Mode::Unit {
-                let (a, b) = app.prefs.unit.pair();
-                units::convert(app.prefs.unit.category().id, b, a, &v).ok()
-            } else {
-                let c = &app.prefs.currency;
-                app.rates.convert(&v, &c.target, &c.source).ok()
-            };
-            app.calc
-                .paste(&to_64(&back.ok_or_else(|| t(CLIP_BAD).to_string())?));
-        }
+    if mode == Mode::Radix {
+        let src = app.calc.radix();
+        app.calc.set_radix(radix);
+        app.calc.paste(&text);
+        app.calc.set_radix(src);
+    } else {
+        let v: glasslet_calc_core::BigDecimal = n.parse().map_err(|_| t(CLIP_BAD).to_string())?;
+        let back = if mode == Mode::Unit {
+            let (a, b) = app.prefs.unit.pair();
+            units::convert(app.prefs.unit.category().id, b, a, &v).ok()
+        } else {
+            let c = &app.prefs.currency;
+            app.rates.convert(&v, &c.target, &c.source).ok()
+        };
+        app.calc
+            .paste(&to_64(&back.ok_or_else(|| t(CLIP_BAD).to_string())?));
     }
     app.buzz(1);
     Ok(t("The number has been pasted\\nfrom the clipboard to the sub panel.").into())
@@ -284,7 +280,7 @@ fn keep_rows<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, new: Vec<T>) -> Op
     }
 }
 
-/// QCalc's yes/no dialogs.
+/// `QCalc`'s yes/no dialogs.
 fn show_confirm(ui: &AppWindow, id: &str) {
     let (title, text) = match id {
         "clear" => (
@@ -312,7 +308,7 @@ fn show_confirm(ui: &AppWindow, id: &str) {
 }
 
 /// `text` as styled text with every match of `q` marked, ignoring case
-/// (QCalc HighlightText). Markdown characters are escaped.
+/// (`QCalc` `HighlightText`). Markdown characters are escaped.
 fn marked(text: &str, q: &str) -> slint::StyledText {
     slint::StyledText::from_markdown(&marked_md(text, q))
         .unwrap_or_else(|_| slint::StyledText::from_plain_text(text))
@@ -363,7 +359,7 @@ fn marked_md(text: &str, q: &str) -> String {
     out
 }
 
-/// A record's result as QCalc shows and copies it (getRightSideInRecord):
+/// A record's result as `QCalc` shows and copies it (getRightSideInRecord):
 /// grouped, in the input base with its mark in radix mode.
 fn record_result(app: &App, raw: &str, copy: bool) -> String {
     let n = app.num(raw);
@@ -378,7 +374,7 @@ fn record_result(app: &App, raw: &str, copy: bool) -> String {
     }
 }
 
-/// A record menu entry `rec-<kind>:<id>` (QCalc RecordCard actions).
+/// A record menu entry `rec-<kind>:<id>` (`QCalc` `RecordCard` actions).
 fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String>, String> {
     let (kind, rid) = p[4..].split_once(':').unwrap_or(("", ""));
     let Some(r) = rid
@@ -399,12 +395,11 @@ fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<String
         }
     };
     let copy = |app: &mut App, text: String| -> Result<Option<String>, String> {
-        match app.clipboard.set(&text) {
-            true => {
-                app.buzz(1);
-                Ok(Some(t("Copied to clipboard.").into()))
-            }
-            false => Err(t("Failed to copy to clipboard.").into()),
+        if app.clipboard.set(&text) {
+            app.buzz(1);
+            Ok(Some(t("Copied to clipboard.").into()))
+        } else {
+            Err(t("Failed to copy to clipboard.").into())
         }
     };
     match kind {
@@ -477,7 +472,7 @@ fn pick(app: &mut App, ids: &[u64], id: u64, ctrl: bool, shift: bool) {
     app.pick_anchor = Some(id);
 }
 
-/// A record's menu (QCalc RecordCard q-menu).
+/// A record's menu (`QCalc` `RecordCard` q-menu).
 fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
     let Some(r) = app.calc.record(id) else {
         return Vec::new();
@@ -541,7 +536,7 @@ fn record_menu(app: &App, id: u64) -> Vec<MenuEntry> {
     v
 }
 
-/// The result field's menu (QCalc ResultField q-menu), with what each
+/// The result field's menu (`QCalc` `ResultField` q-menu), with what each
 /// entry copies or pastes as its caption.
 fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
     let w = if sub { "-sub" } else { "" };
@@ -661,14 +656,14 @@ struct App {
     rates: Rates,
     /// A fetch is running.
     fetching: bool,
-    /// A yes/no question to show (QCalc dialog): "clear", "import".
+    /// A yes/no question to show (`QCalc` dialog): "clear", "import".
     confirm: Option<String>,
     /// Open the formula field after the next refresh (record → formula).
     edit_formula: bool,
-    /// QCalc's tips dialog, and the tip it shows.
+    /// `QCalc`'s tips dialog, and the tip it shows.
     tips_open: bool,
     tip_index: usize,
-    /// The key place whose shift function just ran (QCalc action tooltip).
+    /// The key place whose shift function just ran (`QCalc` action tooltip).
     act: std::cell::Cell<Option<usize>>,
     act_seq: std::cell::Cell<i32>,
 }
@@ -690,7 +685,7 @@ enum Pick {
     UnitTo,
 }
 
-/// Modes ported so far, in QCalc's tab order.
+/// Modes ported so far, in `QCalc`'s tab order.
 const MODES: [(Mode, &str); 5] = [
     (Mode::Standard, "Calc"),
     (Mode::Unit, "Unit"),
@@ -888,18 +883,16 @@ impl App {
             }
         }
         let final_csv = history::to_csv(self.calc.records());
-        if final_csv != disk_csv {
-            if write_atomic(&hist_path, &final_csv).is_ok() {
-                self.saved.1 = final_csv;
-                self.saved_records = self.calc.records().to_vec();
-                self.mtimes.1 = mtime(&hist_path);
-            } else {
-                all_ok = false;
-            }
-        } else {
+        if final_csv == disk_csv {
             self.saved.1 = disk_csv;
             self.saved_records = self.calc.records().to_vec();
             self.mtimes.1 = mtime(&hist_path);
+        } else if write_atomic(&hist_path, &final_csv).is_ok() {
+            self.saved.1 = final_csv;
+            self.saved_records = self.calc.records().to_vec();
+            self.mtimes.1 = mtime(&hist_path);
+        } else {
+            all_ok = false;
         }
 
         // 2. Settings: preserve external CLI updates (memory / currentNumber)
@@ -931,18 +924,16 @@ impl App {
             }
         }
         let final_settings = self.prefs.to_json(None);
-        if final_settings != disk_settings {
-            if write_atomic(&set_path, &final_settings).is_ok() {
-                self.saved.0 = final_settings;
-                self.saved_prefs = self.prefs.clone();
-                self.mtimes.0 = mtime(&set_path);
-            } else {
-                all_ok = false;
-            }
-        } else {
+        if final_settings == disk_settings {
             self.saved.0 = disk_settings;
             self.saved_prefs = self.prefs.clone();
             self.mtimes.0 = mtime(&set_path);
+        } else if write_atomic(&set_path, &final_settings).is_ok() {
+            self.saved.0 = final_settings;
+            self.saved_prefs = self.prefs.clone();
+            self.mtimes.0 = mtime(&set_path);
+        } else {
+            all_ok = false;
         }
 
         // 3. Rates: flush deferred rate update under the same lock.
@@ -1040,7 +1031,7 @@ impl App {
         self.clipboard.get()
     }
 
-    /// QCalc's haptics (phones; nothing on a desktop): 0 a key, 1 copy or paste.
+    /// `QCalc`'s haptics (phones; nothing on a desktop): 0 a key, 1 copy or paste.
     fn buzz(&self, strength: i32) {
         if self.prefs.haptics {
             platform::haptic(strength);
@@ -1056,8 +1047,7 @@ impl App {
         let first = text.lines().next().unwrap_or("").trim();
         let path = first
             .strip_prefix("file://")
-            .map(percent_decode)
-            .unwrap_or_else(|| first.to_string());
+            .map_or_else(|| first.to_string(), percent_decode);
         let body = if Path::new(&path).is_file() {
             match std::fs::read_to_string(&path) {
                 Ok(b) => b,
@@ -1087,7 +1077,7 @@ impl App {
         }
     }
 
-    /// QCalc's settings export: everything, history included.
+    /// `QCalc`'s settings export: everything, history included.
     fn export_settings(&self) {
         let name = format!("glasslet-settings-{}.json", now_ms());
         match platform::export(&name, &self.prefs.to_json(Some(self.calc.records()))) {
@@ -1102,7 +1092,7 @@ impl App {
                 5000,
             ),
             Ok(None) => {}
-            Err(_) => toast_for(1, t("Failed to export settings."), "", 5000),
+            Err(()) => toast_for(1, t("Failed to export settings."), "", 5000),
         }
     }
 
@@ -1139,7 +1129,7 @@ impl App {
         }
     }
 
-    /// QCalc exportRecordsToCSV: a warning with nothing to export.
+    /// `QCalc` exportRecordsToCSV: a warning with nothing to export.
     fn export(&self) {
         if self.calc.records().is_empty() {
             toast_for(
@@ -1166,7 +1156,7 @@ impl App {
                 5000,
             ),
             Ok(None) => {}
-            Err(_) => toast_for(1, t("Failed to export calculation records."), "", 5000),
+            Err(()) => toast_for(1, t("Failed to export calculation records."), "", 5000),
         }
     }
 }
@@ -1199,9 +1189,9 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
         }
         "history" => {
             if app.page == "record" {
-                app.close_page()
+                app.close_page();
             } else {
-                app.open_page("record")
+                app.open_page("record");
             }
             None
         }
@@ -1209,9 +1199,9 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             let want = &p[5..];
             // Back ("page:"), or the same page again, closes it: back where it was.
             if want.is_empty() || app.page == want {
-                app.close_page()
+                app.close_page();
             } else {
-                app.open_page(want)
+                app.open_page(want);
             }
             app.page_query.clear();
             None
@@ -1220,9 +1210,9 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             // F1–F4: a second press closes the page (as its button).
             let want = p[3..].to_string();
             if app.page == want {
-                app.close_page()
+                app.close_page();
             } else {
-                app.open_page(&want)
+                app.open_page(&want);
             }
             app.page_query.clear();
             None
@@ -1353,12 +1343,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
                 .filter(|r| app.picked.contains(&r.id))
                 .map(|r| r.result.clone())
                 .collect();
-            match app.clipboard.set(&text.join("\n")) {
-                true => {
-                    app.buzz(1);
-                    Some(t("Copied to clipboard.").into())
-                }
-                false => return Err(t("Failed to copy to clipboard.").into()),
+            if app.clipboard.set(&text.join("\n")) {
+                app.buzz(1);
+                Some(t("Copied to clipboard.").into())
+            } else {
+                return Err(t("Failed to copy to clipboard.").into());
             }
         }
         "recs-del" => {
@@ -1626,8 +1615,8 @@ fn history_action(app: &mut App, kind: &str, id: u64, text: &str) -> Option<Stri
     }
 }
 
-/// Keyboard text → key id. `p` cycles the tint (QCalc's `t` is ⁿ√x), `y`
-/// shows the history, ← → change the mode (QCalc). With Ctrl: QCalc's C/V,
+/// Keyboard text → key id. `p` cycles the tint (`QCalc`'s `t` is ⁿ√x), `y`
+/// shows the history, ← → change the mode (`QCalc`). With Ctrl: `QCalc`'s C/V,
 /// F (search), Z (undo), [ ] (history text size), 1–5 (mode), Tab.
 /// Ctrl+PgUp/PgDn change the mode. With Alt: `,` switches 3/4-digit
 /// grouping, `\` shows the base mark, C/V (and Insert) copy and paste the
@@ -1714,7 +1703,7 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
     agent.get(url).call().ok()?.body_mut().read_to_string().ok()
 }
 
-/// Fetch rates on a worker thread (QCalc's two sources, merged); the
+/// Fetch rates on a worker thread (`QCalc`'s two sources, merged); the
 /// result comes back to the UI thread through the window.
 fn fetch_rates(weak: slint::Weak<AppWindow>) {
     std::thread::spawn(move || {
@@ -1731,7 +1720,7 @@ fn fetch_rates(weak: slint::Weak<AppWindow>) {
             .and_then(|t| currency::parse_fawazahmed0(&t));
         let rates = Rates::merge(fr, fa, now_ms());
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            ui.invoke_rates_fetched(rates.map(|r| r.to_json()).unwrap_or_default().into())
+            ui.invoke_rates_fetched(rates.map(|r| r.to_json()).unwrap_or_default().into());
         });
     });
 }
@@ -1788,7 +1777,7 @@ fn key_name(k: &str) -> &str {
     }
 }
 
-/// QCalc's hover tooltip on a key: its shortcut keys, e.g. `Del, Esc`;
+/// `QCalc`'s hover tooltip on a key: its shortcut keys, e.g. `Del, Esc`;
 /// a shift-layer key adds `C-…` (memory) or `' …` (the shift, then the key).
 fn key_tip(b: &keys::KeyDef, s: &keys::KeyDef, shifted: bool) -> String {
     let names = |d: &keys::KeyDef| -> Vec<String> {
@@ -1978,7 +1967,7 @@ fn conv(id: &str, label: &str, spoken: &str) -> ConvButton {
     }
 }
 
-/// A select box with a caption, as QCalc's q-select.
+/// A select box with a caption, as `QCalc`'s q-select.
 fn select(id: &str, caption: &str, label: &str, spoken: &str) -> ConvButton {
     ConvButton {
         id: id.into(),
@@ -2142,7 +2131,7 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
                     item(
                         c.0,
                         c.0,
-                        &format!("{} {}", cur_name(c.0), if c.2 != c.0 { c.2 } else { "" }),
+                        &format!("{} {}", cur_name(c.0), if c.2 == c.0 { "" } else { c.2 }),
                     )
                 })
                 .collect(),
@@ -2270,7 +2259,7 @@ fn row(
     }
 }
 
-/// The settings page, in QCalc's order (SettingCard.vue).
+/// The settings page, in `QCalc`'s order (SettingCard.vue).
 fn setting_rows(app: &App) -> Vec<SettingRow> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
@@ -2504,7 +2493,7 @@ fn sync_press(app: &mut App, id: &str) {
 
 const PLACES: [&str; 7] = ["Auto", "0", "2", "4", "6", "8", "16"];
 
-/// The settings list (QCalc `SettingCard`), as picker rows: label, value.
+/// The settings list (`QCalc` `SettingCard`), as picker rows: label, value.
 fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
@@ -2594,7 +2583,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 }
         }
         "places" if index.is_some() => {
-            app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1
+            app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1;
         }
         "system-lang" => {
             app.prefs.language = if app.prefs.language == "system" {
@@ -2738,7 +2727,7 @@ fn formula_key(app: &mut App, ui: &AppWindow, id: &str) -> Result<bool, String> 
 }
 
 /// (prefix, number, suffix) of the result field (`sub` = the converted
-/// field): the number in QCalc's digital font, the unit, symbol or base
+/// field): the number in `QCalc`'s digital font, the unit, symbol or base
 /// mark in the normal font beside it.
 fn field_parts(app: &App, sub: bool) -> (String, String, String) {
     let calc = &app.calc;
@@ -2803,7 +2792,7 @@ fn field_parts(app: &App, sub: bool) -> (String, String, String) {
     }
 }
 
-/// The memory as the converted field shows it (QCalc memoryValue, sub).
+/// The memory as the converted field shows it (`QCalc` memoryValue, sub).
 fn sub_memory(app: &App) -> String {
     let Some(m) = app.calc.memory() else {
         return String::new();
@@ -2844,7 +2833,7 @@ fn sub_value(app: &App) -> Option<glasslet_calc_core::BigDecimal> {
     }
 }
 
-/// The field as one line, as QCalc copies it ("1,234 m", "$5", "FF₁₆").
+/// The field as one line, as `QCalc` copies it ("1,234 m", "$5", "FF₁₆").
 fn field_text(app: &App, sub: bool) -> String {
     let (pre, num, suf) = field_parts(app, sub);
     match app.mode() {
@@ -2856,7 +2845,7 @@ fn field_text(app: &App, sub: bool) -> String {
     }
 }
 
-/// The bare number, as QCalc's "copy result number": decimal digits
+/// The bare number, as `QCalc`'s "copy result number": decimal digits
 /// without grouping (in the field's base in radix mode).
 fn field_number(app: &App, sub: bool) -> String {
     let calc = &app.calc;
@@ -2878,7 +2867,7 @@ fn field_number(app: &App, sub: bool) -> String {
     calc.current_number()
 }
 
-/// Start QCalc's transitions when the mode or the page changed since the
+/// Start `QCalc`'s transitions when the mode or the page changed since the
 /// last refresh: modes slide in their direction, history fades, other
 /// pages slide in from the right; back in a narrow window the calculator
 /// comes in from the left.
@@ -3076,17 +3065,17 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
                 id: acting.id.into(),
                 label: shown.label.into(),
                 spoken: t(acting.spoken).into(),
-                kind: shown.kind as i32,
+                kind: i32::from(shown.kind),
                 enabled,
                 hint: hint(acting.keys.first().copied().unwrap_or("")).into(),
                 alt_label: alt.into(),
                 alt_active: added && app.shift.on && !alt.is_empty(),
                 alt_id: other.id.into(),
                 alt_enabled: keys::enabled(other, calc.radix()),
-                shift_label: if s.id != b.id {
-                    s.label.into()
-                } else {
+                shift_label: if s.id == b.id {
                     SharedString::new()
+                } else {
+                    s.label.into()
                 },
                 tip: if enabled {
                     key_tip(b, s, app.shift.on).into()
@@ -3218,7 +3207,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         .collect();
     ui.set_records(ModelRc::new(VecModel::from(items)));
     ui.set_record_total(calc.records().len() as i32);
-    ui.set_record_font_size(app.prefs.record_font_size as i32);
+    ui.set_record_font_size(i32::from(app.prefs.record_font_size));
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
@@ -3262,7 +3251,7 @@ fn window_geometry(ui: &AppWindow) -> Geometry {
 }
 
 #[cfg(not(target_os = "android"))]
-/// QCalc's window limits (at least 400 × 604 here); Rust sets the maximum.
+/// `QCalc`'s window limits (at least 400 × 604 here); Rust sets the maximum.
 fn apply_size_limits(ui: &AppWindow) {
     if let Some((w, h)) = glasslet_shell::window::size_limits(ui.window(), (400.0, 604.0)) {
         ui.set_max_window_width(w);
@@ -3275,16 +3264,16 @@ fn restore_position(ui: &AppWindow, pos: (i32, i32)) {
     glasslet_shell::window::restore_position(ui.window(), pos);
 }
 
-/// The help page, written for Glasslet after QCalc's HelpPage.
+/// The help page, written for Glasslet after `QCalc`'s `HelpPage`.
 const HELP: [(&str, &str); 2] = [
     ("ko", include_str!("../docs/help-ko.md")),
     ("en", include_str!("../docs/help-en.md")),
 ];
 
-/// Icons of the help sections, in order (QCalc: features, guide, keys).
+/// Icons of the help sections, in order (`QCalc`: features, guide, keys).
 const HELP_ICONS: [&str; 3] = ["star", "book", "keyboard"];
 
-/// QCalc's short tips (content/tips), one per `%%` block.
+/// `QCalc`'s short tips (content/tips), one per `%%` block.
 const TIPS: [(&str, &str); 4] = [
     ("ko", include_str!("../docs/tips-ko.md")),
     ("en", include_str!("../docs/tips-en.md")),
@@ -3297,7 +3286,7 @@ fn tips() -> Vec<(String, String)> {
     glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
 }
 
-/// QCalc ShowTips: the current tip, `n/15`, and whether it shows at start.
+/// `QCalc` `ShowTips`: the current tip, `n/15`, and whether it shows at start.
 fn show_tips(ui: &AppWindow, app: &App) {
     ui.set_tips_open(app.tips_open);
     if !app.tips_open {
@@ -3328,7 +3317,7 @@ fn doc_row(kind: i32, text: &str, value: &str, icon: &str, id: &str, open: bool)
 }
 
 /// Help or about as rows. Help: the intro, then `##` sections that open
-/// and close (QCalc's expansion items). `**` and `` ` `` are dropped.
+/// and close (`QCalc`'s expansion items). `**` and `` ` `` are dropped.
 fn doc_rows(app: &App, page: &str) -> (String, Vec<DocRow>) {
     if page == "about" {
         // The suite's About page (glasslet_shell::about), with QCalc and
@@ -3797,9 +3786,9 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
             let mut a = app.borrow_mut();
             let App { formula, calc, .. } = &mut *a;
             if up {
-                formula.history_up(calc)
+                formula.history_up(calc);
             } else {
-                formula.history_down(calc)
+                formula.history_down(calc);
             }
             refresh(&ui, &a, None, None);
         }

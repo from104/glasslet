@@ -29,3 +29,6 @@ glasslet-shell = { workspace = true, features = ["qt"] }
 glasslet-ui.workspace = true
 slint-build.workspace = true
 winresource.workspace = true
+
+[lints]
+workspace = true

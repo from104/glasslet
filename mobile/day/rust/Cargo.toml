@@ -49,3 +49,7 @@ strip = true
 i-slint-common = { path = "../../../vendor/slint-android/i-slint-common" }
 i-slint-core = { path = "../../../vendor/slint-android/i-slint-core" }
 i-slint-compiler = { path = "../../../vendor/slint-android/i-slint-compiler" }
+
+# As the root workspace.
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

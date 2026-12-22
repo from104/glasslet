@@ -91,8 +91,7 @@ impl Settings {
             alpha: o
                 .get("alpha")
                 .and_then(Value::as_f64)
-                .map(|a| (a as f32).clamp(0.5, 1.0))
-                .unwrap_or(d.alpha),
+                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
             on_top: b("onTop", false),
             view: if s("view", &d.view) == "list" {
                 "list".into()
@@ -112,8 +111,7 @@ impl Settings {
             lunar: o
                 .get("lunar")
                 .and_then(Value::as_i64)
-                .map(|v| v.clamp(0, 2) as i32)
-                .unwrap_or(d.lunar),
+                .map_or(d.lunar, |v| v.clamp(0, 2) as i32),
             holidays: b("holidays", true),
             todos: b("todos", true),
             minutes: o
@@ -124,8 +122,7 @@ impl Settings {
             hour_h: o
                 .get("hourH")
                 .and_then(Value::as_i64)
-                .map(|h| h.clamp(HOUR_MIN, HOUR_MAX))
-                .unwrap_or(48),
+                .map_or(48, |h| h.clamp(HOUR_MIN, HOUR_MAX)),
             remind: s("remind", ""),
             data_dir: s("data_dir", ""),
             show_tips: o.get("showTips").and_then(Value::as_bool),

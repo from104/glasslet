@@ -84,6 +84,7 @@ pub struct GState {
     pub backed_up: bool,
 }
 
+#[must_use]
 pub fn path(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }

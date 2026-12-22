@@ -29,6 +29,7 @@ fn noise() -> u64 {
 }
 
 /// A new id for `ms` (milliseconds since 1970).
+#[must_use]
 pub fn new_at(ms: i64) -> String {
     let t = (ms.max(0) as u128) & ((1u128 << 48) - 1);
     let r = (u128::from(noise()) << 16) | u128::from(noise() as u16);
@@ -42,6 +43,7 @@ pub fn new_at(ms: i64) -> String {
 }
 
 /// A new id for now.
+#[must_use]
 pub fn new() -> String {
     new_at(crate::time::now_ms())
 }
@@ -83,6 +85,7 @@ pub fn is_occurrence(s: &str) -> bool {
 
 /// `<id>@<occurrence>` → (id, occurrence). Without an occurrence the whole
 /// text is the id.
+#[must_use]
 pub fn split(s: &str) -> (&str, Option<&str>) {
     match s.rsplit_once('@') {
         Some((id, occ)) if !id.is_empty() && is_occurrence(occ) => (id, Some(occ)),
@@ -93,6 +96,7 @@ pub fn split(s: &str) -> (&str, Option<&str>) {
 /// An ack key `source:<item id>@<at>` where the item id is
 /// `<id>@<occ>#<offset>` → (source, id, occurrence, offset). The trailing
 /// `@<at>` goes first, then `#…`, then [`split`] (CONTRACT §10.3).
+#[must_use]
 pub fn split_ack_key(key: &str) -> Option<(&str, &str, Option<&str>, Option<&str>)> {
     let (source, rest) = key.split_once(':')?;
     let (item, _at) = rest.rsplit_once('@')?;

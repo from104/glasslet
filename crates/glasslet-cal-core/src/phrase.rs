@@ -331,7 +331,11 @@ fn english(r: &Rule) -> String {
                 && r.by_month.len() == 1
                 && r.by_month_day.iter().all(|&d| d > 0)
             {
-                let days: Vec<String> = r.by_month_day.iter().map(|d| d.to_string()).collect();
+                let days: Vec<String> = r
+                    .by_month_day
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect();
                 format!("{head} on {months} {}", days.join(", "))
             } else if !r.by_month_day.is_empty() {
                 let of = if months.is_empty() {

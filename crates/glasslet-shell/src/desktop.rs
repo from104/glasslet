@@ -177,9 +177,10 @@ pub fn notify(
 ) {
 }
 
-/// Whether a tray (StatusNotifierItem host) is running: KDE, or GNOME with
-/// the AppIndicator extension. Plain GNOME has none (CLOCK-DESIGN §2).
+/// Whether a tray (`StatusNotifierItem` host) is running: KDE, or GNOME with
+/// the `AppIndicator` extension. Plain GNOME has none (CLOCK-DESIGN §2).
 #[cfg(all(unix, not(target_os = "macos")))]
+#[must_use]
 pub fn tray_host() -> bool {
     let probe = async {
         let conn = zbus::Connection::session().await.ok()?;

@@ -3,7 +3,7 @@
 //! A memo is a sticky note: each line of source is one line on screen, as
 //! typed. Block marks (heading, list, checkbox, quote, rule, code fence)
 //! are read here; what is left of the line is inline md (bold, italic,
-//! strikethrough, code, links) for Slint's StyledText. Tables and HTML are
+//! strikethrough, code, links) for Slint's `StyledText`. Tables and HTML are
 //! shown as written.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +42,7 @@ pub enum Align {
 
 /// The cells of a table line: split on `|` that are not escaped (`\|`)
 /// or in a code span; the outer pipes are optional.
+#[must_use]
 pub fn table_cells(line: &str) -> Vec<String> {
     let t = line.trim();
     let t = t.strip_prefix('|').unwrap_or(t);
@@ -154,7 +155,7 @@ fn number(s: &str) -> Option<(&str, &str)> {
     }
     let rest = &after[1..];
     if rest.is_empty() || rest.starts_with(' ') {
-        Some((&s[..digits + 1], rest.strip_prefix(' ').unwrap_or(rest)))
+        Some((&s[..=digits], rest.strip_prefix(' ').unwrap_or(rest)))
     } else {
         None
     }
@@ -173,6 +174,7 @@ fn task(s: &str) -> Option<(bool, &str)> {
 }
 
 /// The blocks of a memo, one per source line.
+#[must_use]
 pub fn blocks(src: &str) -> Vec<Block> {
     let mut out = Vec::new();
     // The open fence: its letter and length (CommonMark: closed only by the
@@ -312,6 +314,7 @@ pub fn toggle_task(src: &str, line: usize) -> Option<String> {
 /// Enter at the end of a list line: what the next line starts with
 /// (`- `, `- [ ] `, `2. ` and the indent), or Some("") when the item is
 /// empty and its mark should go. None: not a list line.
+#[must_use]
 pub fn continue_list(line: &str) -> Option<String> {
     let (_, s) = indent_of(line);
     let lead = &line[..line.len() - s.len()];
@@ -353,9 +356,10 @@ fn tag_at(text: &str, i: usize, prev: char) -> Option<usize> {
     .then_some(i + 1 + len)
 }
 
-/// Inline md a StyledText can take: HTML signs shown as written (MEMO-DESIGN
+/// Inline md a `StyledText` can take: HTML signs shown as written (MEMO-DESIGN
 /// §6), and `#tags` in a colour, outside code spans and links. (The caller
-/// falls back to plain text if StyledText still refuses the line.)
+/// falls back to plain text if `StyledText` still refuses the line.)
+#[must_use]
 pub fn inline_with_tags(text: &str, color: &str) -> String {
     let mut out = String::with_capacity(text.len() + 16);
     let mut code = false;
@@ -400,6 +404,7 @@ pub fn inline_with_tags(text: &str, color: &str) -> String {
 
 /// A line's first link: an md link's destination, else a bare http(s) or
 /// mailto address. Empty when there is none.
+#[must_use]
 pub fn first_link(text: &str) -> String {
     if let Some(at) = text.find("](") {
         let rest = &text[at + 2..];
@@ -421,6 +426,7 @@ pub fn first_link(text: &str) -> String {
 
 /// The `#tags` in a text (without '#'), for search; the same rule as the
 /// colour (see `tag_at`).
+#[must_use]
 pub fn tags(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut prev = '\0';
@@ -438,6 +444,7 @@ pub fn tags(text: &str) -> Vec<String> {
 /// The memo's lines for line editing (the live view): split on `\n`, a
 /// `\r` before it dropped. A text ending in a newline has an empty last
 /// line, so there is always a line to type a new one into.
+#[must_use]
 pub fn source_lines(src: &str) -> Vec<&str> {
     src.split('\n')
         .map(|l| l.strip_suffix('\r').unwrap_or(l))
@@ -450,6 +457,7 @@ pub fn source_lines(src: &str) -> Vec<&str> {
 /// mark. A negative offset is the line's start (mark included); one at or
 /// past the words' end is the line's end. The letters of `raw` are found in
 /// order in `words`, so md signs before a letter stay before the offset.
+#[must_use]
 pub fn source_offset_of(src: &str, words: &str, raw: &str, off: i64) -> usize {
     if off < 0 {
         return 0;
@@ -480,6 +488,7 @@ pub fn source_offset_of(src: &str, words: &str, raw: &str, off: i64) -> usize {
 
 /// The byte offset in `src` where source line `line` starts, and where it
 /// ends (before its `\r\n` or `\n`). Past the last line: the text's end.
+#[must_use]
 pub fn source_line_span(src: &str, line: usize) -> (usize, usize) {
     let mut start = 0;
     for (i, l) in src.split('\n').enumerate() {
@@ -493,6 +502,7 @@ pub fn source_line_span(src: &str, line: usize) -> (usize, usize) {
 
 /// Put `new` in place of lines `at..at + count` (at may be the line after
 /// the last one), keeping the text's own line ending (`\r\n` or `\n`).
+#[must_use]
 pub fn replace_lines(src: &str, at: usize, count: usize, new: &[&str]) -> String {
     let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines = source_lines(src);
@@ -520,6 +530,7 @@ fn clamp_char(s: &str, mut i: usize) -> usize {
 
 /// Put `mark` on both sides of the selection (`**` bold, `*` italic, `` ` ``
 /// code, `~~` strike), or take it away when it is already there.
+#[must_use]
 pub fn wrap(src: &str, anchor: usize, cursor: usize, mark: &str) -> Edit {
     let (a, b) = (
         clamp_char(src, anchor.min(cursor)),
@@ -543,6 +554,7 @@ pub fn wrap(src: &str, anchor: usize, cursor: usize, mark: &str) -> Edit {
 }
 
 /// `[selection](url)`, with the url part selected for typing.
+#[must_use]
 pub fn link(src: &str, anchor: usize, cursor: usize) -> Edit {
     let (a, b) = (
         clamp_char(src, anchor.min(cursor)),
@@ -566,7 +578,7 @@ fn table_next_row(line: &str, last_row: bool) -> Option<(String, usize)> {
         return None;
     }
     let cells = table_cells(line);
-    if last_row && table_sep(t).is_none() && cells.iter().all(|c| c.is_empty()) {
+    if last_row && table_sep(t).is_none() && cells.iter().all(std::string::String::is_empty) {
         return Some((String::new(), 0));
     }
     let lead = &line[..line.len() - line.trim_start().len()];
@@ -579,6 +591,7 @@ fn table_next_row(line: &str, last_row: bool) -> Option<(String, usize)> {
 /// An empty table of three columns (a header, its line, two rows) after
 /// the line the cursor is on; the cursor goes in the header's first cell.
 /// A blank line keeps it apart from words above.
+#[must_use]
 pub fn insert_table(src: &str, cursor: usize) -> Edit {
     let c = clamp_char(src, cursor);
     let (start, end) = line_span(src, c, c);
@@ -622,6 +635,7 @@ fn line_span(src: &str, a: usize, b: usize) -> (usize, usize) {
 
 /// Make the selected lines checkbox items, or plain again when they all
 /// are already.
+#[must_use]
 pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
     let (a, b) = (
         clamp_char(src, anchor.min(cursor)),
@@ -666,6 +680,7 @@ pub fn toggle_checkbox(src: &str, anchor: usize, cursor: usize) -> Edit {
 
 /// Make the cursor's line a heading of `level` (1–3), or plain text when
 /// it already is one of that level.
+#[must_use]
 pub fn heading(src: &str, cursor: usize, level: u8) -> Edit {
     let c = clamp_char(src, cursor);
     let (start, end) = line_span(src, c, c);
@@ -692,6 +707,7 @@ pub fn heading(src: &str, cursor: usize, level: u8) -> Edit {
 
 /// Enter pressed with the cursor at `cursor` and no selection: continue a
 /// list (or end it on an empty item). None: an ordinary new line.
+#[must_use]
 pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
     let c = clamp_char(src, cursor);
     let (start, end) = line_span(src, c, c);
@@ -737,6 +753,7 @@ pub fn enter(src: &str, cursor: usize) -> Option<Edit> {
 
 /// A memo's text as one line of plain words, for the list's previews:
 /// no md signs, a box for a task, a dot for a bullet.
+#[must_use]
 pub fn plain(src: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     for b in blocks(src) {
@@ -787,7 +804,7 @@ fn plain_inline(s: &str) -> String {
             out.push_str(&after[..close]);
             rest = &after[close + 2 + end + 1..];
         } else {
-            out.push_str(&rest[..open + 1]);
+            out.push_str(&rest[..=open]);
             rest = after;
         }
     }

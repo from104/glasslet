@@ -131,7 +131,7 @@ fn receive(app: &Shared, m: Mail) {
                 ),
                 Err(e) if manual => {
                     app.borrow_mut()
-                        .toast(&tf("Could not look for updates: {}", &[&e]), 1, "")
+                        .toast(&tf("Could not look for updates: {}", &[&e]), 1, "");
                 }
                 _ => {}
             }

@@ -25,6 +25,7 @@ const START: &str = "start";
 
 /// The Suite's log folder: `logs` in the state root, except `~/Library/Logs/glasslet`
 /// on macOS (where Console.app shows it) unless a scratch run moved the folders.
+#[must_use]
 pub fn dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") && !crate::paths::is_scratch() {
         return std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Logs/glasslet"));
@@ -33,6 +34,7 @@ pub fn dir() -> Option<PathBuf> {
 }
 
 /// An app's current log file.
+#[must_use]
 pub fn path(app: &str) -> Option<PathBuf> {
     dir().map(|d| d.join(format!("{app}.log")))
 }
@@ -52,12 +54,15 @@ impl Sink {
             .append(true)
             .open(&self.path)
             .ok()?;
-        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let len = f.metadata().map_or(0, |m| m.len());
         Some((f, len))
     }
 
     fn write(&self, line: &str, sync: bool) {
-        let mut g = self.file.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self
+            .file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if g.as_ref()
             .is_some_and(|(_, len)| *len > 0 && len + line.len() as u64 > CAP)
         {
@@ -106,7 +111,12 @@ impl log::Log for Sink {
     }
 
     fn flush(&self) {
-        if let Some((f, _)) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some((f, _)) = self
+            .file
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
             let _ = f.flush();
         }
     }
@@ -116,6 +126,7 @@ static CRASHED: OnceLock<bool> = OnceLock::new();
 
 /// Starts the log for `app` (`calc`, `memo`, `day`, `todo`, `clock`, `cli`).
 /// False when another logger is already set or there is no folder.
+#[must_use]
 pub fn init(app: &str) -> bool {
     init_with(app, None)
 }
@@ -162,6 +173,7 @@ pub fn crashed_last_time() -> bool {
 }
 
 /// The last `n` error lines of `app`'s log (both files), oldest first.
+#[must_use]
 pub fn recent_errors(app: &str, n: usize) -> Vec<String> {
     let Some(p) = path(app) else {
         return Vec::new();
@@ -196,7 +208,7 @@ fn ended_in_panic(path: &std::path::Path) -> bool {
     let Ok(mut f) = File::open(path) else {
         return false;
     };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let len = f.metadata().map_or(0, |m| m.len());
     let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
     let mut buf = Vec::new();
     if f.read_to_end(&mut buf).is_err() {
@@ -247,6 +259,7 @@ const SECRET_KEYS: [&str; 8] = [
 /// Masks what must not be written: URL queries, bearer tokens, Google token
 /// shapes (`ya29.`, `1//`), secret `key=value` / `"key": "value"` pairs and
 /// e-mail addresses.
+#[must_use]
 pub fn mask(s: &str) -> String {
     // Pairs first, over the whole text: `"key": "value"` may hold a space.
     let s = mask_values(s);

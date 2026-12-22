@@ -54,10 +54,12 @@ pub struct Report {
 }
 
 impl Report {
+    #[must_use]
     pub fn changed(&self) -> bool {
         self.up + self.down + self.moved + self.trashed + self.tombstoned > 0
             || !self.conflicts.is_empty()
     }
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.blocked.is_none() && !self.auth && self.errors.is_empty()
     }
@@ -85,7 +87,7 @@ impl Item {
 }
 
 fn item(f: RFile) -> Option<Item> {
-    let kind = Kind::from(f.props.get("k").map(String::as_str).unwrap_or(""))?;
+    let kind = Kind::from(f.props.get("k").map_or("", String::as_str))?;
     // Only names this PC may write to (C3): safe, and of their kind.
     let ok = is_safe(&f.name)
         && match kind {
@@ -115,8 +117,7 @@ fn history_after(it: &Item) -> BTreeMap<String, Option<String>> {
     for x in
         it.f.props
             .get("h")
-            .map(String::as_str)
-            .unwrap_or("")
+            .map_or("", String::as_str)
             .split(',')
             .filter(|x| x.len() == 8)
     {
@@ -573,13 +574,7 @@ fn memos(
             (Some(lp), Some(it)) => {
                 let lm = &loc.memos[lp].md5;
                 let lc = *lm != e.md5;
-                if !it.live() {
-                    if lc {
-                        Act::Revive { lpath: lp.clone() }
-                    } else {
-                        Act::Trash { lpath: lp.clone() }
-                    }
-                } else {
+                if it.live() {
                     let rc = it.md5() != e.md5;
                     match (lc, rc) {
                         (false, false) => Act::Keep { lpath: lp.clone() },
@@ -593,14 +588,18 @@ fn memos(
                         (true, true) if lm == it.md5() => Act::Settle { lpath: lp.clone() },
                         (true, true) => Act::Conflict { lpath: lp.clone() },
                     }
+                } else if lc {
+                    Act::Revive { lpath: lp.clone() }
+                } else {
+                    Act::Trash { lpath: lp.clone() }
                 }
             }
             (Some(lp), None) => Act::Recreate { lpath: lp.clone() },
             (None, Some(it)) if it.live() => {
-                if it.md5() != e.md5 {
-                    Act::Restore
-                } else {
+                if it.md5() == e.md5 {
                     Act::Tombstone
+                } else {
+                    Act::Restore
                 }
             }
             (None, _) => Act::Forget,
@@ -1000,10 +999,10 @@ fn apply(
 /// The path both sides should have (I1): one side moved, that one; both
 /// moved, this PC's.
 fn path_choice(e: &Entry, lpath: &str, it: &Item) -> String {
-    if lpath != e.path {
-        lpath.to_string()
-    } else {
+    if lpath == e.path {
         it.f.name.clone()
+    } else {
+        lpath.to_string()
     }
 }
 
@@ -1050,6 +1049,7 @@ fn paths(
 /// card on its own; a side that changed a key wins over one that did not;
 /// both changed: this PC's. A card deleted on one side and changed on the
 /// other stays.
+#[must_use]
 pub fn merge_board(base: &str, here: &str, there: &str) -> Option<String> {
     let obj = |t: &str| {
         serde_json::from_str::<Value>(t)
@@ -1195,30 +1195,27 @@ fn boards(run: &mut Run, remote: &mut BTreeMap<String, Item>) -> Result<(), Stop
                 i.kind == Kind::Board && i.live() && i.f.name == bp && !tracked.contains(&i.f.id)
             })
             .cloned();
-        match twin {
-            Some(it) => {
-                let there = run.r.download(&it.f.id)?;
-                let merged = merge_board("", &l.text, &there).unwrap_or_else(|| l.text.clone());
-                if merged != l.text
-                    && !local::write_if(run.root, &bp, Some(&l.md5), &merged).unwrap_or(false)
-                {
-                    continue;
-                }
-                if md5_hex(merged.as_bytes()) != it.md5() {
-                    run.upd(remote, &it.f.id, None, &BTreeMap::new(), Some(&merged))?;
-                }
-                run.track(
-                    &it.f.id,
-                    Kind::Board,
-                    &bp,
-                    &md5_hex(merged.as_bytes()),
-                    &merged,
-                );
+        if let Some(it) = twin {
+            let there = run.r.download(&it.f.id)?;
+            let merged = merge_board("", &l.text, &there).unwrap_or_else(|| l.text.clone());
+            if merged != l.text
+                && !local::write_if(run.root, &bp, Some(&l.md5), &merged).unwrap_or(false)
+            {
+                continue;
             }
-            None => {
-                let f = run.create(remote, Kind::Board, &bp, &l.text)?;
-                run.track(&f.id, Kind::Board, &bp, &l.md5, &l.text);
+            if md5_hex(merged.as_bytes()) != it.md5() {
+                run.upd(remote, &it.f.id, None, &BTreeMap::new(), Some(&merged))?;
             }
+            run.track(
+                &it.f.id,
+                Kind::Board,
+                &bp,
+                &md5_hex(merged.as_bytes()),
+                &merged,
+            );
+        } else {
+            let f = run.create(remote, Kind::Board, &bp, &l.text)?;
+            run.track(&f.id, Kind::Board, &bp, &l.md5, &l.text);
         }
     }
     let tracked: BTreeSet<String> = run.st.items.keys().cloned().collect();

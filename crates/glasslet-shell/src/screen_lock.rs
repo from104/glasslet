@@ -89,20 +89,19 @@ mod linux {
         // Started outside a session (a systemd user unit): the user's
         // graphical one.
         let session: zbus::zvariant::OwnedObjectPath =
-            match manager.call("GetSession", &("auto",)).await {
-                Ok(p) => p,
-                Err(_) => {
-                    let user = zbus::Proxy::new(
-                        &conn,
-                        "org.freedesktop.login1",
-                        "/org/freedesktop/login1/user/self",
-                        "org.freedesktop.login1.User",
-                    )
-                    .await?;
-                    let (_, path): (String, zbus::zvariant::OwnedObjectPath) =
-                        user.get_property("Display").await?;
-                    path
-                }
+            if let Ok(p) = manager.call("GetSession", &("auto",)).await {
+                p
+            } else {
+                let user = zbus::Proxy::new(
+                    &conn,
+                    "org.freedesktop.login1",
+                    "/org/freedesktop/login1/user/self",
+                    "org.freedesktop.login1.User",
+                )
+                .await?;
+                let (_, path): (String, zbus::zvariant::OwnedObjectPath) =
+                    user.get_property("Display").await?;
+                path
             };
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)

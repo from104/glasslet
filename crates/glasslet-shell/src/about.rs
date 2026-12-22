@@ -30,6 +30,7 @@ fn line(kind: i32, text: &str, value: &str, icon: &str, id: &str, translate: boo
 /// The page for `app` ("Glasslet Memo"), `version` ("0.4.1"), its one-line
 /// description (English, translated by the app), the libraries line, and
 /// rows of its own (a font, an oracle project) before the licenses.
+#[must_use]
 pub fn page(app: &str, version: &str, blurb: &str, made_of: &str, extra: &[Line]) -> Vec<Line> {
     let mut v = vec![
         line(1, app, &format!("v{version}"), "", "", false),
@@ -69,11 +70,13 @@ pub fn page(app: &str, version: &str, blurb: &str, made_of: &str, extra: &[Line]
 }
 
 /// An extra row for `page`: an icon row that opens `id` (or nothing).
+#[must_use]
 pub fn extra(text: &str, value: &str, icon: &str, id: &str, translate: bool) -> Line {
     line(7, text, value, icon, id, translate)
 }
 
 /// The web page a row's `id` opens, if it is one of the page's links.
+#[must_use]
 pub fn link(id: &str) -> Option<&'static str> {
     Some(match id {
         "link:github" => "https://github.com/from104/glasslet",

@@ -53,6 +53,7 @@ fn list_rank(id: &str) -> (bool, &str) {
 }
 
 /// The task id of a pair key.
+#[must_use]
 pub fn task_of(key: &str) -> &str {
     key.split_once('@').map_or(key, |(id, _)| id)
 }
@@ -109,6 +110,7 @@ impl Pairs {
         Ok(p)
     }
 
+    #[must_use]
     pub fn to_text(&self) -> String {
         let mut o = self.extra.clone();
         o.insert("v".into(), json!(1));
@@ -141,6 +143,7 @@ impl Pairs {
 
     /// The union of two (order does not matter; twice is the same). A twin
     /// dropped here is recorded at `now`.
+    #[must_use]
     pub fn merge(&self, other: &Pairs, now: i64) -> Pairs {
         let mut out = Pairs {
             extra: self.extra.clone(),
@@ -262,6 +265,7 @@ impl Pairs {
     }
 
     /// The pair keys of one task (its id, or `id@…`).
+    #[must_use]
     pub fn keys_of(&self, id: &str) -> Vec<String> {
         self.tasks
             .keys()
@@ -271,6 +275,7 @@ impl Pairs {
     }
 
     /// Google list id → Glasslet list id.
+    #[must_use]
     pub fn list_of(&self, tl: &str) -> Option<&str> {
         self.lists
             .iter()

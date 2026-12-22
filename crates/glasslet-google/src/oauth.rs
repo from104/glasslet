@@ -14,6 +14,7 @@ use crate::http::{NetError, Resp, Transport, base64url, form};
 /// The Suite's Google OAuth client file: `<config>/google-client.json`,
 /// else Day's older place `<config>/day/google-client.json`. Returns the
 /// first that exists, or the Suite place when neither does.
+#[must_use]
 pub fn client_file(config_root: &Path) -> PathBuf {
     let suite = config_root.join("google-client.json");
     let day = config_root.join("day").join("google-client.json");
@@ -27,6 +28,7 @@ pub fn client_file(config_root: &Path) -> PathBuf {
 /// The Suite's own OAuth client, baked in at build time (see build.rs):
 /// a "Desktop app" client, so signing in needs only the browser. `None`
 /// in a build made without one.
+#[must_use]
 pub fn builtin_client() -> Option<Client> {
     const TEXT: &str = include_str!(concat!(env!("OUT_DIR"), "/builtin-client.json"));
     (!TEXT.trim().is_empty())
@@ -36,6 +38,7 @@ pub fn builtin_client() -> Option<Client> {
 
 /// True when signing in can start: a client file of the person's own, or
 /// the built-in client.
+#[must_use]
 pub fn has_client(config_root: &Path) -> bool {
     client_file(config_root).exists() || builtin_client().is_some()
 }
@@ -100,6 +103,7 @@ impl Client {
 // ---------------------------------------------------------------- PKCE
 
 /// SHA-256 (FIPS 180-4), for the PKCE challenge only.
+#[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -178,6 +182,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 /// A random-enough PKCE verifier (from the id noise, 3 × 26 chars).
 /// 32 random bytes from the system (RFC 7636 §4.1), base64url: 43 characters.
+#[must_use]
 pub fn verifier() -> String {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).expect("the system's random numbers");
@@ -247,7 +252,7 @@ fn tokens_from(v: &Value, now: i64, old_refresh: &str) -> Result<Tokens, NetErro
 
 /// The `email` claim of an ID token. Read without checking its signature:
 /// it came straight from Google's token endpoint over TLS, which Google's
-/// OpenID Connect guide allows. "" when it cannot be read.
+/// `OpenID` Connect guide allows. "" when it cannot be read.
 pub fn id_token_email(jwt: &str) -> String {
     let Some(body) = jwt.split('.').nth(1) else {
         return String::new();
@@ -270,14 +275,14 @@ pub fn id_token_email(jwt: &str) -> String {
 /// Base64url without padding (the JWT form); `None` on a bad character.
 fn base64url_decode(s: &str) -> Option<Vec<u8>> {
     let val = |c: u8| -> Option<u32> {
-        Some(match c {
+        Some(u32::from(match c {
             b'A'..=b'Z' => c - b'A',
             b'a'..=b'z' => c - b'a' + 26,
             b'0'..=b'9' => c - b'0' + 52,
             b'-' | b'+' => 62,
             b'_' | b'/' => 63,
             _ => return None,
-        } as u32)
+        }))
     };
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let (mut acc, mut bits) = (0u32, 0u32);
@@ -432,7 +437,7 @@ pub fn sign_in_asking(
         let n = s.read(&mut buf).unwrap_or(0);
         let req = String::from_utf8_lossy(&buf[..n]).to_string();
         let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
-        let q = path.split_once('?').map(|x| x.1).unwrap_or("");
+        let q = path.split_once('?').map_or("", |x| x.1);
         let get = |k: &str| {
             q.split('&')
                 .find_map(|p| p.strip_prefix(&format!("{k}=")))
@@ -483,7 +488,7 @@ pub fn sign_in_asking(
 }
 
 /// Sends the code for tokens. On Android an app in the background has no
-/// network (the system's APP_BACKGROUND firewall) and the code comes while
+/// network (the system's `APP_BACKGROUND` firewall) and the code comes while
 /// the browser is in front: `retry` sends again until the person is back in
 /// the app, the deadline passes or the sign-in is cancelled.
 fn send_until_back(

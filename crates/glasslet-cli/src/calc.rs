@@ -1677,7 +1677,7 @@ Usage:
   glasslet-cli calc memory <add|sub|mul|div> <VALUE>";
 
 fn run_memory(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
-    let sub = args.first().map(String::as_str).unwrap_or("get");
+    let sub = args.first().map_or("get", String::as_str);
     if is_help(sub) {
         println!("{MEMORY_HELP}");
         return Ok(());

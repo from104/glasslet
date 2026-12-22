@@ -63,6 +63,7 @@ fn find<'a>(store: &'a Store, id: &str) -> Option<(&'a Task, &'a str, Due)> {
 }
 
 /// The items to write now, given the ones in the file.
+#[must_use]
 pub fn items(store: &Store, now: i64, previous: &[Item]) -> Vec<Item> {
     let z = &store.zone;
     let mut out: Vec<Item> = Vec::new();

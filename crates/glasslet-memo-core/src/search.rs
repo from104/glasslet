@@ -13,6 +13,7 @@ const CHO: [char; 19] = [
 ];
 
 /// A syllable's initial consonant (가 → ㄱ), else None.
+#[must_use]
 pub fn initial(c: char) -> Option<char> {
     let n = c as u32;
     (0xAC00..=0xD7A3)
@@ -83,6 +84,7 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    #[must_use]
     pub fn new(text: &str) -> Self {
         let mut lower_s = String::with_capacity(text.len());
         let mut cho = String::with_capacity(text.len());
@@ -237,6 +239,7 @@ pub fn find_prepared(p: &Prepared, query: &str) -> Option<Found> {
 }
 
 /// [`find_prepared`] for a text not prepared yet.
+#[must_use]
 pub fn find(text: &str, query: &str) -> Option<Found> {
     find_prepared(&Prepared::new(text), query)
 }

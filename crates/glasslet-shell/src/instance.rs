@@ -50,6 +50,7 @@ pub fn acquire(dir: &Path) -> Result<Option<File>, Busy> {
 
 /// Whether some copy holds the lock in `dir` (the CLI's "is Clock running?").
 /// Takes and drops the lock when free, so it never blocks the app.
+#[must_use]
 pub fn running(dir: &Path) -> bool {
     if !dir.join("instance.lock").exists() {
         return false;
@@ -58,6 +59,7 @@ pub fn running(dir: &Path) -> bool {
 }
 
 /// The inbox folder in `dir`.
+#[must_use]
 pub fn inbox(dir: &Path) -> PathBuf {
     dir.join("inbox")
 }
@@ -77,6 +79,7 @@ pub fn send(dir: &Path, json: &str) -> std::io::Result<()> {
 
 /// Take every waiting command, oldest first; each file is deleted as read.
 /// Half-written temporaries (`*.tmp`) are left for their writer.
+#[must_use]
 pub fn take(dir: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(inbox(dir)) else {
         return Vec::new();
@@ -132,7 +135,7 @@ mod tests {
         let got = take(&d);
         assert_eq!(got.len(), 5);
         assert!(got[0].contains("n0") && got[4].contains("n4"));
-        assert!(take(&d).is_empty());
+        assert_eq!(take(&d), [] as [std::string::String; 0]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

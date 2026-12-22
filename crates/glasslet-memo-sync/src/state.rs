@@ -17,6 +17,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Kind::Memo => "memo",
@@ -24,6 +25,7 @@ impl Kind {
             Kind::Dir => "dir",
         }
     }
+    #[must_use]
     pub fn from(s: &str) -> Option<Kind> {
         match s {
             "memo" => Some(Kind::Memo),
@@ -61,6 +63,7 @@ pub struct State {
 }
 
 impl State {
+    #[must_use]
     pub fn file(state_memo: &Path) -> PathBuf {
         state_memo.join("sync-google.json")
     }
@@ -135,6 +138,7 @@ impl State {
     }
 
     /// The entry tracking `path` (and its id).
+    #[must_use]
     pub fn by_path(&self, path: &str) -> Option<(&String, &Entry)> {
         self.items.iter().find(|(_, e)| e.path == path)
     }

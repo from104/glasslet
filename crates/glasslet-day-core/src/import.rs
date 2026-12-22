@@ -82,27 +82,24 @@ pub fn import(
             .filter(|i| i.cal == cal)
             .find(|i| i.event.uid == key || i.event.orig_uid.as_deref() == Some(key.as_str()))
             .map(|i| (i.event.uid.clone(), i.event.seq, i.event.modified.clone()));
-        match existing {
-            Some((uid, seq, modified)) => {
-                if (ev.seq, &ev.modified) > (seq, &modified) {
-                    rep.updated += 1;
-                    if !dry_run {
-                        let incoming = ev.clone();
-                        store.modify(&crate::store::key(cal, &uid), now, |e| {
-                            let keep_uid = e.uid.clone();
-                            *e = incoming;
-                            e.uid = keep_uid;
-                        })?;
-                    }
-                } else {
-                    rep.kept += 1;
-                }
-            }
-            None => {
-                rep.added += 1;
+        if let Some((uid, seq, modified)) = existing {
+            if (ev.seq, &ev.modified) > (seq, &modified) {
+                rep.updated += 1;
                 if !dry_run {
-                    store.create(cal, ev, now)?;
+                    let incoming = ev.clone();
+                    store.modify(&crate::store::key(cal, &uid), now, |e| {
+                        let keep_uid = e.uid.clone();
+                        *e = incoming;
+                        e.uid = keep_uid;
+                    })?;
                 }
+            } else {
+                rep.kept += 1;
+            }
+        } else {
+            rep.added += 1;
+            if !dry_run {
+                store.create(cal, ev, now)?;
             }
         }
     }

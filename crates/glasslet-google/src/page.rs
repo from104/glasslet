@@ -23,6 +23,7 @@ pub struct Style {
 impl Style {
     /// The app's language and look now; the browser's `Accept-Language`
     /// when the app set no language (the CLI).
+    #[must_use]
     pub fn now(accept_language: &str) -> Style {
         let shown = glasslet_shell::shown::lang();
         Style {
@@ -73,6 +74,7 @@ fn escape(s: &str) -> String {
 }
 
 /// The whole page: signed in (`ok`) or not finished.
+#[must_use]
 pub fn html(app: &str, ok: bool, style: Style) -> String {
     let ko = style.lang == "ko";
     let app = escape(if app.is_empty() { "Glasslet" } else { app });
@@ -143,20 +145,17 @@ fn fill(t: &str, slots: &[(&str, &str)]) -> String {
     while let Some(i) = rest.find("{{") {
         out.push_str(&rest[..i]);
         let after = &rest[i + 2..];
-        match after.find("}}").and_then(|j| {
+        if let Some((j, v)) = after.find("}}").and_then(|j| {
             slots
                 .iter()
                 .find(|(k, _)| *k == &after[..j])
                 .map(|(_, v)| (j, v))
         }) {
-            Some((j, v)) => {
-                out.push_str(v);
-                rest = &after[j + 2..];
-            }
-            None => {
-                out.push_str("{{");
-                rest = after;
-            }
+            out.push_str(v);
+            rest = &after[j + 2..];
+        } else {
+            out.push_str("{{");
+            rest = after;
         }
     }
     out.push_str(rest);
@@ -165,6 +164,7 @@ fn fill(t: &str, slots: &[(&str, &str)]) -> String {
 
 /// The HTTP answer that carries the page: no cache, and nothing the page
 /// may load or run (it needs only its own style).
+#[must_use]
 pub fn response(page: &str) -> String {
     format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",

@@ -1,6 +1,6 @@
 //! Secrets (sign-in tokens, app passwords) in the system's keychain, never in
 //! a file of ours (DAY-DESIGN §31.1):
-//! - Linux: the Secret Service (GNOME Keyring, KWallet) through `secret-tool`
+//! - Linux: the Secret Service (GNOME Keyring, `KWallet`) through `secret-tool`
 //!   (libsecret); it shows the system's unlock prompt when needed.
 //! - Windows: the Credential Manager (generic credentials).
 //! - macOS: the login keychain through `security`.
@@ -50,6 +50,7 @@ pub fn delete(service: &str, key: &str) -> io::Result<()> {
 
 /// The folder that stands in for the keychain in a test run, or None for
 /// the real keychain.
+#[must_use]
 pub fn file_dir() -> Option<std::path::PathBuf> {
     let var = |n: &str| {
         std::env::var_os(n)
@@ -169,7 +170,7 @@ fn run(cmd: &mut Command, input: Option<&str>) -> io::Result<std::process::Outpu
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use super::*;
+    use super::{Command, err, failed, io, run};
 
     pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
         let label = format!("Glasslet {service} {key}");

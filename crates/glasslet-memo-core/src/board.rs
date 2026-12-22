@@ -33,6 +33,7 @@ pub struct Card {
 }
 
 impl Card {
+    #[must_use]
     pub fn new(x: f64, y: f64, tint: &str) -> Self {
         Card {
             x,
@@ -156,6 +157,7 @@ impl Board {
         b
     }
 
+    #[must_use]
     pub fn to_json(&self) -> String {
         let mut o = self.other.clone();
         o.insert("v".into(), json!(VERSION));
@@ -184,17 +186,20 @@ impl Board {
     /// old "cork" (gone since the board became a big memo), a missing `bg`
     /// or a value this version does not know is shown as autumn, the
     /// cork's glass; an unknown value is kept in the file as written.
+    #[must_use]
     pub fn bg_tint(&self) -> &'static str {
         glasslet_shell::tint::canonical(&self.bg).unwrap_or(DEFAULT_BG)
     }
 
     /// The highest z, so a card brought forward goes above all others.
+    #[must_use]
     pub fn top_z(&self) -> i64 {
         self.cards.values().map(|c| c.z).max().unwrap_or(0)
     }
 
     /// A free place for a new card: the first cell, row by row in a grid of
     /// card-sized cells `cols` wide, that no card overlaps.
+    #[must_use]
     pub fn free_spot(&self, cols: usize) -> (f64, f64) {
         let cols = cols.max(1);
         for i in 0.. {

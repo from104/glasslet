@@ -103,7 +103,7 @@ thread_local! {
 
 pub struct App {
     pub ui: TodoWindow,
-    /// The short tips dialog (glasslet_shell::tips).
+    /// The short tips dialog (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
     pub me: std::rc::Weak<RefCell<App>>,
     pub roots: Roots,
@@ -278,6 +278,7 @@ fn drop_toast(app: &Shared, id: i32) {
     });
 }
 
+#[must_use]
 pub fn now_ms() -> i64 {
     glasslet_shell::time::now_ms()
 }
@@ -286,6 +287,7 @@ fn civil_now(app: &App) -> Civil {
     app.store.zone.civil(now_ms())
 }
 
+#[must_use]
 pub fn view_word(v: View) -> &'static str {
     match v {
         View::Today => "today",
@@ -297,6 +299,7 @@ pub fn view_word(v: View) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn view_name(v: View) -> &'static str {
     match v {
         View::Today => t("Today"),
@@ -375,6 +378,7 @@ fn words(app: &Shared) {
     ));
 }
 
+#[must_use]
 pub fn tint_word(t0: &str) -> &'static str {
     match t0 {
         "autumn" => "Autumn",
@@ -930,7 +934,7 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
                     ids.len() - 1
                 }
             }
-            Some(i) => (i as i64 + n as i64).clamp(0, ids.len() as i64 - 1) as usize,
+            Some(i) => (i as i64 + i64::from(n)).clamp(0, ids.len() as i64 - 1) as usize,
         };
         ids[j].clone()
     };
@@ -1248,9 +1252,9 @@ fn check_targets(app: &Shared) {
         ids.iter()
             .map(|i| {
                 if all_done {
-                    Op::Undone(i.to_string(), due_of(&a, i))
+                    Op::Undone((*i).clone(), due_of(&a, i))
                 } else {
-                    Op::Done(i.to_string(), due_of(&a, i))
+                    Op::Done((*i).clone(), due_of(&a, i))
                 }
             })
             .filter(|op| {
@@ -1425,7 +1429,7 @@ fn shift_order(app: &Shared, n: i32) -> bool {
             return false;
         };
         // Ctrl+Shift+↑↓, V's Home/End: to the first or last place.
-        let j = (i as i64 + n as i64).clamp(0, same.len() as i64 - 1);
+        let j = (i as i64 + i64::from(n)).clamp(0, same.len() as i64 - 1);
         if j == i as i64 {
             return true;
         }
@@ -1790,7 +1794,8 @@ fn flush_detail(app: &Shared) -> bool {
     if let Err(f) = r {
         // What was typed stays in the fields (a reload must not overwrite it).
         let mut a = app.borrow_mut();
-        a.detail_dirty.extend(fields.iter().map(|x| x.to_string()));
+        a.detail_dirty
+            .extend(fields.iter().map(std::string::ToString::to_string));
         if matches!(f, Fail::Refused(WriteError::Changed(_)))
             && a.detail.as_deref() == Some(id.as_str())
         {
@@ -1870,8 +1875,7 @@ fn dp_open(app: &Shared, for_: &str, ids: Vec<String>) {
         let d = ids
             .first()
             .and_then(|i| due_of(&a, i))
-            .map(|x| x.date)
-            .unwrap_or_else(|| view::today(&a));
+            .map_or_else(|| view::today(&a), |x| x.date);
         a.dp_for = for_.into();
         a.targets = ids;
         a.dp_month = (d.y, d.m);
@@ -1912,10 +1916,8 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
             picked: Some(*d) == picked,
             kind: if d.weekday() == 6 || a.holidays.is_holiday(*d) {
                 2
-            } else if d.weekday() == 5 {
-                1
             } else {
-                0
+                i32::from(d.weekday() == 5)
             },
             lunar: SharedString::new(),
             spoken: view::date_text(*d, today, "ymd").into(),
@@ -2061,8 +2063,7 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
             .cursor
             .as_deref()
             .and_then(|c| view::place_of(&a, c))
-            .map(|(y, _)| y + a.ui.get_list_y() + 120.0)
-            .unwrap_or(120.0);
+            .map_or(120.0, |(y, _)| y + a.ui.get_list_y() + 120.0);
         (
             a.ui.window()
                 .size()
@@ -2080,7 +2081,7 @@ fn show_popup(app: &Shared, kind: &str, id: &str, items: Vec<MenuEntry>, at: Opt
     a.ui.set_popup_items(model(items));
     a.ui.set_popup_x(x);
     a.ui.set_popup_y(y);
-    if IN_CHOSE.with(|c| c.get()) {
+    if IN_CHOSE.with(std::cell::Cell::get) {
         // A sub-menu from a menu's choice: open = false → true in one turn
         // would not count as a change, so the menu would get no focus and
         // keep the old highlight. Open it on the next turn.
@@ -2104,8 +2105,7 @@ fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
         .borrow()
         .store
         .get(&first)
-        .map(|t0| (t0.done, t0.star))
-        .unwrap_or((false, false));
+        .map_or((false, false), |t0| (t0.done, t0.star));
     app.borrow_mut().targets = ids.clone();
     let mut items = vec![
         entry(
@@ -3240,7 +3240,7 @@ fn inbox(app: &Shared) {
             w @ ("fullscreen" | "maximize") => {
                 show(app);
                 let kind = if w == "maximize" { Big::Max } else { Big::Full };
-                set_fullscreen(app, v.get("on").and_then(|x| x.as_bool()), kind);
+                set_fullscreen(app, v.get("on").and_then(serde_json::Value::as_bool), kind);
             }
             "open" => {
                 show(app);
@@ -3290,7 +3290,7 @@ fn inbox(app: &Shared) {
                             text = format!(
                                 "{text} @{}",
                                 list.split_whitespace().collect::<Vec<_>>().join("_")
-                            )
+                            );
                         }
                     }
                 }
@@ -3519,14 +3519,7 @@ fn beat(app: &Shared) {
     }
     reload_if_changed(app);
     let d = view::today(&app.borrow());
-    if d != app.borrow().last_day {
-        app.borrow_mut().last_day = d;
-        view::refresh(app);
-        view::fill_detail(app);
-        // Quick add's "Today" chip is a new day too.
-        let qt = app.borrow().ui.get_quick_text();
-        quick_edited(app, &qt);
-    } else {
+    if d == app.borrow().last_day {
         // A timed due passed while open: it is overdue now (§16).
         let now = now_ms();
         let passed = {
@@ -3549,6 +3542,13 @@ fn beat(app: &Shared) {
             view::refresh(app);
             view::fill_detail(app);
         }
+    } else {
+        app.borrow_mut().last_day = d;
+        view::refresh(app);
+        view::fill_detail(app);
+        // Quick add's "Today" chip is a new day too.
+        let qt = app.borrow().ui.get_quick_text();
+        quick_edited(app, &qt);
     }
     app.borrow_mut().last_beat = now_ms();
     sync::tick(app);
@@ -3858,7 +3858,7 @@ fn wire(app: &Shared) {
     });
     on!(on_side_pick, |app, id| { side_pick(&app, &id) });
     on!(on_side_menu, |app, id, x, y| {
-        side_menu(&app, &id, Some((x, y)))
+        side_menu(&app, &id, Some((x, y)));
     });
     on!(on_side_edit_done, |app, ok| { side_edit_done(&app, ok) });
     on!(on_quick_edited, |app, text| { quick_edited(&app, &text) });
@@ -3871,10 +3871,10 @@ fn wire(app: &Shared) {
         board_row(&app, &id);
         // Another row picked: the row being edited keeps what was typed.
         tree_ui::flush_inline(&app);
-        pick(&app, &id, c, s)
+        pick(&app, &id, c, s);
     });
     on!(on_row_edit_live, |app, id, text| {
-        app.borrow_mut().edit_live = Some((id.to_string(), text.to_string()))
+        app.borrow_mut().edit_live = Some((id.to_string(), text.to_string()));
     });
     on!(on_row_act, |app, a0, id| {
         board_row(&app, &id);
@@ -3883,10 +3883,10 @@ fn wire(app: &Shared) {
         if a0 != "rename" {
             tree_ui::flush_inline(&app);
         }
-        row_act(&app, &a0, &id)
+        row_act(&app, &a0, &id);
     });
     on!(on_row_edit, |app, id, text, how| {
-        tree_ui::edit_done(&app, &id, &text, &how)
+        tree_ui::edit_done(&app, &id, &text, &how);
     });
     on!(on_board_changed, |app| {
         // The window crossed the board's width (§25.6): the same list and
@@ -3935,7 +3935,7 @@ fn wire(app: &Shared) {
         if !picked {
             set_cursor(&app, &id, false);
         }
-        row_menu(&app, Some((x, y)))
+        row_menu(&app, Some((x, y)));
     });
     on!(on_detail_edit, |app, f, _v| { detail_edit(&app, &f) });
     on!(on_detail_act, |app, a0| { detail_act(&app, &a0) });
@@ -3981,7 +3981,7 @@ fn wire(app: &Shared) {
     });
     on!(on_setting, |app, id| { pages::setting(&app, &id) });
     on!(on_trash_act, |app, a0, id| {
-        pages::trash_act(&app, &a0, &id)
+        pages::trash_act(&app, &a0, &id);
     });
     on!(on_toast_action, |app, id, a0| {
         if a0 == "undo" {
@@ -4078,9 +4078,7 @@ fn wire(app: &Shared) {
                 && let Some(app) = up()
             {
                 app.borrow().ui.global::<TodoWin>().set_active(f);
-                if !f {
-                    let _ = app.borrow().ui.invoke_close_popups();
-                } else {
+                if f {
                     let w = Rc::downgrade(&app);
                     slint::Timer::single_shot(Duration::from_millis(1), move || {
                         if let Some(app) = w.upgrade() {
@@ -4088,6 +4086,8 @@ fn wire(app: &Shared) {
                             sync::on_focus(&app);
                         }
                     });
+                } else {
+                    let _ = app.borrow().ui.invoke_close_popups();
                 }
             }
             false
@@ -4164,16 +4164,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Todo per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = match if platform::MOBILE {
+    let _lock = if let Ok(l) = if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&roots.state).map(Some)
     } {
-        Ok(l) => l,
-        Err(glasslet_shell::instance::Busy) => {
-            let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
-            return Ok(());
-        }
+        l
+    } else {
+        let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
+        return Ok(());
     };
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("todo");

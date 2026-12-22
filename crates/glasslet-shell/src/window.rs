@@ -7,7 +7,7 @@ use slint::winit_030::winit::window::Window as WinitWindow;
 /// renderer. winit's event loop can be made only once in a process, and a
 /// failed OpenGL start has already made it, so the software fallback runs
 /// as a fresh process with `SLINT_BACKEND=winit-software` (selecting it
-/// here would fail: "EventLoop can't be recreated"). `SLINT_BACKEND` set
+/// here would fail: "`EventLoop` can't be recreated"). `SLINT_BACKEND` set
 /// by the user wins. Then the symbol fallback fonts (fonts.rs), in the
 /// process that renders.
 pub fn select_renderer() {
@@ -54,7 +54,7 @@ fn pick_renderer() {
         .select();
 }
 
-/// On KDE Plasma (X11 or XWayland), ask KWin to blur what is behind the
+/// On KDE Plasma (X11 or XWayland), ask `KWin` to blur what is behind the
 /// window: `_KDE_NET_WM_BLUR_BEHIND_REGION` with no rectangles means the
 /// whole window. GNOME has no such request; elsewhere this does nothing.
 pub fn kde_blur_behind(w: &slint::Window) {
@@ -73,7 +73,7 @@ pub fn kde_blur_behind(w: &slint::Window) {
     };
     let Ok(Ok(atom)) = conn
         .intern_atom(false, b"_KDE_NET_WM_BLUR_BEHIND_REGION")
-        .map(|c| c.reply())
+        .map(x11rb::cookie::Cookie::reply)
     else {
         return;
     };
@@ -83,6 +83,7 @@ pub fn kde_blur_behind(w: &slint::Window) {
 }
 
 /// The X11 window id (X11 or XWayland), if this is one.
+#[must_use]
 pub fn x11_window_id(w: &WinitWindow) -> Option<u32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match w.window_handle().ok()?.as_raw() {
@@ -155,10 +156,10 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
                         AtomEnum::WINDOW,
                         &[pid],
                     )
-                    .map(|c| c.check()),
+                    .map(x11rb::cookie::VoidCookie::check),
                 None => conn
                     .delete_property(cid, AtomEnum::WM_TRANSIENT_FOR.into())
-                    .map(|c| c.check()),
+                    .map(x11rb::cookie::VoidCookie::check),
             };
         }
         #[cfg(windows)]
@@ -203,7 +204,7 @@ pub fn raise(window: &slint::Window) {
             // Waited for, as in keep_above.
             let _ = conn
                 .configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE))
-                .map(|c| c.check());
+                .map(x11rb::cookie::VoidCookie::check);
         }
         #[cfg(windows)]
         RawWindowHandle::Win32(h) => {
@@ -247,7 +248,7 @@ pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
     ((size.width.round() as u32, size.height.round() as u32), pos)
 }
 
-/// QCalc's window limits: at most half the monitor's width and two thirds
+/// `QCalc`'s window limits: at most half the monitor's width and two thirds
 /// of its height on a landscape screen (two thirds × one third on a portrait
 /// one), never below the minimum and never beyond the screen. The largest
 /// logical size, or None before the window has a monitor.

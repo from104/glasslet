@@ -83,7 +83,7 @@ fn base(year: i32) -> Vec<Base> {
             sub,
         });
     };
-    use Sub::*;
+    use Sub::{Never, SundayOrOverlap, WeekendOrOverlap};
     // The 2021 rule began on 08-04 and the 2023 rule on 05-04; no covered
     // holiday of those years fell on a weekend before the start date.
     let national = if year >= 2021 {
@@ -186,6 +186,7 @@ fn base(year: i32) -> Vec<Base> {
 /// The built-in holidays of a year (rules plus built-in election and
 /// temporary holidays), sorted by date; a date can appear more than once
 /// when two holidays fall on it (2025-05-05).
+#[must_use]
 pub fn korean(year: i32) -> Vec<Holiday> {
     let mut by_day: BTreeMap<Date, Vec<Base>> = BTreeMap::new();
     for b in base(year) {
@@ -193,7 +194,7 @@ pub fn korean(year: i32) -> Vec<Holiday> {
     }
     let mut out = Vec::new();
     let mut owed: Vec<(Date, &'static str, &'static str)> = Vec::new();
-    for (date, list) in by_day.iter_mut() {
+    for (date, list) in &mut by_day {
         // A day off absorbs one holiday; prefer the one with the weakest claim.
         list.sort_by_key(|b| b.sub);
         let wd = date.weekday();
@@ -249,6 +250,7 @@ pub struct Holidays {
 
 impl Holidays {
     /// The built-in set only.
+    #[must_use]
     pub fn builtin() -> Holidays {
         Holidays::default()
     }
@@ -258,7 +260,7 @@ impl Holidays {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("holidays.json: {e}"))?;
         let obj = v.as_object().ok_or("holidays.json: not an object")?;
-        match obj.get("v").and_then(|x| x.as_u64()) {
+        match obj.get("v").and_then(serde_json::Value::as_u64) {
             Some(1) => {}
             _ => return Err("holidays.json: \"v\" must be 1".into()),
         }
@@ -299,6 +301,7 @@ impl Holidays {
     }
 
     /// True if `d` is a public holiday (weekends alone do not count).
+    #[must_use]
     pub fn is_holiday(&self, d: Date) -> bool {
         if self.remove.contains(&d) {
             return false;
@@ -307,6 +310,7 @@ impl Holidays {
     }
 
     /// All holidays of `year`, sorted by date.
+    #[must_use]
     pub fn in_year(&self, year: i32) -> Vec<Holiday> {
         let mut v: Vec<Holiday> = korean(year)
             .into_iter()
@@ -494,7 +498,7 @@ mod tests {
         assert_eq!(subs(2021), ["2021-08-16", "2021-10-04", "2021-10-11"]);
         // 2023: Buddha's Birthday on Saturday 5/27.
         assert_eq!(subs(2023), ["2023-01-24", "2023-05-29"]);
-        assert!(subs(2013).is_empty());
+        assert_eq!(subs(2013), [] as [std::string::String; 0]);
         assert!(korean(2012).iter().all(|h| h.date.m != 10 || h.date.d != 9));
         assert!(korean(2008).iter().all(|h| h.name_ko != "제헌절"));
     }

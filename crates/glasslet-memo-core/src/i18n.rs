@@ -54,6 +54,7 @@ pub fn lang() -> &'static str {
 
 /// The system's language if Memo has it, else English. Windows sets no
 /// `LANG`, so ask it for the user's locale there.
+#[must_use]
 pub fn system_lang() -> &'static str {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(v) = std::env::var(var) {
@@ -102,6 +103,7 @@ pub fn t(en: &str) -> &str {
 }
 
 /// Translate, then fill `{}` in order.
+#[must_use]
 pub fn tf(en: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut it = args.iter();

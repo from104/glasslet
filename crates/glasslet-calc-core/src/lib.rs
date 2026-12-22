@@ -1,4 +1,4 @@
-//! Glasslet calculator engine. It is a port of QCalc's TypeScript core
+//! Glasslet calculator engine. It is a port of `QCalc`'s TypeScript core
 //! (`src/core/calculator` in github.com/from104/qcalc).
 //!
 //! Scope so far: the decimal "basic" calculator — digit entry,
@@ -29,9 +29,9 @@ pub use math::Constant;
 
 /// Significant digits kept after each operation (mathjs `precision: 64`).
 pub const PRECISION: u64 = 64;
-/// History is capped like `CalculatorRecord`'s MAX_RECORDS.
+/// History is capped like `CalculatorRecord`'s `MAX_RECORDS`.
 pub const MAX_RECORDS: usize = 100;
-/// Results whose decimal exponent leaves ±MAX_EXPONENT are an overflow.
+/// Results whose decimal exponent leaves ±`MAX_EXPONENT` are an overflow.
 pub const MAX_EXPONENT: i64 = 1000;
 /// Digits a user can type into one number.
 pub const MAX_INPUT_DIGITS: usize = 20;
@@ -55,6 +55,7 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    #[must_use]
     pub fn symbol(self) -> &'static str {
         match self {
             BinaryOp::Add => "+",
@@ -87,7 +88,7 @@ pub enum UnaryOp {
     Factorial,
     /// `10ⁿ`
     Exp10,
-    /// `int`: floor, as QCalc does (−3.7 → −4).
+    /// `int`: floor, as `QCalc` does (−3.7 → −4).
     Int,
     /// `frac`: the part after the point, with the sign of x.
     Frac,
@@ -150,7 +151,7 @@ pub enum RecordKind {
     Unary(UnaryOp),
     /// `a × b %` or `a ÷ b %`
     Percent(BinaryOp),
-    /// A QCalc operator code Glasslet cannot run yet (kept from an import).
+    /// A `QCalc` operator code Glasslet cannot run yet (kept from an import).
     Other(String),
     /// A formula, with `@` and `$` already replaced by their values.
     Formula(String),
@@ -171,6 +172,7 @@ pub struct Record {
 
 impl Record {
     /// Left side as shown in the history list, e.g. `12 + 3`, `5²`, `√16`.
+    #[must_use]
     pub fn expression(&self) -> String {
         self.expression_with(&format_number)
     }
@@ -201,11 +203,13 @@ impl Record {
 }
 
 /// Round a decimal to Glasslet's 64 significant digits.
+#[must_use]
 pub fn round_precision(n: BigDecimal) -> BigDecimal {
     round(n)
 }
 
 /// Canonical plain string of a 64-digit rounded decimal.
+#[must_use]
 pub fn plain_number(n: &BigDecimal) -> String {
     plain(&round(n.clone()))
 }
@@ -303,8 +307,8 @@ fn unary(op: UnaryOp, n: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError
     })
 }
 
-/// The calculator state machine (CalculatorState + InputHandler +
-/// OperationHandler in the TypeScript core).
+/// The calculator state machine (`CalculatorState` + `InputHandler` +
+/// `OperationHandler` in the TypeScript core).
 #[derive(Clone, Debug)]
 pub struct Calculator {
     previous: BigDecimal,
@@ -339,6 +343,7 @@ impl Default for Calculator {
 }
 
 impl Calculator {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             previous: BigDecimal::zero(),
@@ -362,24 +367,30 @@ impl Calculator {
     // ---- read side -------------------------------------------------------
 
     /// The text being typed, raw (no grouping), e.g. `"-12.5"` or `"3."`.
+    #[must_use]
     pub fn input_buffer(&self) -> &str {
         &self.buffer
     }
     /// The current value, unless the typed text is not a number yet.
+    #[must_use]
     pub fn current_value(&self) -> Option<BigDecimal> {
         Some(self.current.clone())
     }
+    #[must_use]
     pub fn current_number(&self) -> String {
         plain(&self.current)
     }
+    #[must_use]
     pub fn previous_number(&self) -> String {
         plain(&self.previous)
     }
+    #[must_use]
     pub fn operator(&self) -> Option<BinaryOp> {
         self.operator
     }
     /// The display is a result: the next digit starts a new number
-    /// (QCalc needsBufferReset).
+    /// (`QCalc` needsBufferReset).
+    #[must_use]
     pub fn needs_reset(&self) -> bool {
         self.buffer_reset
     }
@@ -387,10 +398,12 @@ impl Calculator {
     pub fn memory(&self) -> Option<String> {
         self.memory.as_ref().map(plain)
     }
+    #[must_use]
     pub fn records(&self) -> &[Record] {
         &self.records
     }
     /// The pending expression shown above the display, e.g. `12 +`.
+    #[must_use]
     pub fn pending_expression(&self) -> Option<String> {
         self.pending_expression_with(&format_number)
     }
@@ -405,7 +418,7 @@ impl Calculator {
 
     /// Type a digit 0–15; digits the radix lacks are an error.
     pub fn add_digit(&mut self, digit: u8) -> Result<(), CalcError> {
-        let d = char::from_digit(digit as u32, self.radix)
+        let d = char::from_digit(u32::from(digit), self.radix)
             .ok_or(CalcError::InvalidDigit)?
             .to_ascii_uppercase();
         let typed = self
@@ -529,6 +542,7 @@ impl Calculator {
         }
     }
 
+    #[must_use]
     pub fn record(&self, id: u64) -> Option<&Record> {
         self.records.iter().find(|r| r.id == id)
     }
@@ -556,6 +570,7 @@ impl Calculator {
         }
     }
 
+    #[must_use]
     pub fn can_undo_delete(&self) -> bool {
         !self.deleted.is_empty()
     }
@@ -571,7 +586,7 @@ impl Calculator {
         }
     }
 
-    /// Put back the deleted record `id` where it was (QCalc restoreRecord).
+    /// Put back the deleted record `id` where it was (`QCalc` restoreRecord).
     pub fn restore_deleted(&mut self, id: u64) -> bool {
         let Some(k) = self.deleted.iter().position(|r| r.id == id) else {
             return false;
@@ -593,7 +608,7 @@ impl Calculator {
         self.records.truncate(MAX_RECORDS);
     }
 
-    /// Put a number in the display to keep typing on (QCalc offBufferReset:
+    /// Put a number in the display to keep typing on (`QCalc` offBufferReset:
     /// a history result loaded into the calculator).
     pub fn set_number(&mut self, raw: &str) {
         self.current = parse(raw);
@@ -686,7 +701,7 @@ impl Calculator {
     }
 
     /// Put a constant in the display. It acts like a result, so the next
-    /// digit starts a new number (QCalc appended to π instead).
+    /// digit starts a new number (`QCalc` appended to π instead).
     pub fn set_constant(&mut self, c: Constant) {
         self.current = round(math::constant(c));
         self.buffer_reset = true;
@@ -719,6 +734,7 @@ impl Calculator {
         Ok(())
     }
 
+    #[must_use]
     pub fn radix(&self) -> u32 {
         self.radix
     }
@@ -731,6 +747,7 @@ impl Calculator {
         }
     }
 
+    #[must_use]
     pub fn word_size(&self) -> u32 {
         self.word_size
     }
@@ -849,9 +866,10 @@ impl Calculator {
     }
 }
 
-/// The number in pasted text (QCalc filterNumberCharacters): the radix's
+/// The number in pasted text (`QCalc` filterNumberCharacters): the radix's
 /// digits, one dot and a leading minus; a base mark (`0x`, `(16)`) and
 /// grouping are dropped. Empty when the text has no digit.
+#[must_use]
 pub fn filter_number(text: &str, radix: u32) -> String {
     let mut text = text.trim().to_string();
     for r in [2, 8, 10, 16] {
@@ -935,6 +953,7 @@ impl Default for Record {
 impl Record {
     /// Search: the expression, the result or the memo contains `q`
     /// (case-insensitive; grouping commas ignored).
+    #[must_use]
     pub fn matches(&self, q: &str) -> bool {
         let q = q.trim().to_lowercase().replace(',', "");
         if q.is_empty() {
@@ -949,6 +968,7 @@ impl Record {
 
 /// The text the main display shows for a number: up to [`DISPLAY_DIGITS`]
 /// significant digits, grouped; scientific (`1.2345e+40`) when it cannot fit.
+#[must_use]
 pub fn display_number(raw: &str) -> String {
     let n = parse(raw);
     if n.is_zero() {
@@ -1006,6 +1026,7 @@ impl Calculator {
 
 /// Group the integer part by thousands (`1234567.5` → `1,234,567.5`).
 /// Keeps a trailing dot so typing `3.` shows `3.`.
+#[must_use]
 pub fn format_number(raw: &str) -> String {
     let (sign, rest) = match raw.strip_prefix('-') {
         Some(r) => ("-", r),
@@ -1045,7 +1066,7 @@ mod tests {
         assert_eq!(c.current_number(), "0");
         assert_eq!(c.input_buffer(), "0");
         assert_eq!(c.operator(), None);
-        assert!(c.records().is_empty());
+        assert_eq!(c.records(), []);
     }
 
     #[test]
@@ -1090,7 +1111,7 @@ mod tests {
         c.binary(BinaryOp::Div).unwrap();
         typed(&mut c, "0");
         assert_eq!(c.equal(), Err(CalcError::DivideByZero));
-        assert!(c.records().is_empty());
+        assert_eq!(c.records(), []);
     }
 
     #[test]
@@ -1247,7 +1268,7 @@ mod tests {
         let digits = c
             .current_number()
             .chars()
-            .filter(|ch| ch.is_ascii_digit())
+            .filter(char::is_ascii_digit)
             .count();
         assert!(
             digits > 64,
@@ -1306,7 +1327,7 @@ mod tests {
         }
         let old: Vec<u64> = c.records().iter().map(|r| r.id).collect();
         c.clear_records();
-        assert!(c.records().is_empty());
+        assert_eq!(c.records(), []);
         c.add_digit(4).unwrap();
         c.unary(UnaryOp::Square).unwrap();
         assert!(c.undo_clear());

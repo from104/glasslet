@@ -20,6 +20,7 @@ pub enum Moment {
 }
 
 impl Moment {
+    #[must_use]
     pub fn date(&self) -> Date {
         match self {
             Moment::Day(d) => *d,
@@ -28,6 +29,7 @@ impl Moment {
     }
 
     /// The occurrence id part: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`.
+    #[must_use]
     pub fn rid(&self) -> String {
         match self {
             Moment::Day(d) => d.to_string(),
@@ -44,6 +46,7 @@ impl Moment {
     }
 
     /// The instant in ms (a date is local midnight).
+    #[must_use]
     pub fn ms(&self, z: &Zone) -> i64 {
         match self {
             Moment::Day(d) => crate::time::day_ms(*d),
@@ -64,6 +67,7 @@ pub enum Remind {
 
 impl Remind {
     /// `-10m`, `0`, `-2h`, `-1d@09:00`, `-2d`.
+    #[must_use]
     pub fn parse(s: &str) -> Option<Remind> {
         let s = s.trim();
         if s == "0" || s == "-0m" {
@@ -92,6 +96,7 @@ impl Remind {
         }))
     }
 
+    #[must_use]
     pub fn text(&self) -> String {
         match *self {
             Remind::Before(0) => "0".into(),
@@ -104,6 +109,7 @@ impl Remind {
     }
 
     /// The reminder's instant for an occurrence starting at `start`.
+    #[must_use]
     pub fn at(&self, start: Moment, z: &Zone) -> i64 {
         match *self {
             Remind::Before(m) => start.ms(z) - m * 60_000,
@@ -228,6 +234,7 @@ pub struct Event {
 
 impl Event {
     /// A new single event.
+    #[must_use]
     pub fn new(uid: &str, title: &str, start: Moment, end: Moment, zone: Zone) -> Event {
         Event {
             uid: uid.into(),
@@ -255,10 +262,12 @@ impl Event {
         }
     }
 
+    #[must_use]
     pub fn all_day(&self) -> bool {
         matches!(self.start, Moment::Day(_))
     }
 
+    #[must_use]
     pub fn recurring(&self) -> bool {
         self.rule.is_some()
             || self.rule_raw.is_some()
@@ -268,6 +277,7 @@ impl Event {
 
     /// The people invited (`ATTENDEE`, kept as read): their name or
     /// address, for showing only (GCAL-PARITY S-a: read-only).
+    #[must_use]
     pub fn attendees(&self) -> Vec<String> {
         self.extra
             .iter()
@@ -291,11 +301,13 @@ impl Event {
     }
 
     /// A series this core cannot change as a whole (unknown rule parts).
+    #[must_use]
     pub fn read_only(&self) -> bool {
         self.rule_raw.is_some()
     }
 
     /// The length: days for all-day, seconds for timed.
+    #[must_use]
     pub fn length_secs(&self) -> i64 {
         match (self.start, self.end) {
             (Moment::Day(a), Moment::Day(b)) => (b.days() - a.days()).max(1) * 86_400,
@@ -361,14 +373,13 @@ fn lunar_rule(v: &str) -> Option<LunarRule> {
     let (m, d) = (m.trim().parse::<u8>().ok()?, d.trim().parse::<u8>().ok()?);
     let leap = parts
         .find_map(|p| p.strip_prefix("LEAP="))
-        .map(|l| {
+        .map_or(LeapMode::Normal, |l| {
             if l.eq_ignore_ascii_case("both") {
                 LeapMode::Both
             } else {
                 LeapMode::Normal
             }
-        })
-        .unwrap_or(LeapMode::Normal);
+        });
     Some(LunarRule {
         month: (m != 0).then_some(m),
         day: d,
@@ -552,7 +563,7 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
             let Some((start, end, zone)) = span(c) else {
                 continue;
             };
-            let text = |n: &str| c.prop(n).map(|p| p.text()).unwrap_or_default();
+            let text = |n: &str| c.prop(n).map(super::ics::Prop::text).unwrap_or_default();
             if let Some(rp) = c.prop("RECURRENCE-ID") {
                 let Some((rid, rz)) = moment(rp) else {
                     continue;
@@ -616,7 +627,7 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                         if p.param("VALUE")
                             .is_none_or(|v| !v.eq_ignore_ascii_case("PERIOD")) =>
                     {
-                        ev.rdates.extend(moments(p, &ev.zone))
+                        ev.rdates.extend(moments(p, &ev.zone));
                     }
                     "CATEGORIES" => ev.tags.extend(split_list(&p.value)),
                     "X-GLASSLET-LINK" => ev.links.push(p.value.trim().to_string()),
@@ -712,6 +723,7 @@ fn rrule_text(r: &Rule, start: Moment, z: &Zone) -> String {
 }
 
 /// Lunar occurrences as solar dates from `from` to [`LUNAR_LAST_YEAR`].
+#[must_use]
 pub fn lunar_dates(l: &LunarRule, start: Date, from: Date) -> Vec<Date> {
     let r = match l.month {
         Some(m) => Rule::lunar_yearly(m, l.day, l.leap),
@@ -734,6 +746,7 @@ fn alarm_comp(r: &Remind) -> Component {
 }
 
 /// The event as a whole .ics file (CRLF, folded).
+#[must_use]
 pub fn write(ev: &Event, now_ms: i64) -> String {
     let mut cal = Component::new("VCALENDAR");
     cal.push(Prop::new("VERSION", "2.0"));

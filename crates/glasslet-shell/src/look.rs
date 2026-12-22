@@ -52,7 +52,7 @@ static REDUCE: AtomicU32 = AtomicU32::new(0);
 
 fn store_reduce(on: bool) -> bool {
     crate::shown::set_reduce_motion(on);
-    REDUCE.swap(on as u32, Ordering::SeqCst) != on as u32
+    REDUCE.swap(u32::from(on), Ordering::SeqCst) != u32::from(on)
 }
 
 /// The desktop asks for less motion (as last known).
@@ -63,7 +63,7 @@ pub fn reduce_motion() -> bool {
 static CONTRAST: AtomicU32 = AtomicU32::new(0);
 
 fn store_contrast(on: bool) -> bool {
-    CONTRAST.swap(on as u32, Ordering::SeqCst) != on as u32
+    CONTRAST.swap(u32::from(on), Ordering::SeqCst) != u32::from(on)
 }
 
 /// The desktop asks for high contrast (as last known).
@@ -128,6 +128,7 @@ fn parse(s: &str) -> i32 {
 }
 
 /// This app's mode, from its file (auto when there is none).
+#[must_use]
 pub fn mode() -> i32 {
     file()
         .and_then(|f| std::fs::read_to_string(f).ok())
@@ -149,6 +150,7 @@ pub fn set_mode(m: i32) {
 }
 
 /// auto → light → dark → auto.
+#[must_use]
 pub fn next(m: i32) -> i32 {
     (m + 1).rem_euclid(3)
 }
@@ -171,12 +173,14 @@ pub fn current() -> (i32, bool) {
 }
 
 /// The glass is light now (light mode, or auto on a light desktop).
+#[must_use]
 pub fn light() -> bool {
     let (m, l) = current();
     m == LIGHT || (m == AUTO && l)
 }
 
 /// Search hits in Rust-made markup (`Look.mark` in Slint).
+#[must_use]
 pub fn mark() -> &'static str {
     if light() { "#b26a00" } else { "#ffd54f" }
 }
@@ -276,20 +280,17 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
     let mut gnome_motion = false;
     if !fixed_motion {
         let r: zbus::Result<OwnedValue> = proxy.call("ReadOne", &(NS, MOTION_KEY)).await;
-        match r {
-            Ok(v) => {
-                store_reduce(scheme(&v) == Some(1));
-            }
-            Err(_) => {
-                let r: zbus::Result<OwnedValue> =
-                    match proxy.call("ReadOne", &(GNOME_NS, GNOME_KEY)).await {
-                        Ok(v) => Ok(v),
-                        Err(_) => proxy.call("Read", &(GNOME_NS, GNOME_KEY)).await,
-                    };
-                if let Ok(v) = r {
-                    gnome_motion = true;
-                    store_reduce(flag(&v) == Some(false));
-                }
+        if let Ok(v) = r {
+            store_reduce(scheme(&v) == Some(1));
+        } else {
+            let r: zbus::Result<OwnedValue> =
+                match proxy.call("ReadOne", &(GNOME_NS, GNOME_KEY)).await {
+                    Ok(v) => Ok(v),
+                    Err(_) => proxy.call("Read", &(GNOME_NS, GNOME_KEY)).await,
+                };
+            if let Ok(v) = r {
+                gnome_motion = true;
+                store_reduce(flag(&v) == Some(false));
             }
         }
     }

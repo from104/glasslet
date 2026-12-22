@@ -23,3 +23,6 @@ glasslet-settings-sync = { workspace = true, features = ["tls-native"] }
 glasslet-shell.workspace = true
 serde_json.workspace = true
 ureq = { workspace = true, features = ["native-tls-no-default"] }
+
+[lints]
+workspace = true

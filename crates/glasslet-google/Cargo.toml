@@ -20,3 +20,6 @@ getrandom.workspace = true
 default = ["tls-native"]
 tls-native = ["ureq/native-tls-no-default"]
 tls-rustls = ["ureq/rustls"]
+
+[lints]
+workspace = true

@@ -105,16 +105,12 @@ fn main() {
     // not add an event named "--help").
     let calc_help;
     let calc_args = if help::wanted(&args) {
-        match help::for_args(&args) {
-            Some(h) => {
-                println!("{h}");
-                std::process::exit(EXIT_OK);
-            }
-            None => {
-                calc_help = help::calc_args(&args[1..]);
-                &calc_help[..]
-            }
+        if let Some(h) = help::for_args(&args) {
+            println!("{h}");
+            std::process::exit(EXIT_OK);
         }
+        calc_help = help::calc_args(&args[1..]);
+        &calc_help[..]
     } else {
         &args[1..]
     };

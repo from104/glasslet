@@ -1,9 +1,10 @@
-//! Short tips (QCalc ShowTips) for every app: a Markdown file per language,
+//! Short tips (`QCalc` `ShowTips`) for every app: a Markdown file per language,
 //! tips split by a `%%` line, each with a `#### ` title. glasslet-ui's
 //! `TipsDialog` shows one at a time.
 
-/// The tips of `src`: (title, body Markdown). Slint's StyledText has no
+/// The tips of `src`: (title, body Markdown). Slint's `StyledText` has no
 /// headings, so a second `#### ` heading becomes an underlined line.
+#[must_use]
 pub fn parse(src: &str) -> Vec<(String, String)> {
     // A Windows checkout may turn the files' line ends into CRLF.
     src.replace("\r\n", "\n")
@@ -25,6 +26,7 @@ pub fn parse(src: &str) -> Vec<(String, String)> {
 }
 
 /// The source for `lang` from (language, source) pairs; English otherwise.
+#[must_use]
 pub fn pick<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
     all.iter()
         .find(|(l, _)| *l == lang)
@@ -34,6 +36,7 @@ pub fn pick<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
 
 /// The source for `lang` on this device: on a phone, `{lang}-phone` (tips
 /// that name taps, not keys), else `en-phone`, else the desktop's.
+#[must_use]
 pub fn pick_here<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
     pick_for(all, lang, cfg!(target_os = "android"))
 }
@@ -54,17 +57,19 @@ fn pick_for<'a>(all: &[(&str, &'a str)], lang: &str, phone: bool) -> &'a str {
 
 /// Whether the tips open at start. `show` is the app's `show_tips` setting:
 /// `None` before the first run (they open once), then the checkbox.
+#[must_use]
 pub fn open_at_start(show: Option<bool>) -> bool {
     show.unwrap_or(true)
 }
 
 /// `index` moved by `step` (±1) round `len` tips.
+#[must_use]
 pub fn step(index: usize, step: i32, len: usize) -> usize {
     if len == 0 {
         return 0;
     }
     let len = len as i64;
-    ((index as i64 + step as i64).rem_euclid(len)) as usize
+    ((index as i64 + i64::from(step)).rem_euclid(len)) as usize
 }
 
 /// The dialog's state in an app: open or not, and which tip.
@@ -106,6 +111,7 @@ impl Tips {
     }
 
     /// The tip to show from `tips`: (title, body Markdown, "3/8").
+    #[must_use]
     pub fn view(&self, tips: &[(String, String)]) -> (String, String, String) {
         let n = tips.len();
         let i = if n == 0 { 0 } else { self.index % n };

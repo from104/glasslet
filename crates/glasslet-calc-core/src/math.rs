@@ -3,7 +3,7 @@
 //!
 //! Each works at [`WORK`] significant digits and leaves the final rounding
 //! to 64 digits to the caller, so results such as `sin 30° = 0.5` and
-//! `³√27 = 3` come out exact, as they do in QCalc (mathjs BigNumber).
+//! `³√27 = 3` come out exact, as they do in `QCalc` (mathjs `BigNumber`).
 
 use std::num::NonZeroU64;
 use std::str::FromStr;
@@ -48,6 +48,7 @@ fn pi() -> BigDecimal {
     lit(PI)
 }
 
+#[must_use]
 pub fn constant(c: Constant) -> BigDecimal {
     match c {
         Constant::Pi => pi(),
@@ -64,20 +65,23 @@ fn epsilon() -> BigDecimal {
     BigDecimal::new(1.into(), (WORK + 5) as i64)
 }
 
+#[must_use]
 pub fn is_integer(n: &BigDecimal) -> bool {
     n.is_integer()
 }
 
 /// Truncate towards zero.
+#[must_use]
 pub fn trunc(n: &BigDecimal) -> BigDecimal {
     n.with_scale_round(0, RoundingMode::Down)
 }
 
+#[must_use]
 pub fn floor(n: &BigDecimal) -> BigDecimal {
     n.with_scale_round(0, RoundingMode::Floor)
 }
 
-/// Remainder with the sign of the dividend (decimal.js `mod`, ROUND_DOWN).
+/// Remainder with the sign of the dividend (decimal.js `mod`, `ROUND_DOWN`).
 pub fn rem(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if b.is_zero() {
         return Err(CalcError::DivideByZero);
@@ -235,7 +239,7 @@ pub fn root(x: &BigDecimal, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     exp(&work(ln(x)? / n))
 }
 
-/// n! for whole n ≥ 0 (mathjs BigNumber factorial is integer-only).
+/// n! for whole n ≥ 0 (mathjs `BigNumber` factorial is integer-only).
 pub fn factorial(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if n.is_negative() {
         return Err(CalcError::NegativeFactorial);
@@ -256,6 +260,7 @@ pub fn factorial(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// sin of an angle in degrees. Exact at multiples of 30° and 45° after rounding.
+#[must_use]
 pub fn sin_deg(d: &BigDecimal) -> BigDecimal {
     let full = BigDecimal::from(360);
     let mut a = d % &full;
@@ -278,11 +283,12 @@ pub fn sin_deg(d: &BigDecimal) -> BigDecimal {
     if sign < 0 { -v } else { v }
 }
 
+#[must_use]
 pub fn cos_deg(d: &BigDecimal) -> BigDecimal {
     sin_deg(&(d + BigDecimal::from(90)))
 }
 
-/// tan in degrees; undefined where cos is 0 (QCalc showed a huge number).
+/// tan in degrees; undefined where cos is 0 (`QCalc` showed a huge number).
 pub fn tan_deg(d: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let c = cos_deg(d);
     let c64 = c.with_precision_round(
@@ -330,6 +336,7 @@ fn series(first: BigDecimal, x: &BigDecimal, start: u32) -> BigDecimal {
 }
 
 /// atan in degrees.
+#[must_use]
 pub fn atan_deg(x: &BigDecimal) -> BigDecimal {
     work(atan_rad(x) * BigDecimal::from(180) / pi())
 }

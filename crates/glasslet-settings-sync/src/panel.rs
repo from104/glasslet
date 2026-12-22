@@ -99,6 +99,7 @@ pub struct Row {
 }
 
 impl Row {
+    #[must_use]
     pub fn kind_code(&self) -> i32 {
         self.kind as i32
     }
@@ -163,6 +164,7 @@ pub struct Panel {
 }
 
 impl Panel {
+    #[must_use]
     pub fn new(paths: Option<Paths>) -> Panel {
         let mut p = Panel {
             paths,
@@ -192,6 +194,7 @@ impl Panel {
         }
     }
 
+    #[must_use]
     pub fn paths(&self) -> Option<&Paths> {
         self.paths.as_ref()
     }
@@ -216,20 +219,24 @@ impl Panel {
 
     /// There is a Drive account (sync.json; the keychain is the sync
     /// thread's to check).
+    #[must_use]
     pub fn signed_in(&self) -> bool {
         self.config.google
     }
 
     /// Settings and histories sync (a Drive account and the flag on).
+    #[must_use]
     pub fn settings(&self) -> bool {
         self.config.google && self.config.settings
     }
 
+    #[must_use]
     pub fn signing_in(&self) -> bool {
         self.job.as_ref().is_some_and(|j| j.cancel.is_some())
     }
 
     /// A sign-in, removal or switch runs.
+    #[must_use]
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
@@ -237,11 +244,13 @@ impl Panel {
     /// The Drive account's sign-in stopped working: its row signs in
     /// again. `auth_lost`: the app's own sync says so; `shown`: the
     /// settings sync.
+    #[must_use]
     pub fn needs_sign_in(&self, shown: &Shown, auth_lost: bool) -> bool {
         self.config.google && (auth_lost || (self.settings() && *shown == Shown::SignIn))
     }
 
     /// Sign-in can start: an OAuth client built in or given.
+    #[must_use]
     pub fn available(&self) -> bool {
         self.client
     }
@@ -295,6 +304,7 @@ impl Panel {
 
     /// sync.json's time as last read: it moves when anyone signs in again
     /// (an app's own sync paused for a stopped sign-in tries again then).
+    #[must_use]
     pub fn config_time(&self) -> Option<SystemTime> {
         self.stamp.flatten()
     }
@@ -448,7 +458,7 @@ impl Panel {
                 if s.other {
                     return Err(format!("{} signed in, not {email}", s.email));
                 }
-                use_for_drive(&p, &acc).map(|_| email)
+                use_for_drive(&p, &acc).map(|()| email)
             });
             if first && r.is_ok() {
                 after(&p);
@@ -591,7 +601,7 @@ impl Panel {
                     return self.start_drive_sign_in(cx, acc, email, first, id);
                 }
                 self.start_job(id, move |p| {
-                    let r = use_for_drive(p, &acc).map(|_| email);
+                    let r = use_for_drive(p, &acc).map(|()| email);
                     if first && r.is_ok() {
                         after(p);
                     }
@@ -650,7 +660,8 @@ impl Panel {
     /// The shared rows before the app's own: a gap, the accounts, the
     /// settings switch and its last sync. `lang`: the app's language code;
     /// `shown`/`running`: the settings sync ([`crate::auto::Auto`]). Then
-    /// the error log's rows (glasslet_shell::logfile), with or without Google.
+    /// the error log's rows (`glasslet_shell::logfile`), with or without Google.
+    #[must_use]
     pub fn head(
         &self,
         lang: &str,
@@ -849,6 +860,7 @@ impl Panel {
     }
 
     /// The shared row after the app's own: "Sync now" with a Drive account.
+    #[must_use]
     pub fn tail(&self, lang: &str) -> Vec<Row> {
         if self.config.google && !self.busy() {
             vec![Row {
@@ -866,6 +878,7 @@ impl Panel {
 
 /// A row the panel handles whole (an account `gacct…`, the log `logs-…`):
 /// the app sends it to [`Panel::press`].
+#[must_use]
 pub fn is_account_row(id: &str) -> bool {
     id.starts_with("gacct") || id.starts_with("logs-")
 }
@@ -952,6 +965,7 @@ pub fn client_text(p: &Paths) -> Option<Option<String>> {
 }
 
 /// "n min ago" in the block's words.
+#[must_use]
 pub fn ago(lang: &str, ms: i64) -> String {
     let m = ms / 60_000;
     if m < 1 {
@@ -1076,6 +1090,7 @@ const WORDS: &[(&str, &str)] = &[
 ];
 
 /// One of the block's words in `lang`.
+#[must_use]
 pub fn word(lang: &str, en: &'static str) -> String {
     if lang.starts_with("ko")
         && let Some((_, ko)) = WORDS.iter().find(|(e, _)| *e == en)
@@ -1087,6 +1102,7 @@ pub fn word(lang: &str, en: &'static str) -> String {
 
 /// An error in a few words, by kind (an English key of [`WORDS`]). The whole
 /// text goes to the error log where the error is first met.
+#[must_use]
 pub fn short_error(e: &str) -> &'static str {
     let l = e.to_ascii_lowercase();
     if l.starts_with("network") || l.contains("network: ") {
@@ -1108,6 +1124,7 @@ pub fn short_error(e: &str) -> &'static str {
 }
 
 /// [`word`] with its `{}` filled.
+#[must_use]
 pub fn wf(lang: &str, en: &'static str, arg: &str) -> String {
     word(lang, en).replacen("{}", arg, 1)
 }

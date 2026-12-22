@@ -1,8 +1,8 @@
-//! Ten languages, as QCalc: ko en ja zh hi de es fr pt ru.
+//! Ten languages, as `QCalc`: ko en ja zh hi de es fr pt ru.
 //!
 //! `strings.tsv` holds the interface: the English text is the key, then
 //! one column per language. `names.tsv` holds unit, category and currency
-//! names from QCalc's `UnitPanel.yml` and `CurrencyPanel.yml`, keyed
+//! names from `QCalc`'s `UnitPanel.yml` and `CurrencyPanel.yml`, keyed
 //! `cat.<id>`, `unit.<cat>.<id>`, `cur.<id>`. A missing translation falls
 //! back to English.
 
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// (code, own name), in QCalc's order.
+/// (code, own name), in `QCalc`'s order.
 pub const LANGS: [(&str, &str); 10] = [
     ("ko", "한국어"),
     ("en", "English"),
@@ -86,6 +86,7 @@ pub fn lang() -> &'static str {
 /// The system language from the environment (`LC_ALL`, `LC_MESSAGES`,
 /// `LANG`, `LANGUAGE`; the user locale on Windows), if it is one of the
 /// ten; English otherwise.
+#[must_use]
 pub fn system_lang() -> &'static str {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(v) = std::env::var(var) {
@@ -137,6 +138,7 @@ pub fn t(en: &str) -> &str {
 }
 
 /// [`t`] with `{}` filled in order.
+#[must_use]
 pub fn tf(en: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut rest = t(en);

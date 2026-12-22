@@ -173,8 +173,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
                         .get("last_ok")
                         .and_then(Value::as_i64)
                         .filter(|t| *t > 0)
-                        .map(glasslet_shell::time::datetime)
-                        .unwrap_or_else(|| "never".into());
+                        .map_or_else(|| "never".into(), glasslet_shell::time::datetime);
                     let err = o
                         .get("last_error")
                         .and_then(Value::as_str)

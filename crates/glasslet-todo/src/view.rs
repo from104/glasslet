@@ -172,10 +172,9 @@ pub fn remind_text(app: &App, r: &str) -> String {
         "0d@09:00" => tf("That day, {}", &[&hm(9, 0, app.shared.h24)]),
         other => {
             if let Some((d, hm0)) = other.split_once('@') {
-                let (h, m) = hm0
-                    .split_once(':')
-                    .map(|(h, m)| (h.parse().unwrap_or(9), m.parse().unwrap_or(0)))
-                    .unwrap_or((9, 0));
+                let (h, m) = hm0.split_once(':').map_or((9, 0), |(h, m)| {
+                    (h.parse().unwrap_or(9), m.parse().unwrap_or(0))
+                });
                 if d == "0d" {
                     tf("That day, {}", &[&hm(h, m, app.shared.h24)])
                 } else {
@@ -389,13 +388,14 @@ fn row_built(app: &App, r: Row, today: Date, now: i64) -> Option<Built> {
 /// What a conflict copy belongs to: its list's name, else the file's name
 /// (a trash or unknown copy).
 pub fn conflict_name(app: &App, list: Option<&str>, file: &std::path::Path) -> String {
-    list.and_then(|l| app.store.list(l))
-        .map(|l| l.name.clone())
-        .unwrap_or_else(|| {
+    list.and_then(|l| app.store.list(l)).map_or_else(
+        || {
             file.file_name()
                 .map(|f| f.to_string_lossy().into_owned())
                 .unwrap_or_default()
-        })
+        },
+        |l| l.name.clone(),
+    )
 }
 
 pub fn build(app: &mut App) -> Vec<Built> {
@@ -433,7 +433,7 @@ pub fn build(app: &mut App) -> Vec<Built> {
             .filter(|h| !app.hidden.contains(&app.store.lists[h.row.list].list.id))
             .collect();
         let mut done_head = false;
-        for h in hits.iter() {
+        for h in &hits {
             if h.done && !done_head {
                 out.push(plain(1, "h:done", t("Finished")));
                 done_head = true;
@@ -505,12 +505,11 @@ pub fn build(app: &mut App) -> Vec<Built> {
         if l.leaving {
             b.h = 0.0;
         }
-        match shown {
-            Some(i) => out[i] = b,
-            None => {
-                let at = l.index.min(out.len());
-                out.insert(at, b);
-            }
+        if let Some(i) = shown {
+            out[i] = b
+        } else {
+            let at = l.index.min(out.len());
+            out.insert(at, b);
         }
     }
     out
@@ -588,7 +587,7 @@ fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Buil
         .into();
         out.push(g);
         if open_done {
-            for r in done.iter() {
+            for r in &done {
                 if let Some(b) = row_built(app, *r, today, now) {
                     out.push(b);
                 }
@@ -725,7 +724,11 @@ pub fn rows_of<'a>(a: &'a App, list: &str) -> &'a [Built] {
     if current_list(a) == Some(list) {
         return &a.built;
     }
-    a.board.built.get(list).map(|v| v.as_slice()).unwrap_or(&[])
+    a.board
+        .built
+        .get(list)
+        .map(std::vec::Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 /// The board's columns placed: every row (a list is short), each list in
@@ -789,31 +792,13 @@ fn render_board(app: &Shared) {
     let cm = app.borrow().board.cols.clone();
     for (i, (mut c, m)) in cols.into_iter().zip(models).enumerate() {
         c.rows = ModelRc::from(m);
-        match cm.row_data(i) {
-            Some(old) => {
-                // A scroll asked for stays asked; a slot now showing another
-                // list (lists reordered or removed) goes to where that one was.
-                c.scroll_seq = old.scroll_seq;
-                if old.id == c.id {
-                    c.scroll_to = old.scroll_to;
-                } else {
-                    c.scroll_to = -app
-                        .borrow()
-                        .board
-                        .scroll
-                        .get(c.id.as_str())
-                        .copied()
-                        .unwrap_or(0.0);
-                    c.scroll_seq += 1;
-                }
-                if old != c {
-                    cm.set_row_data(i, c);
-                }
-            }
-            None => {
-                // A column back (its box ticked again): where it was scrolled,
-                // as the drop maths remember it.
-                let mut c = c;
+        if let Some(old) = cm.row_data(i) {
+            // A scroll asked for stays asked; a slot now showing another
+            // list (lists reordered or removed) goes to where that one was.
+            c.scroll_seq = old.scroll_seq;
+            if old.id == c.id {
+                c.scroll_to = old.scroll_to;
+            } else {
                 c.scroll_to = -app
                     .borrow()
                     .board
@@ -821,8 +806,23 @@ fn render_board(app: &Shared) {
                     .get(c.id.as_str())
                     .copied()
                     .unwrap_or(0.0);
-                cm.push(c)
+                c.scroll_seq += 1;
             }
+            if old != c {
+                cm.set_row_data(i, c);
+            }
+        } else {
+            // A column back (its box ticked again): where it was scrolled,
+            // as the drop maths remember it.
+            let mut c = c;
+            c.scroll_to = -app
+                .borrow()
+                .board
+                .scroll
+                .get(c.id.as_str())
+                .copied()
+                .unwrap_or(0.0);
+            cm.push(c);
         }
     }
     let n = board_lists(&app.borrow()).len();
@@ -971,7 +971,10 @@ pub fn refresh(app: &Shared) {
                 .filter(|b| b.row.kind == 0)
                 .filter_map(|b| b.task.as_deref())
                 .collect();
-            let next = new.get(i).or(new.last()).map(|s| s.to_string());
+            let next = new
+                .get(i)
+                .or(new.last())
+                .map(std::string::ToString::to_string);
             a.sel.clear();
             if let Some(n) = &next {
                 a.sel.insert(n.clone());
@@ -1181,7 +1184,7 @@ pub fn keep_in_view(app: &Shared) {
 pub const SIDE_VIEWS: usize = 7;
 /// The Create button above them (Google Tasks' "만들기").
 pub const SIDE_TOP: f32 = 56.0;
-/// A view's or list's row: taller for a finger (parts.slint SideItemView).
+/// A view's or list's row: taller for a finger (parts.slint `SideItemView`).
 pub const SIDE_ROW: f32 = if crate::platform::MOBILE { 40.0 } else { 32.0 };
 
 pub fn side(app: &Shared) {
@@ -1350,7 +1353,7 @@ pub fn heading(app: &Shared) {
         // A narrow window searches the list shown: its name says where.
         (Some(_), Where::List(l)) if !a.board.on => format!(
             "{} · {}",
-            a.store.list(l).map(|l| l.name.as_str()).unwrap_or(""),
+            a.store.list(l).map_or("", |l| l.name.as_str()),
             t("Search")
         ),
         (Some(_), _) => t("Search").to_string(),
@@ -1391,31 +1394,26 @@ pub fn fill_detail(app: &Shared) {
     if !a.detail_dirty.contains("tags") {
         ui.set_d_tags(t0.tags.join(" ").into());
     }
-    match t0.due {
-        Some(d) => {
-            ui.set_d_due(due_text(&a, &Due::day(d.date), today).into());
-            ui.set_d_due_on(true);
-            ui.set_d_overdue(!t0.done && d.overdue(now, &a.store.zone));
-            ui.set_d_time(
-                d.time
-                    .map(|(h, m)| hm(h, m, a.shared.h24))
-                    .unwrap_or_else(|| t("Any time").into())
-                    .into(),
-            );
-            ui.set_d_time_on(d.time.is_some());
-        }
-        None => {
-            ui.set_d_due(t("No due").into());
-            ui.set_d_due_on(false);
-            ui.set_d_overdue(false);
-            ui.set_d_time_on(false);
-        }
+    if let Some(d) = t0.due {
+        ui.set_d_due(due_text(&a, &Due::day(d.date), today).into());
+        ui.set_d_due_on(true);
+        ui.set_d_overdue(!t0.done && d.overdue(now, &a.store.zone));
+        ui.set_d_time(
+            d.time
+                .map_or_else(|| t("Any time").into(), |(h, m)| hm(h, m, a.shared.h24))
+                .into(),
+        );
+        ui.set_d_time_on(d.time.is_some());
+    } else {
+        ui.set_d_due(t("No due").into());
+        ui.set_d_due_on(false);
+        ui.set_d_overdue(false);
+        ui.set_d_time_on(false);
     }
     ui.set_d_remind(
         t0.remind
             .as_ref()
-            .map(|r| remind_text(&a, r.text()))
-            .unwrap_or_else(|| t("No reminder").into())
+            .map_or_else(|| t("No reminder").into(), |r| remind_text(&a, r.text()))
             .into(),
     );
     ui.set_d_remind_on(t0.remind.is_some());

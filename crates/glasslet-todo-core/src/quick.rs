@@ -58,6 +58,7 @@ pub struct Quick {
 
 /// A list id for `q` among `(id, name)`: exact (id or name), then the start
 /// of a name, then 초성. No typo-tolerant match (a new name must stay new).
+#[must_use]
 pub fn match_list(q: &str, lists: &[(String, String)]) -> Option<String> {
     let ql = q.to_lowercase();
     if ql.is_empty() {
@@ -146,6 +147,7 @@ fn words(text: &str) -> Vec<(&str, Range<usize>)> {
 
 /// Reads a quick-add line. `lists` = `(id, name)`; `default_due` = the
 /// view's (today in "오늘"); `keep` = ranges given back to the title.
+#[must_use]
 pub fn parse(
     text: &str,
     now: Civil,
@@ -178,15 +180,14 @@ pub fn parse(
             // The same tag or `!` twice: one chip with both ranges, so its
             // × gives both back.
             let kind = ChipKind::Tag(tag.to_string());
-            match chips.iter_mut().find(|c| c.kind == kind) {
-                Some(c) => c.ranges.push(r.clone()),
-                None => {
-                    tags.push(tag.to_string());
-                    chips.push(Chip {
-                        kind,
-                        ranges: vec![r.clone()],
-                    });
-                }
+            if let Some(c) = chips.iter_mut().find(|c| c.kind == kind) {
+                c.ranges.push(r.clone())
+            } else {
+                tags.push(tag.to_string());
+                chips.push(Chip {
+                    kind,
+                    ranges: vec![r.clone()],
+                });
             }
             used.push(r);
         } else if w == "!" {

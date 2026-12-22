@@ -1,12 +1,12 @@
 //! The keypad: one 4×6 layout per mode and its shift layer, as data
-//! (QCalc `CalcButtonSet.ts`). The view draws these; keyboard text is
+//! (`QCalc` `CalcButtonSet.ts`). The view draws these; keyboard text is
 //! looked up in the same tables, so a key's letter and its place never
 //! drift apart.
 
 use crate::radix::BitOp;
 use crate::{BinaryOp, CalcError, Calculator, Constant, MemoryOp, UnaryOp};
 
-/// Calculator modes (QCalc tabs, Ctrl+1…5).
+/// Calculator modes (`QCalc` tabs, Ctrl+1…5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -18,7 +18,8 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// QCalc `currentTab` names.
+    /// `QCalc` `currentTab` names.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Mode::Standard => "calc",
@@ -29,6 +30,7 @@ impl Mode {
         }
     }
 
+    #[must_use]
     pub fn from_name(s: &str) -> Option<Mode> {
         Some(match s {
             "calc" => Mode::Standard,
@@ -195,7 +197,7 @@ const CURRENCY_SHIFT: Layout = with(
     ],
 );
 
-/// Formula mode: QCalc's extra top row, and keys that build the formula
+/// Formula mode: `QCalc`'s extra top row, and keys that build the formula
 /// text (`a:` appends, `w:` wraps the last token; see `formula::Input`).
 const FORMULA: [KeyDef; 28] = [
     k("a:(", "(", "Open parenthesis", 1, &["("]),
@@ -260,6 +262,7 @@ const FORMULA_SHIFT: [KeyDef; 28] = [
 ];
 
 /// The keys of a mode, shifted or not: 24 keys (4×6), or 28 in formula mode.
+#[must_use]
 pub fn layout(mode: Mode, shifted: bool) -> &'static [KeyDef] {
     match (mode, shifted) {
         (Mode::Formula, false) => &FORMULA,
@@ -281,8 +284,9 @@ fn digit_value(id: &str) -> Option<u8> {
 }
 
 /// Whether a key works in this radix (digits the base lacks are off).
+#[must_use]
 pub fn enabled(def: &KeyDef, radix: u32) -> bool {
-    digit_value(def.id).is_none_or(|v| (v as u32) < radix)
+    digit_value(def.id).is_none_or(|v| u32::from(v) < radix)
 }
 
 /// Shift state: `'` shifts the next key; `'` while shifted locks the
@@ -317,7 +321,7 @@ fn place(layout: &[KeyDef], id: &str) -> Option<usize> {
 }
 
 fn quick(id: &str) -> Option<(BinaryOp, i64)> {
-    use BinaryOp::*;
+    use BinaryOp::{Add, Bit, Div, Mul, Sub};
     Some(match id {
         "x2" => (Mul, 2),
         "x3" => (Mul, 3),
@@ -418,6 +422,7 @@ pub fn press(
     Ok(true)
 }
 
+#[must_use]
 pub fn is_memory(id: &str) -> bool {
     matches!(id, "mc" | "mr" | "mdiv" | "mmul" | "msub" | "madd" | "ms")
 }
@@ -426,8 +431,9 @@ pub fn is_memory(id: &str) -> bool {
 /// - A base key's text gives that key; with the shift on, a function key
 ///   gives the shifted key in the same place (`'` then Delete = MC).
 /// - Shift-layer letters work directly (`r` = xⁿ, `q` = sin).
-/// - With Ctrl, base keys reach the memory key in their place, as QCalc's
+/// - With Ctrl, base keys reach the memory key in their place, as `QCalc`'s
 ///   Ctrl+Delete = MC, Ctrl+Plus = M+, Ctrl+Enter = MS.
+#[must_use]
 pub fn key_id(text: &str, ctrl: bool, shift: Shift, mode: Mode) -> Option<&'static str> {
     let base = layout(mode, false);
     let top = layout(mode, true);

@@ -9,6 +9,7 @@ use glasslet_calc_core::Record;
 use glasslet_calc_core::history::{code, from_csv_with_ids, to_csv};
 
 /// What an entry is (its memo can change; this cannot).
+#[must_use]
 pub fn key(r: &Record) -> String {
     let formula = match &r.kind {
         glasslet_calc_core::RecordKind::Formula(f) => f.as_str(),
@@ -34,6 +35,7 @@ fn order(v: &mut [Record]) {
 }
 
 /// The Drive form: ids 0, newest first.
+#[must_use]
 pub fn to_doc(records: &[Record]) -> String {
     let mut v: Vec<Record> = records
         .iter()
@@ -48,10 +50,12 @@ pub fn to_doc(records: &[Record]) -> String {
 }
 
 /// This PC's file: Calc's CSV with this PC's ids.
+#[must_use]
 pub fn to_csv_ids(records: &[Record]) -> String {
     to_csv(records)
 }
 
+#[must_use]
 pub fn from_doc(text: &str) -> Option<Vec<Record>> {
     from_csv_with_ids(text).ok()
 }
@@ -59,6 +63,7 @@ pub fn from_doc(text: &str) -> Option<Vec<Record>> {
 /// Entry by entry: one side deleted an entry the other did not touch →
 /// gone; one side edited its memo → that memo; new on either side → kept.
 /// No base (a first sync): everything from both sides. Then Calc's cap.
+#[must_use]
 pub fn merge(base: Option<&[Record]>, here: &[Record], there: &[Record]) -> Vec<Record> {
     let by = |v: &[Record]| -> BTreeMap<String, Record> {
         v.iter().map(|r| (key(r), r.clone())).collect()
@@ -95,17 +100,17 @@ pub fn merge(base: Option<&[Record]>, here: &[Record], there: &[Record]) -> Vec<
 
 /// Ids for this PC: an entry it had keeps its id, new ones count on from
 /// the largest (oldest first, so ids grow with time).
+#[must_use]
 pub fn renumber(local: &[Record], merged: Vec<Record>) -> Vec<Record> {
     let had: BTreeMap<String, u64> = local.iter().map(|r| (key(r), r.id)).collect();
     let mut next = local.iter().map(|r| r.id).max().unwrap_or(0) + 1;
     let mut out = merged;
     for r in out.iter_mut().rev() {
-        match had.get(&key(r)) {
-            Some(id) => r.id = *id,
-            None => {
-                r.id = next;
-                next += 1;
-            }
+        if let Some(id) = had.get(&key(r)) {
+            r.id = *id
+        } else {
+            r.id = next;
+            next += 1;
         }
     }
     out

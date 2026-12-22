@@ -1,4 +1,4 @@
-//! Number bases and bit operations (QCalc `RadixConverter.ts` and the bit
+//! Number bases and bit operations (`QCalc` `RadixConverter.ts` and the bit
 //! part of `CalculatorMath.ts`).
 
 use std::str::FromStr;
@@ -8,15 +8,16 @@ use bigdecimal::{BigDecimal, One, RoundingMode, Signed, Zero};
 
 use crate::CalcError;
 
-/// Fraction digits a conversion writes at most (QCalc `maxPrecision`).
+/// Fraction digits a conversion writes at most (`QCalc` `maxPrecision`).
 pub const MAX_FRACTION_DIGITS: usize = 128;
 
-/// Word sizes in bits; 0 means unlimited (QCalc offers 0/4/8/16/32/64).
+/// Word sizes in bits; 0 means unlimited (`QCalc` offers 0/4/8/16/32/64).
 pub const WORD_SIZES: [u32; 6] = [0, 4, 8, 16, 32, 64];
 
 pub const RADIXES: [u32; 4] = [2, 8, 10, 16];
 
-/// QCalc's `Radix` enum value: `bin` `oct` `dec` `hex`.
+/// `QCalc`'s `Radix` enum value: `bin` `oct` `dec` `hex`.
+#[must_use]
 pub fn name(radix: u32) -> &'static str {
     match radix {
         2 => "bin",
@@ -26,6 +27,7 @@ pub fn name(radix: u32) -> &'static str {
     }
 }
 
+#[must_use]
 pub fn from_name(s: &str) -> Option<u32> {
     Some(match s {
         "bin" => 2,
@@ -36,8 +38,9 @@ pub fn from_name(s: &str) -> Option<u32> {
     })
 }
 
-/// `0b` `0o` `0x`, none for decimal. (QCalc's table was shifted by one and
+/// `0b` `0o` `0x`, none for decimal. (`QCalc`'s table was shifted by one and
 /// gave decimal `0x` and hex nothing.)
+#[must_use]
 pub fn prefix(radix: u32) -> &'static str {
     match radix {
         2 => "0b",
@@ -48,6 +51,7 @@ pub fn prefix(radix: u32) -> &'static str {
 }
 
 /// Subscript suffix, e.g. `₁₆`.
+#[must_use]
 pub fn suffix(radix: u32) -> &'static str {
     match radix {
         2 => "₂",
@@ -58,6 +62,7 @@ pub fn suffix(radix: u32) -> &'static str {
 }
 
 /// Whether `s` is a number in `radix`: optional `-`, digits, one `.`.
+#[must_use]
 pub fn is_valid(s: &str, radix: u32) -> bool {
     let body = s.strip_prefix('-').unwrap_or(s);
     if body.is_empty() || body == "." || body.matches('.').count() > 1 {
@@ -67,7 +72,8 @@ pub fn is_valid(s: &str, radix: u32) -> bool {
 }
 
 /// Decimal number → text in `radix` (upper-case digits, up to
-/// [`MAX_FRACTION_DIGITS`] after the point, cut, not rounded, as QCalc).
+/// [`MAX_FRACTION_DIGITS`] after the point, cut, not rounded, as `QCalc`).
+#[must_use]
 pub fn to_radix(n: &BigDecimal, radix: u32) -> String {
     if radix == 10 {
         return if n.is_zero() {
@@ -104,6 +110,7 @@ pub fn to_radix(n: &BigDecimal, radix: u32) -> String {
 }
 
 /// Decimal text (as records keep numbers) → text in `radix`.
+#[must_use]
 pub fn decimal_text_to(s: &str, radix: u32) -> String {
     if radix == 10 {
         return s.to_string();
@@ -131,7 +138,7 @@ pub fn from_radix(s: &str, radix: u32) -> Result<BigDecimal, CalcError> {
         let num = BigInt::parse_bytes(frac.as_bytes(), radix).ok_or(CalcError::InvalidDigit)?;
         // radix is 2, 8 or 16: num / 2^m = num · 5^m / 10^m, exactly.
         let m = frac.len() as u32 * radix.trailing_zeros();
-        v += BigDecimal::new(num * BigInt::from(5).pow(m), m as i64);
+        v += BigDecimal::new(num * BigInt::from(5).pow(m), i64::from(m));
     }
     Ok(if neg { -v.normalized() } else { v.normalized() })
 }
@@ -152,7 +159,7 @@ fn truncate(v: BigInt, word: u32) -> BigInt {
     }
 }
 
-/// The bit operations work on |x| floored, as QCalc's preprocessing does.
+/// The bit operations work on |x| floored, as `QCalc`'s preprocessing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BitOp {
     Shl,
@@ -171,6 +178,7 @@ fn not(v: &BigInt, word: u32) -> BigInt {
     truncate(v ^ mask, word)
 }
 
+#[must_use]
 pub fn bit_not(n: &BigDecimal, word: u32) -> BigDecimal {
     BigDecimal::from(not(&truncate(whole(n), word), word))
 }
@@ -201,11 +209,12 @@ pub fn bit_binary(
         BitOp::Nor => not(&truncate(x | y, word), word),
         BitOp::Xnor => not(&truncate(x ^ y, word), word),
     };
-    debug_assert!(r.sign() != Sign::Minus);
+    debug_assert_ne!(r.sign(), Sign::Minus);
     Ok(BigDecimal::from(r))
 }
 
 /// Whether a number is already what the bit operations use.
+#[must_use]
 pub fn is_bit_ready(n: &BigDecimal) -> bool {
     !n.is_negative() && n.is_integer()
 }

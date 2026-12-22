@@ -1,4 +1,4 @@
-//! Ported from QCalc `CalculatorMath.test.ts`, `CalculatorMemory.test.ts`
+//! Ported from `QCalc` `CalculatorMath.test.ts`, `CalculatorMemory.test.ts`
 //! and the unary part of `CalculatorOperationHandler.test.ts`.
 
 use glasslet_calc_core::{BinaryOp, CalcError, Calculator, Constant, MemoryOp, UnaryOp};

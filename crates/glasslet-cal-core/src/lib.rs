@@ -24,11 +24,13 @@ pub struct Date {
 }
 
 /// True when `y` is a Gregorian leap year.
+#[must_use]
 pub fn is_leap_year(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
 /// Number of days in month `m` (1–12) of year `y`; 0 for an invalid month.
+#[must_use]
 pub fn days_in_month(y: i32, m: u8) -> u8 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -41,11 +43,13 @@ pub fn days_in_month(y: i32, m: u8) -> u8 {
 
 impl Date {
     /// A validated date; `None` if the month or day does not exist.
+    #[must_use]
     pub fn new(y: i32, m: u8, d: u8) -> Option<Date> {
         (d >= 1 && d <= days_in_month(y, m)).then_some(Date { y, m, d })
     }
 
     /// The date `days` days after 1970-01-01 (negative = before).
+    #[must_use]
     pub fn from_days(days: i64) -> Date {
         // Howard Hinnant's civil_from_days.
         let z = days + 719_468;
@@ -61,6 +65,7 @@ impl Date {
     }
 
     /// Days since 1970-01-01 (negative = before).
+    #[must_use]
     pub fn days(self) -> i64 {
         // Howard Hinnant's days_from_civil.
         let y = i64::from(self.y) - i64::from(self.m <= 2);
@@ -74,18 +79,21 @@ impl Date {
     }
 
     /// Day of the week: 0 = Monday … 6 = Sunday.
+    #[must_use]
     pub fn weekday(self) -> u8 {
         // 1970-01-01 was a Thursday (3).
         (self.days() + 3).rem_euclid(7) as u8
     }
 
     /// The date `n` days later (or earlier when `n` is negative).
+    #[must_use]
     pub fn add_days(self, n: i64) -> Date {
         Date::from_days(self.days() + n)
     }
 
     /// The date `n` months later; the day is clamped to the month's end
     /// (2026-01-31 + 1 month = 2026-02-28).
+    #[must_use]
     pub fn add_months(self, n: i32) -> Date {
         let mi = i64::from(self.y) * 12 + i64::from(self.m) - 1 + i64::from(n);
         let y = mi.div_euclid(12) as i32;
@@ -98,6 +106,7 @@ impl Date {
     }
 
     /// Parses `YYYY-MM-DD` (four-digit year).
+    #[must_use]
     pub fn parse(s: &str) -> Option<Date> {
         let b = s.as_bytes();
         if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
@@ -110,6 +119,7 @@ impl Date {
     }
 
     /// Parses the compact form `YYYYMMDD` used by iCalendar.
+    #[must_use]
     pub fn parse_compact(s: &str) -> Option<Date> {
         let b = s.as_bytes();
         if b.len() != 8 {
@@ -123,6 +133,7 @@ impl Date {
     }
 
     /// The compact iCalendar form `YYYYMMDD`.
+    #[must_use]
     pub fn to_compact(self) -> String {
         format!("{:04}{:02}{:02}", self.y, self.m, self.d)
     }
@@ -130,6 +141,7 @@ impl Date {
 
 /// The 42 days (6 weeks) a month view shows for `y`-`m`, starting on
 /// `week_start` (0 = Monday … 6 = Sunday), with days of the months around.
+#[must_use]
 pub fn month_grid(y: i32, m: u8, week_start: u8) -> Vec<Date> {
     let first = Date { y, m, d: 1 };
     let back = (i64::from(first.weekday()) - i64::from(week_start % 7)).rem_euclid(7);

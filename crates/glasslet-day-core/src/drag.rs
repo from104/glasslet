@@ -21,11 +21,13 @@ pub const DOUBLE_MS: u128 = 500;
 
 /// The second click of a double click? (The details card opened by the
 /// first one is over the event by then, so the window counts it here.)
+#[must_use]
 pub fn is_double(ms: u128, dx: f32, dy: f32) -> bool {
     ms < DOUBLE_MS && dx * dx + dy * dy < 100.0
 }
 
 /// Past the hand-tremor threshold?
+#[must_use]
 pub fn is_drag(dx: f32, dy: f32) -> bool {
     dx.abs() > THRESHOLD || dy.abs() > THRESHOLD
 }
@@ -53,6 +55,7 @@ pub enum Spot {
 }
 
 impl Spot {
+    #[must_use]
     pub fn col(&self) -> i64 {
         match *self {
             Spot::Band { col } | Spot::Time { col, .. } => col,
@@ -61,6 +64,7 @@ impl Spot {
 }
 
 impl Grid {
+    #[must_use]
     pub fn col(&self, x: f32) -> i64 {
         if self.col_w <= 0.0 {
             return 0;
@@ -68,6 +72,7 @@ impl Grid {
         ((x / self.col_w).floor() as i64).clamp(0, (self.cols - 1).max(0))
     }
 
+    #[must_use]
     pub fn spot(&self, x: f32, y: f32) -> Spot {
         let col = self.col(x);
         if y < self.body_top || self.hour_h <= 0.0 {
@@ -92,6 +97,7 @@ impl Grid {
     /// length is never lost, and a timed event never jumps back), one that
     /// began in the band stays in it. The band ↔ hours change is the next
     /// step (GCAL-PARITY B.2 M8).
+    #[must_use]
     pub fn spot_like(&self, from: Spot, x: f32, y: f32) -> Spot {
         let col = self.col(x);
         match from {
@@ -106,6 +112,7 @@ impl Grid {
 
 /// The days a band bar covers, as shown (local walls; an end at midnight
 /// does not cover that day; all-day ends are exclusive).
+#[must_use]
 pub fn covered_days(start: Moment, end: Moment) -> (Date, Date) {
     match (start, end) {
         (Moment::Day(a), Moment::Day(b)) => (a, b.add_days(-1).max(a)),
@@ -124,6 +131,7 @@ pub fn covered_days(start: Moment, end: Moment) -> (Date, Date) {
 
 /// A bar from `first` to `last` in a band of `n` days from `from`: its
 /// column and span, cut at the band's ends; None when it is not in it.
+#[must_use]
 pub fn band_cols(first: Date, last: Date, from: Date, n: i64) -> Option<(i64, i64)> {
     let c0 = (first.days() - from.days()).max(0);
     let c1 = (last.days() - from.days()).min(n - 1);
@@ -133,6 +141,7 @@ pub fn band_cols(first: Date, last: Date, from: Date, n: i64) -> Option<(i64, i6
 /// A stored time moved the way its shown time moved (`shown` → `to`):
 /// the grid shows events in local time, the event keeps its own zone, so
 /// the drag's change (days, or seconds) is applied, never the local wall.
+#[must_use]
 pub fn retime(stored: Moment, shown: Moment, to: Moment) -> Moment {
     match (stored, shown, to) {
         (Moment::At(w), Moment::At(a), Moment::At(b)) => {
@@ -149,17 +158,20 @@ pub fn retime(stored: Moment, shown: Moment, to: Moment) -> Moment {
 }
 
 /// Down to the step (`snap_down(37, 15)` = 30).
+#[must_use]
 pub fn snap_down(min: i64, step: i64) -> i64 {
     min.div_euclid(step) * step
 }
 
 /// To the nearest step (`snap_near(38, 15)` = 45).
+#[must_use]
 pub fn snap_near(min: i64, step: i64) -> i64 {
     (min + step / 2).div_euclid(step) * step
 }
 
 /// A drag on empty hours from `a` to `b` (minutes of the press's column):
 /// the new event's start and end, snapped (at least one step; up or down).
+#[must_use]
 pub fn create_range(a: i64, b: i64) -> (i64, i64) {
     let lo = snap_down(a.min(b).clamp(0, DAY - 1), SNAP);
     let hi = (snap_down(a.max(b).clamp(0, DAY - 1), SNAP) + SNAP).min(DAY);
@@ -168,11 +180,13 @@ pub fn create_range(a: i64, b: i64) -> (i64, i64) {
 
 /// A drag across days (the band or the month): the first and last index,
 /// whichever way it went.
+#[must_use]
 pub fn day_range(a: i64, b: i64) -> (i64, i64) {
     (a.min(b), a.max(b))
 }
 
 /// The month's cell (0..42) at `x`, `y` from the first cell's corner.
+#[must_use]
 pub fn month_cell(x: f32, y: f32, cell_w: f32, cell_h: f32) -> i64 {
     if cell_w <= 0.0 || cell_h <= 0.0 {
         return 0;
@@ -198,6 +212,7 @@ fn shift(m: Moment, days: i64, mins: i64) -> Moment {
 /// start snapped to 15 and kept on its day; an all-day one by whole days (a timed event dragged
 /// into the band keeps its time; the band ↔ hours change is the next step).
 /// The length stays. `None`: it did not move.
+#[must_use]
 pub fn moved(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<(Moment, Moment)> {
     let days = to.col() - from.col();
     let (start2, end2) = match (start, from, to) {
@@ -213,6 +228,7 @@ pub fn moved(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<(Moment
 }
 
 /// The month's drag of an event: whole days (the cells' difference).
+#[must_use]
 pub fn moved_days(start: Moment, end: Moment, days: i64) -> Option<(Moment, Moment)> {
     (days != 0).then(|| (shift(start, days, 0), shift(end, days, 0)))
 }
@@ -220,6 +236,7 @@ pub fn moved_days(start: Moment, end: Moment, days: i64) -> Option<(Moment, Mome
 /// The bottom edge of a timed event dragged by the pointer's minutes: the
 /// new end, snapped to 15 and at least 15 minutes after the start. All-day
 /// ones keep their end (their length is `[` `]` or the band's drag).
+#[must_use]
 pub fn resized(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<Moment> {
     let (Moment::At(s), Moment::At(e)) = (start, end) else {
         return None;

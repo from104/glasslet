@@ -21,6 +21,7 @@ pub struct Pull {
 
 impl Pull {
     /// The Suite's distances (logical 10 and 8) at a scale factor.
+    #[must_use]
     pub fn at_scale(scale: f64) -> Self {
         let px = |v: f64| (v * scale).round().max(1.0) as i32;
         Pull {
@@ -50,6 +51,7 @@ pub struct Targets {
 impl Targets {
     /// Drops the rectangles that hold `r` or lie inside it (its own board,
     /// its own memos): those are not beside it.
+    #[must_use]
     pub fn without_nested(mut self, r: Rect) -> Self {
         let inside = |a: Rect, b: Rect| {
             a.0 >= b.0 && a.1 >= b.1 && right(a) <= right(b) && bottom(a) <= bottom(b)
@@ -151,6 +153,7 @@ fn nearest(v: i32, stops: &[(i32, bool)], reach: i32) -> i32 {
 /// Where a rectangle being moved to `r` goes: its left or right edge, and
 /// its top or bottom edge, each to the nearest stop (the size never
 /// changes).
+#[must_use]
 pub fn snap_move(r: Rect, t: &Targets, pull: Pull) -> (i32, i32) {
     let axis = |horizontal: bool| {
         let (p, len) = if horizontal {
@@ -192,6 +195,7 @@ pub type Limits = ((u32, u32), (u32, u32));
 /// Where a rectangle being resized to `r` by its `edge` goes: only the
 /// moving edges (-1 left or top, 1 right or bottom, 0 none) are pulled,
 /// and the size stays within `size` (least, largest).
+#[must_use]
 pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Limits) -> Rect {
     let axis = |horizontal: bool, e: i32, (least, most): (u32, u32)| -> (i32, u32) {
         let (p, len) = if horizontal {
@@ -233,6 +237,7 @@ pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Lim
 /// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
 /// opposite edge kept where it was at the drag's `start`: never past
 /// `bounds`, never under the least nor over the largest `size`.
+#[must_use]
 pub fn resize_rect(
     r: (i32, i32, u32, u32),
     start: (i32, i32, u32, u32),

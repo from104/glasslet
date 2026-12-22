@@ -23,3 +23,6 @@ glasslet-todo-sync.workspace = true
 default = ["tls-native"]
 tls-native = ["glasslet-drive/tls-native", "glasslet-google/tls-native"]
 tls-rustls = ["glasslet-drive/tls-rustls", "glasslet-google/tls-rustls"]
+
+[lints]
+workspace = true

@@ -51,7 +51,7 @@ fn clean_etag(s: &str) -> String {
     s.trim().to_string()
 }
 
-/// A weak ETag (`W/"…"`) cannot be used in If-Match (RFC 9110 §13.1.1).
+/// A weak `ETag` (`W/"…"`) cannot be used in If-Match (RFC 9110 §13.1.1).
 fn strong(etag: Option<&str>) -> Option<&str> {
     etag.filter(|e| !e.is_empty() && !e.starts_with("W/"))
 }
@@ -319,21 +319,20 @@ impl Remote for CalDav<'_> {
         uid: &str,
         ics: &str,
     ) -> Result<(String, String), RemoteError> {
-        let url = match href {
-            Some(h) => h.to_string(),
-            None => {
-                let name: String = uid
-                    .chars()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                            c
-                        } else {
-                            '_'
-                        }
-                    })
-                    .collect();
-                format!("{}/{name}.ics", cal.trim_end_matches('/'))
-            }
+        let url = if let Some(h) = href {
+            h.to_string()
+        } else {
+            let name: String = uid
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            format!("{}/{name}.ics", cal.trim_end_matches('/'))
         };
         let mut extra: Vec<(&str, &str)> = vec![("Content-Type", "text/calendar; charset=utf-8")];
         match (href, strong(etag)) {
@@ -352,20 +351,19 @@ impl Remote for CalDav<'_> {
                 format!("PUT {at}"),
             )));
         }
-        let etag = match r.header("etag") {
-            Some(e) => clean_etag(e),
-            None => {
-                // Some servers send no ETag on PUT: ask for it.
-                let body = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"#;
-                self.dav("PROPFIND", &at, "0", body)
-                    .ok()
-                    .and_then(|(x, _)| {
-                        Document::parse(&x)
-                            .ok()
-                            .and_then(|d| text_of(d.root(), DAV, "getetag"))
-                    })
-                    .unwrap_or_default()
-            }
+        let etag = if let Some(e) = r.header("etag") {
+            clean_etag(e)
+        } else {
+            // Some servers send no ETag on PUT: ask for it.
+            let body = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"#;
+            self.dav("PROPFIND", &at, "0", body)
+                .ok()
+                .and_then(|(x, _)| {
+                    Document::parse(&x)
+                        .ok()
+                        .and_then(|d| text_of(d.root(), DAV, "getetag"))
+                })
+                .unwrap_or_default()
         };
         Ok((at, etag))
     }

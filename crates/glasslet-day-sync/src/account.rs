@@ -16,6 +16,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Kind::Google => "google",
@@ -58,6 +59,7 @@ pub struct Accounts {
 }
 
 impl Accounts {
+    #[must_use]
     pub fn file(config_day: &Path) -> PathBuf {
         config_day.join("accounts.json")
     }
@@ -150,6 +152,7 @@ impl Accounts {
         )
     }
 
+    #[must_use]
     pub fn get(&self, id: &str) -> Option<&Account> {
         self.list
             .iter()
@@ -185,6 +188,7 @@ pub struct State {
 }
 
 impl State {
+    #[must_use]
     pub fn file(state_day: &Path, account: &str) -> PathBuf {
         state_day.join("sync").join(format!("{account}.json"))
     }
@@ -287,6 +291,7 @@ impl State {
 }
 
 /// A stable hash of a text (FNV-1a 64; the same on every run and PC).
+#[must_use]
 pub fn hash(text: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     // Line ends do not count (XML answers turn CRLF into LF).

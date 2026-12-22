@@ -53,14 +53,13 @@ pub struct QuickCard {
 fn occurrence(app: &Shared, id: &str) -> Option<expand::Occurrence> {
     let a = app.borrow();
     let (it, rid) = a.store.resolve(id).ok()?;
-    let mut o = match rid {
-        Some(r) => expand::find(&it.event, &r),
-        None => {
-            let ev = &it.event;
-            expand::occurrences(ev, ev.start.ms(&ev.zone) - 1, ev.end.ms(&ev.zone) + 1)
-                .into_iter()
-                .next()
-        }
+    let mut o = if let Some(r) = rid {
+        expand::find(&it.event, &r)
+    } else {
+        let ev = &it.event;
+        expand::occurrences(ev, ev.start.ms(&ev.zone) - 1, ev.end.ms(&ev.zone) + 1)
+            .into_iter()
+            .next()
     }?;
     // Its id names its calendar, like the view's (crate::view::occs).
     o.uid = glasslet_day_core::store::key(&it.cal, &o.uid);
@@ -707,12 +706,7 @@ pub fn month_drag(app: &Shared, wx: f32, wy: f32) {
     if !(changed || first) {
         return;
     }
-    let from = app
-        .borrow()
-        .drag
-        .as_ref()
-        .map(|d| d.from.col())
-        .unwrap_or(cell);
+    let from = app.borrow().drag.as_ref().map_or(cell, |d| d.from.col());
     if what == "month-new" {
         let (lo, hi) = drag::day_range(from, cell);
         let a = app.borrow();

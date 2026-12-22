@@ -26,3 +26,6 @@ default = ["tls-native"]
 # (mobile/day sets default-features = false, features = ["tls-rustls"]).
 tls-native = ["glasslet-google/tls-native", "glasslet-drive/tls-native"]
 tls-rustls = ["glasslet-google/tls-rustls", "glasslet-drive/tls-rustls"]
+
+[lints]
+workspace = true

@@ -180,7 +180,7 @@ fn date_word(s: &str, today: Date) -> Option<Date> {
             rest.find(|c: char| !c.is_ascii_digit())
                 .unwrap_or(rest.len()),
         );
-        let n = num(n)? as i64;
+        let n = i64::from(num(n)?);
         return match unit {
             "" | "d" | "일" => Some(today.add_days(n)),
             "w" | "주" => Some(today.add_days(7 * n)),
@@ -577,6 +577,7 @@ fn minutes_word(s: &str) -> Option<u32> {
 
 /// Reads a length ("1시간", "1시간 30분") or a range ("3시~5시", "14:00-16:00",
 /// "12/24~12/26") from `text`.
+#[must_use]
 pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
     let ws = words(text);
     for (i, w) in ws.iter().enumerate() {
@@ -598,7 +599,7 @@ pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
                         .map(|n| (a.to_string(), bare(n.s).to_string())),
                     vec![
                         w.range(),
-                        ws.get(i + 1).map(|n| n.range()).unwrap_or(w.range()),
+                        ws.get(i + 1).map(Word::range).unwrap_or(w.range()),
                     ],
                 )
             } else {
@@ -631,10 +632,10 @@ pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
                 None => (a, c),
             };
             let used = if half.is_some() {
-                std::iter::once(if b != "~" {
-                    ws[i - 1].range()
-                } else {
+                std::iter::once(if b == "~" {
                     ws[i - 2].range()
+                } else {
+                    ws[i - 1].range()
                 })
                 .chain(used)
                 .collect()
@@ -713,6 +714,7 @@ pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
 }
 
 /// "오늘", "내일", "3일 후", "2일 지남" (en: "today", "in 3 days", "2 days ago").
+#[must_use]
 pub fn relative(date: Date, today: Date, lang: &str) -> String {
     let n = date.days() - today.days();
     let ko = lang == "ko";
@@ -732,6 +734,7 @@ pub fn relative(date: Date, today: Date, lang: &str) -> String {
 }
 
 /// The text left after cutting `spans` out, with spaces tidied.
+#[must_use]
 pub fn cut(text: &str, spans: &[Range<usize>]) -> String {
     let mut out = String::new();
     let mut last = 0;

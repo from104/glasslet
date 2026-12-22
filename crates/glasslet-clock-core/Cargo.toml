@@ -15,3 +15,6 @@ serde_json.workspace = true
 glasslet-memo-core.workspace = true
 # Time zones and DST (CLOCK-DESIGN §5): system zoneinfo on Linux, bundled tzdb on Windows.
 jiff.workspace = true
+
+[lints]
+workspace = true

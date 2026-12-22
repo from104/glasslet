@@ -62,6 +62,7 @@ pub const MAX_STEM: usize = 60;
 /// control characters) become spaces, runs of spaces become one, and the
 /// stem never ends in a dot or a space (Windows drops those) nor starts
 /// with a dot (a hidden file). An empty result is `fallback`.
+#[must_use]
 pub fn stem_from_title(title: &str, fallback: &str) -> String {
     let mut out = String::new();
     for c in title.chars() {
@@ -124,6 +125,7 @@ pub fn unique_name(stem: &str, ext: &str, taken: impl Fn(&str) -> bool) -> Strin
 }
 
 /// The stem without a ` (n)` that [`unique_name`] added.
+#[must_use]
 pub fn base_stem(stem: &str) -> &str {
     if let Some(open) = stem.rfind(" (")
         && stem.ends_with(')')
@@ -138,8 +140,9 @@ pub fn base_stem(stem: &str) -> &str {
 }
 
 /// A sync client's conflict copy: Syncthing `x.sync-conflict-….md`,
-/// Dropbox `x (… conflicted copy …).md`, OneDrive `x-PCNAME.md` cannot be
+/// Dropbox `x (… conflicted copy …).md`, `OneDrive` `x-PCNAME.md` cannot be
 /// told apart from a name, so only the first two and a plain `(conflict)`.
+#[must_use]
 pub fn is_conflict_copy(name: &str) -> bool {
     let n = name.to_lowercase();
     n.contains(".sync-conflict-") || n.contains("conflicted copy") || n.contains("(conflict")

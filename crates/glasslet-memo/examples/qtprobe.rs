@@ -1,5 +1,5 @@
 //! Qt backend probe: frameless translucent window, always-on-top toggled at
-//! runtime, set_position / position round trip. Prints what it sees.
+//! runtime, `set_position` / position round trip. Prints what it sees.
 slint::slint! {
     #[edition = "1.19"]
     export component Probe inherits Window {
@@ -52,7 +52,7 @@ fn main() {
                     .window()
                     .set_position(slint::PhysicalPosition::new(123, 77)),
                 2 if std::env::var_os("PROBE_PRESIZE").is_some() => {
-                    p.window().set_size(slint::LogicalSize::new(260.0, 90.0))
+                    p.window().set_size(slint::LogicalSize::new(260.0, 90.0));
                 }
                 1 => p.set_top(true),
                 3 => p.set_top(false),

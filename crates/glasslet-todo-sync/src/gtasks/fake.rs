@@ -39,7 +39,7 @@ pub struct Server {
     next: u64,
     /// Requests made, counted from 1.
     pub requests: usize,
-    /// Write requests (insert, patch, delete, move, insert_tasklist, delete_tasklist).
+    /// Write requests (insert, patch, delete, move, `insert_tasklist`, `delete_tasklist`).
     pub writes: usize,
     pub log: Vec<String>,
     pub fail: BTreeMap<usize, Fail>,
@@ -71,6 +71,7 @@ fn rfc(ms: i64) -> String {
 }
 
 impl FakeTasks {
+    #[must_use]
     pub fn new() -> FakeTasks {
         FakeTasks(Rc::new(RefCell::new(Server {
             clock: 1_796_000_000_000,
@@ -81,6 +82,7 @@ impl FakeTasks {
 
     /// Another account's server: its ids start at `n`, so two fakes never
     /// share one (Google's ids are unique).
+    #[must_use]
     pub fn numbered_from(self, n: u64) -> FakeTasks {
         self.0.borrow_mut().next = n;
         self
@@ -222,6 +224,7 @@ impl FakeTasks {
 
     // ---------------------------------------------- the user in Google's app
 
+    #[must_use]
     pub fn user_list(&self, title: &str) -> String {
         let mut s = self.0.borrow_mut();
         let id = Self::id(&mut s, "L");
@@ -254,6 +257,7 @@ impl FakeTasks {
     }
 
     /// Adds a subtask at the end of `parent`'s subtasks.
+    #[must_use]
     pub fn user_add_under(&self, list: &str, parent: &str, title: &str) -> String {
         let last = self
             .live(list)
@@ -331,6 +335,7 @@ impl FakeTasks {
     // ---------------------------------------------------------- looking
 
     /// Live (not deleted) tasks of a list: (id, title).
+    #[must_use]
     pub fn live(&self, list: &str) -> Vec<GTask> {
         self.0
             .borrow()
@@ -342,6 +347,7 @@ impl FakeTasks {
     }
 
     /// Live open tasks of a list in Google's order: titles, subtasks as `"  title"`.
+    #[must_use]
     pub fn outline(&self, list: &str) -> Vec<String> {
         let mut live: Vec<GTask> = self
             .live(list)
@@ -361,14 +367,17 @@ impl FakeTasks {
         out
     }
 
+    #[must_use]
     pub fn task(&self, id: &str) -> GTask {
         self.0.borrow().tasks[id].t.clone()
     }
 
+    #[must_use]
     pub fn list_of(&self, id: &str) -> String {
         self.0.borrow().tasks[id].list.clone()
     }
 
+    #[must_use]
     pub fn list_named(&self, title: &str) -> Option<String> {
         self.0
             .borrow()
@@ -378,10 +387,12 @@ impl FakeTasks {
             .map(|l| l.id.clone())
     }
 
+    #[must_use]
     pub fn writes(&self) -> usize {
         self.0.borrow().writes
     }
 
+    #[must_use]
     pub fn requests(&self) -> usize {
         self.0.borrow().requests
     }
@@ -497,7 +508,7 @@ impl TasksApi for FakeTasks {
     }
 
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr> {
-        let lost = self.begin(format!("patch {id} {:?}", f), true)?;
+        let lost = self.begin(format!("patch {id} {f:?}"), true)?;
         let mut s = self.0.borrow_mut();
         let Some(mut t) = s
             .tasks

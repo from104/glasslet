@@ -29,6 +29,7 @@ impl Store {
     /// too; a repeat shows its open occurrence only. Finished tasks older
     /// than 7 days are included when `.done.json` files are loaded
     /// ([`Store::load_done`]).
+    #[must_use]
     pub fn due_between(&self, from: Date, to: Date) -> Vec<DueItem> {
         let mut out: Vec<DueItem> = self
             .all_tasks()
@@ -67,6 +68,7 @@ impl Store {
 
     /// Tasks that link to `app/id` (also to an occurrence `id@…` of it), over
     /// what is loaded: open and recent tasks, and `.done.json` when loaded.
+    #[must_use]
     pub fn links_to(&self, app: &str, id: &str) -> Vec<String> {
         // `@` starts an occurrence only before a date (CONTRACT §2): `ev1`
         // is not `ev1@google.com`.
@@ -134,15 +136,14 @@ impl Store {
 
 /// For `--json` (TODO-DESIGN §14): one task with its list, due (local
 /// offset, `tz: null`), next reminder and URI.
+#[must_use]
 pub fn task_json(store: &Store, t: &Task) -> Value {
     let z = &store.zone;
     let list = store.list_of(&t.id);
     let mut v = t.to_json();
-    v["due"] = t.due.map(|d| d.json(z)).unwrap_or(Value::Null);
+    v["due"] = t.due.map_or(Value::Null, |d| d.json(z));
     v["tz"] = Value::Null;
-    v["list"] = list
-        .map(|l| json!({"id": l.id, "name": l.name}))
-        .unwrap_or(Value::Null);
+    v["list"] = list.map_or(Value::Null, |l| json!({"id": l.id, "name": l.name}));
     v["tint"] = json!(
         list.and_then(|l| glasslet_shell::tint::canonical(&l.tint))
             .unwrap_or("forest")
@@ -157,6 +158,7 @@ pub fn task_json(store: &Store, t: &Task) -> Value {
 }
 
 /// Counts for the side bar: open tasks per list id.
+#[must_use]
 pub fn open_counts(store: &Store) -> BTreeMap<String, usize> {
     store
         .lists

@@ -25,3 +25,6 @@ tls-rustls = ["glasslet-drive/tls-rustls", "glasslet-google/tls-rustls"]
 glasslet-cal-core.workspace = true
 # Memo's engine over the same fake Drive (TODO-SYNC-DESIGN §15).
 glasslet-memo-sync = { workspace = true, features = ["tls-native"] }
+
+[lints]
+workspace = true

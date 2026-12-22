@@ -52,6 +52,7 @@ pub fn t(en: &str) -> &str {
 }
 
 /// Translate, then fill each `{}` in order.
+#[must_use]
 pub fn tf(en: &str, args: &[&str]) -> String {
     let mut out = String::new();
     let mut it = args.iter();
@@ -67,6 +68,7 @@ pub fn tf(en: &str, args: &[&str]) -> String {
 }
 
 /// The whole table, for the build script and the "every word" test.
+#[must_use]
 pub fn all() -> &'static str {
     STRINGS
 }

@@ -33,3 +33,6 @@ glasslet-ui.workspace = true
 slint-build.workspace = true
 # The .ico in glasslet.exe (Explorer, taskbar); used only for Windows targets.
 winresource.workspace = true
+
+[lints]
+workspace = true

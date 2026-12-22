@@ -1,4 +1,4 @@
-//! Currency table generated from QCalc `src/constants/CurrencyBaseData.ts` and
+//! Currency table generated from `QCalc` `src/constants/CurrencyBaseData.ts` and
 //! `CurrencyFallbackRates.json` (EUR base, 2026-03-22): id, name, symbol, fallback rate.
 
 pub const FALLBACK_DATE: &str = "2026-03-22T07:11:19.105Z";

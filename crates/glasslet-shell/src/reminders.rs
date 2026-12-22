@@ -25,6 +25,7 @@ pub const SOURCES: [&str; 4] = ["memo", "day", "todo", "clock"];
 pub const ACK_KEEP_MS: i64 = 30 * 86_400_000;
 
 /// `<data>/reminders`.
+#[must_use]
 pub fn dir(data_root: &Path) -> PathBuf {
     data_root.join("reminders")
 }
@@ -54,6 +55,7 @@ pub struct Item {
 
 impl Item {
     /// The moment, in milliseconds since the epoch.
+    #[must_use]
     pub fn at_ms(&self) -> Option<i64> {
         parse_rfc3339(&self.at)
     }
@@ -102,6 +104,7 @@ impl Item {
         })
     }
 
+    #[must_use]
     pub fn to_json(&self) -> Value {
         let mut o = Map::new();
         o.insert("id".into(), json!(self.id));
@@ -148,6 +151,7 @@ pub fn to_text(items: &[Item]) -> String {
 }
 
 /// The file of one source.
+#[must_use]
 pub fn file(dir: &Path, source: &str) -> PathBuf {
     dir.join(format!("{source}.json"))
 }
@@ -174,6 +178,7 @@ pub fn load(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
 }
 
 /// Rename a bad file out of the way (never lose what the user had).
+#[must_use]
 pub fn keep_bad(f: &Path) -> LoadError {
     let mut name = f.as_os_str().to_owned();
     name.push(format!(".bad-{}", crate::time::now_ms()));
@@ -218,6 +223,7 @@ pub fn valid_open(o: &Open) -> bool {
 }
 
 /// The program of a Suite app: next to this one first, else on the PATH.
+#[must_use]
 pub fn app_exe(app: &str) -> PathBuf {
     let name = if cfg!(windows) {
         format!("glasslet-{app}.exe")
@@ -235,6 +241,7 @@ pub fn app_exe(app: &str) -> PathBuf {
 /// stdin, stdout and stderr. An app that inherits them keeps the caller's
 /// pipe open for as long as it runs, so `glasslet-cli day ui w | jq` (or an
 /// agent reading the CLI's output) would wait until the app is closed.
+#[must_use]
 pub fn app_command(app: &str) -> std::process::Command {
     use std::process::Stdio;
     let mut cmd = std::process::Command::new(app_exe(app));
@@ -247,6 +254,7 @@ pub fn app_command(app: &str) -> std::process::Command {
 /// Open a reminder's target in its app: `glasslet-<app> --open -- <id>`. A
 /// running app is reached through its own second-start path (its lock is
 /// held, so the new start leaves the command in its inbox and ends).
+#[must_use]
 pub fn open(o: &Open) -> bool {
     if !valid_open(o) {
         return false;
@@ -273,11 +281,13 @@ pub struct Ack {
 }
 
 /// The ack key of one ringing: the source, the item id and its original time.
+#[must_use]
 pub fn ack_key(source: &str, id: &str, at: &str) -> String {
     format!("{source}:{id}@{at}")
 }
 
 /// `acks/<device>.json`.
+#[must_use]
 pub fn acks_file(dir: &Path, device: &str) -> PathBuf {
     dir.join("acks").join(format!("{device}.json"))
 }
@@ -301,6 +311,7 @@ pub fn parse_acks(text: &str) -> Vec<Ack> {
         .collect()
 }
 
+#[must_use]
 pub fn acks_text(acks: &[Ack]) -> String {
     let mut o = Map::new();
     for a in acks {
@@ -313,6 +324,7 @@ pub fn acks_text(acks: &[Ack]) -> String {
     serde_json::to_string_pretty(&json!({"v": VERSION, "acks": o})).unwrap_or_default() + "\n"
 }
 
+#[must_use]
 pub fn load_acks(dir: &Path, device: &str) -> Vec<Ack> {
     std::fs::read_to_string(acks_file(dir, device))
         .map(|t| parse_acks(&t))
@@ -331,6 +343,7 @@ pub fn clean_acks(acks: &mut Vec<Ack>, live: &std::collections::HashSet<String>,
 }
 
 /// This PC's id for its acks file: made once and kept in the state root.
+#[must_use]
 pub fn device_id(state_root: &Path) -> String {
     let f = state_root.join("device-id");
     if let Ok(t) = std::fs::read_to_string(&f) {
@@ -342,7 +355,7 @@ pub fn device_id(state_root: &Path) -> String {
     // Unique enough for one person's PCs: time, process and a stack address.
     let seed = crate::time::now_ms() as u64
         ^ (u64::from(std::process::id()) << 32)
-        ^ (&f as *const _ as u64);
+        ^ (&raw const f as u64);
     let mut x = seed | 1;
     let mut id = String::new();
     for _ in 0..12 {
@@ -361,6 +374,7 @@ pub fn device_id(state_root: &Path) -> String {
 
 /// Milliseconds since the epoch of `2026-12-01T13:50:00+09:00` (also `Z`,
 /// fractional seconds, and a space for `T`).
+#[must_use]
 pub fn parse_rfc3339(s: &str) -> Option<i64> {
     let s = s.trim();
     let b = s.as_bytes();
@@ -412,6 +426,7 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
 }
 
 /// RFC 3339 of `ms` with the given offset (seconds east of UTC), to the second.
+#[must_use]
 pub fn rfc3339(ms: i64, offset_secs: i64) -> String {
     let local = ms.div_euclid(1000) + offset_secs;
     let days = local.div_euclid(86_400);
@@ -430,6 +445,7 @@ pub fn rfc3339(ms: i64, offset_secs: i64) -> String {
 }
 
 /// RFC 3339 of `ms` in the system time zone.
+#[must_use]
 pub fn rfc3339_local(ms: i64) -> String {
     rfc3339(ms, crate::time::local_offset_secs(ms.div_euclid(1000)))
 }
@@ -568,7 +584,7 @@ mod tests {
         assert_eq!(parse_acks(&acks_text(&acks)).len(), 3);
         let live = ["memo:a@t1", "memo:c@t1"]
             .iter()
-            .map(|s| s.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
         clean_acks(&mut acks, &live, now);
         assert_eq!(acks.len(), 1, "b is gone (cancelled snooze), c is old");

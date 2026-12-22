@@ -55,6 +55,7 @@ pub struct Opts {
 }
 
 impl Opts {
+    #[must_use]
     pub fn new(now: i64) -> Opts {
         Opts {
             now,
@@ -115,6 +116,7 @@ pub struct Report {
 }
 
 impl Report {
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.errors.is_empty() && self.blocked.is_none() && self.off.is_none()
     }
@@ -169,7 +171,7 @@ impl Net<'_, '_> {
             self.day_left -= 1;
             match f(&mut *self.api) {
                 Ok(v) => return Ok(v),
-                Err(TErr::Limit(m)) | Err(TErr::Server(_, m)) if attempt < 4 => {
+                Err(TErr::Limit(m) | TErr::Server(_, m)) if attempt < 4 => {
                     let _ = m;
                     (self.env.sleep)(1000 << attempt);
                     self.slow_ms = (self.slow_ms * 2).min(8000);
@@ -190,11 +192,13 @@ impl Net<'_, '_> {
 
 /// The id a task received from Google gets on every PC (§12.2): 26
 /// characters from SHA-256 of the list and item ids.
+#[must_use]
 pub fn gid(tl: &str, g: &str) -> String {
     gid_of(&format!("gtasks\n{tl}\n{g}"))
 }
 
 /// The id a list taken from Google gets on every PC.
+#[must_use]
 pub fn list_gid(tl: &str) -> String {
     gid_of(&format!("gtasks-list\n{tl}"))
 }
@@ -259,6 +263,7 @@ fn all_fields(h: &Side) -> Fields {
 }
 
 /// The key of a task's pair: its id, or `id@occurrence` for a repeat.
+#[must_use]
 pub fn key_of(t: &Task) -> String {
     if t.recurring() {
         t.occ_id()
@@ -711,26 +716,25 @@ impl Run<'_, '_, '_> {
                                 .find(|l| l.title == p.title && !taken.contains(&l.id))
                         })
                         .map(|l| l.id.clone());
-                    let tl = match made {
-                        Some(tl) => tl,
-                        None => {
-                            self.st.pending.insert(
-                                pk.clone(),
-                                Pending {
-                                    l: String::new(),
-                                    title: name.clone(),
-                                },
-                            );
-                            self.save();
-                            let Some(l) = self.call(true, "making a Google Tasks list", |a| {
-                                a.insert_tasklist(&name)
-                            })?
-                            else {
-                                continue;
-                            };
-                            self.r.sent += 1;
-                            l.id
-                        }
+                    let tl = if let Some(tl) = made {
+                        tl
+                    } else {
+                        self.st.pending.insert(
+                            pk.clone(),
+                            Pending {
+                                l: String::new(),
+                                title: name.clone(),
+                            },
+                        );
+                        self.save();
+                        let Some(l) = self.call(true, "making a Google Tasks list", |a| {
+                            a.insert_tasklist(&name)
+                        })?
+                        else {
+                            continue;
+                        };
+                        self.r.sent += 1;
+                        l.id
                     };
                     self.st.pending.remove(&pk);
                     self.pairs.lists.insert(id.clone(), tl.clone());
@@ -959,24 +963,23 @@ impl Run<'_, '_, '_> {
                 .filter(|e| free_ok(e))
                 .map(|e| e.list.id.clone());
             let by_name = free.is_some();
-            let id = match free.or(made) {
-                Some(id) => id,
-                None => {
-                    let name = if gl.title.trim().is_empty() {
-                        "Google Tasks".to_string()
-                    } else {
-                        gl.title.clone()
-                    };
-                    match self.store.list_add_with_id(&lid, &name, self.o.now) {
-                        Ok(id) => {
-                            self.r.received += 1;
-                            self.r.changed_here = true;
-                            id
-                        }
-                        Err(e) => {
-                            self.local_err("a list from Google Tasks", e);
-                            continue;
-                        }
+            let id = if let Some(id) = free.or(made) {
+                id
+            } else {
+                let name = if gl.title.trim().is_empty() {
+                    "Google Tasks".to_string()
+                } else {
+                    gl.title.clone()
+                };
+                match self.store.list_add_with_id(&lid, &name, self.o.now) {
+                    Ok(id) => {
+                        self.r.received += 1;
+                        self.r.changed_here = true;
+                        id
+                    }
+                    Err(e) => {
+                        self.local_err("a list from Google Tasks", e);
+                        continue;
                     }
                 }
             };
@@ -1427,18 +1430,16 @@ impl Run<'_, '_, '_> {
                 Err(CallErr::Item(_)) => {}
             }
         }
-        let g = match made {
-            Some(g) => g,
-            None => {
-                let top = Spot::default();
-                let Some(g) =
-                    self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))?
-                else {
-                    self.st.pending.remove(key);
-                    return Ok(());
-                };
-                g
-            }
+        let g = if let Some(g) = made {
+            g
+        } else {
+            let top = Spot::default();
+            let Some(g) = self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))?
+            else {
+                self.st.pending.remove(key);
+                return Ok(());
+            };
+            g
         };
         self.moved.insert(tl.to_string());
         self.r.sent += 1;
@@ -1478,8 +1479,7 @@ impl Run<'_, '_, '_> {
         let tl_now = self
             .seen
             .get(&pair.g)
-            .map(|(l, _)| l.clone())
-            .unwrap_or_else(|| pair.l.clone());
+            .map_or_else(|| pair.l.clone(), |(l, _)| l.clone());
         // A twin list's items go too (agy fold #3): it is emptied, not left.
         let twins = &self.live_twins;
         let in_mirror = |tl: &str, m: &BTreeMap<String, String>| {
@@ -1574,7 +1574,7 @@ impl Run<'_, '_, '_> {
                         }
                     }
                     Err(e) => {
-                        self.local_err("moving a task deleted in Google Tasks to the trash", e)
+                        self.local_err("moving a task deleted in Google Tasks to the trash", e);
                     }
                 }
             } else {
@@ -1594,8 +1594,7 @@ impl Run<'_, '_, '_> {
             let mut along = None;
             let base = proj
                 .as_ref()
-                .map(|p| p.l.clone())
-                .unwrap_or_else(|| pair.l.clone());
+                .map_or_else(|| pair.l.clone(), |p| p.l.clone());
             let moved_here = target != base;
             let dest_list = self
                 .pairs
@@ -1638,8 +1637,7 @@ impl Run<'_, '_, '_> {
             p.l = tl_now.clone();
             p.g = remote
                 .as_ref()
-                .map(|g| g.id.clone())
-                .unwrap_or_else(|| pair.g.clone());
+                .map_or_else(|| pair.g.clone(), |g| g.id.clone());
             p.m += 1;
             if let Some(pr) = self.st.proj.get_mut(key) {
                 pr.l = tl_now.clone();

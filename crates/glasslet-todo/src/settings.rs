@@ -151,8 +151,7 @@ impl WindowState {
             alpha: v
                 .get("alpha")
                 .and_then(Value::as_f64)
-                .map(|a| (a as f32).clamp(0.5, 1.0))
-                .unwrap_or(d.alpha),
+                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
             on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
             fullscreen: v
                 .get("fullscreen")

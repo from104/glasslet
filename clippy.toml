@@ -1,0 +1,2 @@
+# Names that are words, not code: no backticks in doc comments.
+doc-valid-idents = ["CalDAV", "WebDAV", "OAuth", "FemtoVG", "XWayland", "iCalendar", "KDE", "GNOME", "ChaCha20", "GitHub", "HiDPI", ".."]

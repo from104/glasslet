@@ -108,6 +108,7 @@ impl std::fmt::Display for LockError {
 impl std::error::Error for LockError {}
 
 /// A locked memo's text: its first line is the lock mark.
+#[must_use]
 pub fn is_locked(text: &str) -> bool {
     text.trim_start_matches('\u{feff}').starts_with(MARK_START)
 }
@@ -381,6 +382,7 @@ fn body_opens(key: &[u8; 32], p: &Parts) -> Result<(), LockError> {
 
 /// A locked memo's shown title: the `# …` line under the mark (memo files
 /// are named by ids, so the title cannot come from the name).
+#[must_use]
 pub fn title(text: &str) -> String {
     text.lines()
         .skip(1)
@@ -413,11 +415,13 @@ fn encode(bytes: &[u8], title: &str) -> String {
 }
 
 /// A key id as text: 32 hex digits.
+#[must_use]
 pub fn id_hex(id: &[u8; ID]) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The key id of a locked text (`None` when it is not one).
+#[must_use]
 pub fn key_id(locked: &str) -> Option<[u8; ID]> {
     decode(locked)
         .ok()
@@ -425,6 +429,7 @@ pub fn key_id(locked: &str) -> Option<[u8; ID]> {
 }
 
 /// What a locked text says of its key before it opens: id, name, format.
+#[must_use]
 pub fn key_info(locked: &str) -> Option<KeyInfo> {
     let p = decode(locked).ok()?;
     let h = Head::parse(&p.bytes).ok()?;
@@ -446,6 +451,7 @@ pub struct KeyInfo {
 
 impl KeyInfo {
     /// The first 8 hex digits, which the CLI takes as a prefix.
+    #[must_use]
     pub fn short(&self) -> String {
         id_hex(&self.id)[..8].to_string()
     }
@@ -569,6 +575,7 @@ fn recovery_bytes(s: &str) -> Option<Zeroizing<[u8; 20]>> {
 
 /// A key name as it goes into a header: trimmed, one line, at most
 /// [`NAME_MAX`] bytes (cut at a character).
+#[must_use]
 pub fn clean_name(name: &str) -> String {
     let one: String = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut end = one.len().min(NAME_MAX);
@@ -786,17 +793,20 @@ impl Vault {
     }
 
     /// A v1 password is held (for v1 keys of a second device).
+    #[must_use]
     pub fn has_password(&self) -> bool {
         self.v1_password.is_some()
     }
 
     /// The key `id` was opened by the recovery key: a password change
     /// asks for no current password.
+    #[must_use]
     pub fn by_recovery(&self, id: &[u8; ID]) -> bool {
         self.keys.iter().any(|k| &k.id == id && k.by_recovery)
     }
 
     /// `password` is the password of the open key `id`.
+    #[must_use]
     pub fn password_opens(&self, id: &[u8; ID], password: &str) -> bool {
         self.keys.iter().filter(|k| &k.id == id).any(|k| {
             let mut b = k.wraps.clone();
@@ -810,6 +820,7 @@ impl Vault {
 
     /// The recovery key's public half is known here: new keys need no
     /// recovery key of their own.
+    #[must_use]
     pub fn has_recovery(&self) -> bool {
         self.rec_pub.is_some()
     }
@@ -867,11 +878,13 @@ impl Vault {
 
     /// This locked text is as a write now would make it: its key's wraps
     /// and the title line as set. False when its key is not open.
+    #[must_use]
     pub fn is_current(&self, locked: &str) -> bool {
         self.is_current_as(locked, !self.hide_titles)
     }
 
     /// [`Vault::is_current`] with the title line shown or not.
+    #[must_use]
     pub fn is_current_as(&self, locked: &str, show_title: bool) -> bool {
         let Ok(p) = decode(locked) else {
             return false;
@@ -891,11 +904,13 @@ impl Vault {
     }
 
     /// Whether this locked text's key is open here.
+    #[must_use]
     pub fn opens(&self, locked: &str) -> bool {
         key_id(locked).is_some_and(|id| self.keys.iter().any(|k| k.id == id))
     }
 
     /// The open key `id`.
+    #[must_use]
     pub fn is_key_open(&self, id: &[u8; ID]) -> bool {
         self.keys.iter().any(|k| &k.id == id)
     }
@@ -906,6 +921,7 @@ impl Vault {
     }
 
     /// The key new locks go to when none is chosen.
+    #[must_use]
     pub fn current(&self) -> Option<[u8; ID]> {
         self.current
             .filter(|c| self.is_key_open(c))
@@ -937,10 +953,12 @@ impl Vault {
 
     /// The open keys (id and key, no password) for the phone's own lock
     /// to keep (MEMO-LOCK-DESIGN §9.5): all, or the ids given.
+    #[must_use]
     pub fn export_keys(&self) -> Zeroizing<Vec<u8>> {
         self.export_keys_of(None)
     }
 
+    #[must_use]
     pub fn export_keys_of(&self, ids: Option<&[[u8; ID]]>) -> Zeroizing<Vec<u8>> {
         let mut out = Zeroizing::new(Vec::with_capacity(self.keys.len() * (ID + 32)));
         for k in &self.keys {
@@ -1091,6 +1109,7 @@ impl Vault {
     /// A header that opened here named another recovery key than the one
     /// this device keeps: it was changed by someone holding its key's
     /// password. New keys still go to the kept recovery key.
+    #[must_use]
     pub fn recovery_mismatch(&self) -> bool {
         self.mismatch
     }
@@ -1129,6 +1148,7 @@ impl Vault {
         }
     }
 
+    #[must_use]
     pub fn is_open(&self) -> bool {
         !self.keys.is_empty()
     }
@@ -1237,12 +1257,14 @@ impl Vault {
 }
 
 /// The base64 part of a locked text (what `board.json` keeps), and back.
+#[must_use]
 pub fn check_to_b64(locked: &str) -> Option<String> {
     decode(locked)
         .ok()
         .map(|p| base64::engine::general_purpose::STANDARD.encode(p.bytes))
 }
 
+#[must_use]
 pub fn check_from_b64(b64: &str) -> Option<String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())

@@ -142,7 +142,7 @@ pub struct App {
     pub fullscreen: crate::platform::native::Fullscreen,
     pub compact: bool,
     pub last_day: Date,
-    /// The short tips dialog (glasslet_shell::tips).
+    /// The short tips dialog (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
     pub slide_seq: i32,
 }
@@ -230,10 +230,10 @@ fn civil_now() -> Civil {
 /// The key the view uses for an event just made (`<cal>/<uid>`, as
 /// [`view::occs`] hands out), so its selection and sheet match.
 pub fn key_of(a: &App, uid: &str) -> String {
-    a.store
-        .item(uid)
-        .map(|i| glasslet_day_core::store::key(&i.cal, &i.event.uid))
-        .unwrap_or_else(|| uid.to_string())
+    a.store.item(uid).map_or_else(
+        || uid.to_string(),
+        |i| glasslet_day_core::store::key(&i.cal, &i.event.uid),
+    )
 }
 
 fn werr(e: &WriteError) -> String {
@@ -325,14 +325,14 @@ fn set_cursor(app: &Shared, d: Date) {
         view::refresh_mini(app);
         return;
     }
-    if (d.y, d.m) != month {
-        let dir = if d > old { 1 } else { -1 };
-        set_month(app, d.y, d.m, dir);
-    } else {
+    if (d.y, d.m) == month {
         view::refresh_month(app);
         if app.borrow().ui.get_day_open() {
             view::refresh_day(app);
         }
+    } else {
+        let dir = if d > old { 1 } else { -1 };
+        set_month(app, d.y, d.m, dir);
     }
     // The side bar's small month follows the picked day (agy).
     view::refresh_mini(app);
@@ -567,7 +567,7 @@ fn undo(app: &Shared) {
             }
             Undo::Moved { uid, cal } => {
                 let now_cal = a.store.item(uid).map(|i| i.cal.clone()).unwrap_or_default();
-                a.store.move_to_cal(uid, cal, now).map(|_| {
+                a.store.move_to_cal(uid, cal, now).map(|()| {
                     // Its key names the calendar it is back in.
                     let new = a.store.in_cal(uid, cal);
                     if a.draft.uid.as_deref() == Some(uid.as_str()) {
@@ -576,24 +576,24 @@ fn undo(app: &Shared) {
                     a.redo.push(Undo::Moved {
                         uid: new,
                         cal: now_cal,
-                    })
+                    });
                 })
             }
             Undo::Created { uid } => a
                 .store
                 .remove(uid, Scope::All, now)
-                .map(|_| a.redo.push(Undo::Trashed { uid: uid.clone() })),
+                .map(|()| a.redo.push(Undo::Trashed { uid: uid.clone() })),
             Undo::Trashed { uid } => a
                 .store
                 .restore(uid, now)
-                .map(|_| a.redo.push(Undo::Created { uid: uid.clone() })),
+                .map(|()| a.redo.push(Undo::Created { uid: uid.clone() })),
         }
     };
     match r {
         Ok(()) => app.borrow_mut().toast(t("Undone"), 0, ""),
         Err(WriteError::Changed(_)) => {
             app.borrow_mut()
-                .toast(t("It changed outside, so it cannot be undone"), 1, "")
+                .toast(t("It changed outside, so it cannot be undone"), 1, "");
         }
         Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
     }
@@ -620,9 +620,9 @@ fn redo(app: &Shared) {
         Undo::Created { uid } => a.store.remove(uid, Scope::All, now),
         Undo::Moved { uid, cal } => {
             let from = a.store.item(uid).map(|i| i.cal.clone()).unwrap_or_default();
-            a.store.move_to_cal(uid, cal, now).map(|_| {
+            a.store.move_to_cal(uid, cal, now).map(|()| {
                 let uid = a.store.in_cal(uid, cal);
-                a.undo.push(Undo::Moved { uid, cal: from })
+                a.undo.push(Undo::Moved { uid, cal: from });
             })
         }
     };
@@ -1042,7 +1042,7 @@ fn popup_chose(app: &Shared, choice: &str) {
                     // Its key names the new calendar now.
                     a.sel = Some(a.store.in_cal(&id, c));
                     let uid = a.store.in_cal(&uid, c);
-                    a.push_undo(Undo::Moved { uid, cal: from })
+                    a.push_undo(Undo::Moved { uid, cal: from });
                 }
                 Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
             }
@@ -1095,8 +1095,7 @@ fn make_task(app: &Shared, id: &str) {
         let start = rid
             .as_deref()
             .and_then(|r| expand::find(&it.event, r))
-            .map(|o| o.start)
-            .unwrap_or(it.event.start);
+            .map_or(it.event.start, |o| o.start);
         let time = match start {
             Moment::At(w) => Some((w.h, w.m)),
             Moment::Day(_) => None,
@@ -1499,15 +1498,14 @@ fn quick_done(app: &Shared, ok: bool) {
             a.ui.set_quick_text(SharedString::new());
             a.ui.set_quick_secret(next.as_deref().is_some_and(|n| n.starts_with("dav-pw:")));
         }
-        match next {
-            Some(n) => open_quick(app, &n),
-            None => {
-                let mut a = app.borrow_mut();
-                a.quick_mode = "add".into();
-                a.ui.set_quick_kind("add".into());
-                a.ui.set_quick_open(false);
-                a.ui.invoke_focus_keys();
-            }
+        if let Some(n) = next {
+            open_quick(app, &n)
+        } else {
+            let mut a = app.borrow_mut();
+            a.quick_mode = "add".into();
+            a.ui.set_quick_kind("add".into());
+            a.ui.set_quick_open(false);
+            a.ui.invoke_focus_keys();
         }
         return;
     }
@@ -1531,7 +1529,9 @@ fn quick_done(app: &Shared, ok: bool) {
         return;
     }
     if mode == "search" {
-        if !ok {
+        if ok {
+            app.borrow().ui.invoke_focus_keys();
+        } else {
             let empty = app.borrow().search.is_empty();
             if empty {
                 app.borrow().ui.set_quick_open(false);
@@ -1548,8 +1548,6 @@ fn quick_done(app: &Shared, ok: bool) {
                 app.borrow().ui.set_quick_text(SharedString::new());
                 quick_edited(app, "");
             }
-        } else {
-            app.borrow().ui.invoke_focus_keys();
         }
         view::refresh_all(app);
         return;
@@ -2180,8 +2178,8 @@ fn next_choice(a: &App, key: &str) -> Option<i32> {
             3,
         ),
         "look" => cur_len(crate::platform::look::current().0, 3),
-        "week" => cur_len(if a.shared.week_start == 0 { 1 } else { 0 }, 2),
-        "h24" => cur_len(if a.shared.h24 { 0 } else { 1 }, 2),
+        "week" => cur_len(i32::from(a.shared.week_start == 0), 2),
+        "h24" => cur_len(i32::from(!a.shared.h24), 2),
         "lunar" => cur_len(a.settings.lunar, 3),
         "minutes" => cur_len(
             match a.settings.minutes {
@@ -2277,13 +2275,13 @@ fn settings_rows(app: &Shared) {
             "week",
             "Week starts on (all Glasslet apps)",
             &["Sunday", "Monday"],
-            if a.shared.week_start == 0 { 1 } else { 0 },
+            i32::from(a.shared.week_start == 0),
         ),
         group(
             "h24",
             "Clock (all Glasslet apps)",
             &["24-hour", "12-hour"],
-            if a.shared.h24 { 0 } else { 1 },
+            i32::from(!a.shared.h24),
         ),
         group(
             "lunar",
@@ -2327,7 +2325,10 @@ fn settings_rows(app: &Shared) {
     for r in ss.head(lang, now, false).into_iter().chain(ss.tail(lang)) {
         rows.push(srow(&r.id, &r.label, r.kind_code(), r.on, &r.value));
     }
-    if !platform::MOBILE {
+    if platform::MOBILE {
+        // Phone: no Todo to read yet, no window colour bar (the drawer has one too).
+        rows.retain(|r| r.id != "todos");
+    } else {
         rows.push(srow("", "", 0, false, ""));
         rows.push(srow(
             "folder",
@@ -2336,9 +2337,6 @@ fn settings_rows(app: &Shared) {
             false,
             &a.roots.day.display().to_string(),
         ));
-    } else {
-        // Phone: no Todo to read yet, no window colour bar (the drawer has one too).
-        rows.retain(|r| r.id != "todos");
     }
     if !platform::MOBILE {
         rows.retain(|r| r.id != "tint");
@@ -2432,7 +2430,7 @@ fn setting(app: &Shared, id: &str) {
             ("todos", _) => a.settings.todos = !a.settings.todos,
             ("minutes", Some(i)) => a.settings.minutes = [30, 60, 120][i.clamp(0, 2) as usize],
             ("remind", Some(i)) => {
-                a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into()
+                a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into();
             }
             ("tint", Some(i)) => {
                 drop(a);
@@ -2569,7 +2567,7 @@ fn help_rows(app: &Shared) {
     a.ui.set_help_intro(t("Every action has one key (two at most). Sticky keys work: press Alt or Ctrl, then the key.").into());
 }
 
-/// The suite's About page (glasslet_shell::about).
+/// The suite's About page (`glasslet_shell::about`).
 fn about_rows(app: &Shared) {
     let rows: Vec<DocRow> = glasslet_shell::about::page(
         "Glasslet Day",
@@ -2817,7 +2815,7 @@ fn inbox(app: &Shared) {
             w @ ("fullscreen" | "maximize") => {
                 show(app);
                 let kind = if w == "maximize" { Big::Max } else { Big::Full };
-                set_fullscreen(app, v.get("on").and_then(|x| x.as_bool()), kind);
+                set_fullscreen(app, v.get("on").and_then(serde_json::Value::as_bool), kind);
             }
             "open" => {
                 show(app);
@@ -2871,7 +2869,7 @@ fn inbox(app: &Shared) {
                         .map(Moment::At)
                         .or_else(|| x.get(..10).and_then(Date::parse).map(Moment::Day))
                 };
-                let all_day = v.get("all_day").and_then(|x| x.as_bool()) == Some(true);
+                let all_day = v.get("all_day").and_then(serde_json::Value::as_bool) == Some(true);
                 let start = parse_m(&at).map(|m| if all_day { Moment::Day(m.date()) } else { m });
                 let start = start.unwrap_or_else(|| Moment::Day(app.borrow().cursor));
                 // `end` is inclusive for days (CONTRACT §10.4); `for` is minutes or "1h".
@@ -2882,8 +2880,7 @@ fn inbox(app: &Shared) {
                 let end = end.or_else(|| {
                     let f = v.get("for").map(|x| {
                         x.as_i64()
-                            .map(|n| n.to_string())
-                            .unwrap_or_else(|| x.as_str().unwrap_or("").to_string())
+                            .map_or_else(|| x.as_str().unwrap_or("").to_string(), |n| n.to_string())
                     })?;
                     let mins = quick::minutes(&f)?;
                     Some(match start {
@@ -3181,7 +3178,7 @@ fn cell_pressed(app: &Shared, i: i32) {
 }
 
 /// The window crossed 600 dp (a fold, a turn, a split window) or just got
-/// its size: the views follow DayWindow's `mobile` (the phone's layout or
+/// its size: the views follow `DayWindow`'s `mobile` (the phone's layout or
 /// the desktop's). Only Android ever changes it.
 fn layout_sync(app: &Shared) {
     let phone = app.borrow().ui.get_mobile();
@@ -3285,27 +3282,27 @@ fn wire(app: &Shared) {
         cell_pressed(&app, i);
     });
     on!(on_month_press, |app, x, y, ox, oy, cw, ch, moving| {
-        pointer::month_press(&app, x, y, ox, oy, cw, ch, moving)
+        pointer::month_press(&app, x, y, ox, oy, cw, ch, moving);
     });
     on!(on_month_drag, |app, x, y| {
-        pointer::month_drag(&app, x, y)
+        pointer::month_drag(&app, x, y);
     });
     on!(on_month_release, |app, x, y, ok| {
-        pointer::month_release(&app, x, y, ok)
+        pointer::month_release(&app, x, y, ok);
     });
     on!(on_grid_press, |app, w, id, x, y, ox, oy, cw, top| {
-        pointer::grid_press(&app, &w, &id, x, y, ox, oy, cw, top)
+        pointer::grid_press(&app, &w, &id, x, y, ox, oy, cw, top);
     });
     on!(on_grid_drag, |app, x, y| { pointer::grid_drag(&app, x, y) });
     on_ret!(on_card_press, false, |app, x, y| {
         pointer::card_press(&app, x, y)
     });
     on!(on_grid_release, |app, x, y, ok| {
-        pointer::grid_release(&app, x, y, ok)
+        pointer::grid_release(&app, x, y, ok);
     });
     on!(on_qc_act, |app, a0| { pointer::qc_act(&app, &a0) });
     on!(on_ev_act, |app, a0, x, y| {
-        pointer::ev_act(&app, &a0, x, y)
+        pointer::ev_act(&app, &a0, x, y);
     });
     on!(on_cell_menu, |app, i, x, y| {
         let grid = {
@@ -3361,19 +3358,16 @@ fn wire(app: &Shared) {
         event_menu(&app, &id, Some((x, y)));
     });
     on!(on_grid_act, |app, act, id| {
-        match act.as_str() {
-            "pick" => {
-                {
-                    let mut a = app.borrow_mut();
-                    a.sel = Some(id.to_string());
-                    a.slot_shown = false;
-                }
-                view::refresh_grid(&app);
+        if act.as_str() == "pick" {
+            {
+                let mut a = app.borrow_mut();
+                a.sel = Some(id.to_string());
+                a.slot_shown = false;
             }
-            _ => {
-                app.borrow_mut().sel = Some(id.to_string());
-                open_selected(&app);
-            }
+            view::refresh_grid(&app);
+        } else {
+            app.borrow_mut().sel = Some(id.to_string());
+            open_selected(&app);
         }
     });
     on!(on_grid_menu, |app, id, x, y| {
@@ -3580,9 +3574,9 @@ fn wire(app: &Shared) {
                 app.borrow().ui.set_dp_open(false);
                 let sheet = app.borrow().draft.open;
                 if sheet {
-                    app.borrow().ui.invoke_focus_sheet()
+                    app.borrow().ui.invoke_focus_sheet();
                 } else {
-                    app.borrow().ui.invoke_focus_keys()
+                    app.borrow().ui.invoke_focus_keys();
                 }
             }
             _ => {}
@@ -3775,16 +3769,15 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     // One Day per PC: a second start hands over its request and ends.
     // Android runs one activity itself; a lock left by the last run (Back
     // keeps the process) would only end this one.
-    let _lock = match if platform::MOBILE {
+    let _lock = if let Ok(l) = if platform::MOBILE {
         Ok(None)
     } else {
         glasslet_shell::instance::acquire(&roots.state)
     } {
-        Ok(l) => l,
-        Err(glasslet_shell::instance::Busy) => {
-            let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
-            return Ok(());
-        }
+        l
+    } else {
+        let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
+        return Ok(());
     };
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
     let config = config_root.join("day");

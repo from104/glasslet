@@ -521,7 +521,10 @@ pub fn follow(old: &str, new: &str, at: usize) -> usize {
             .map(|(x, _)| x.len_utf8())
             .sum()
     };
-    let at = at.min(old.len());
+    let mut at = at.min(old.len());
+    while !old.is_char_boundary(at) {
+        at -= 1;
+    }
     let head = same(&mut old.chars().zip(new.chars()));
     if at <= head {
         return at;
@@ -856,6 +859,7 @@ mod tests {
             ("하나", "CLI\n하나", 6, 10),
             ("a 하 b", "a 한 b", 5, 5),
             ("one two", "one", 7, 3),
+            ("하나", "하나\nCLI", 4, 3),
         ] {
             assert_eq!(follow(old, new, at), want, "{old:?} {new:?}");
         }

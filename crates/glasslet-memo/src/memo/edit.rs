@@ -128,7 +128,8 @@ pub fn take_text(ui: &MemoUi, text: &str) {
     } else {
         to_index(ui.invoke_cursor().max(0))
     };
-    let typing = ui.invoke_is_focused() && (live || ui.get_source_shown());
+    // Not while a menu or a button has the keys: they stay there.
+    let typing = ui.get_typing();
     ui.set_source(text.into());
     ui.set_edit_line(-1);
     live_relines(ui);

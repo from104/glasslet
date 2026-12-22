@@ -576,6 +576,12 @@ impl MemoUi {
             MemoUi::Frame(f) => f.outs().line_anchor,
         }
     }
+    pub fn get_typing(&self) -> bool {
+        match self {
+            MemoUi::Window(w) => w.get_typing(),
+            MemoUi::Frame(f) => f.outs().typing,
+        }
+    }
     pub fn get_line_cursor(&self) -> i32 {
         match self {
             MemoUi::Window(w) => w.get_line_cursor(),

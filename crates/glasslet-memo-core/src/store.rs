@@ -117,6 +117,8 @@ pub struct Store {
     /// A write on the writing thread, and what came of the last one.
     saving: Option<Saving>,
     placing: Option<Placing>,
+    /// `placed` found a board changed by someone else.
+    relaid: bool,
     saved: Option<(String, io::Result<bool>)>,
 }
 
@@ -252,14 +254,27 @@ struct Saving {
     done: Receiver<io::Result<Option<(u64, u64)>>>,
 }
 
-/// A new memo's card on its way into its board's file, and that file's new
-/// stamp (`None`: someone else changed it, nothing written).
+/// A new memo's card on its way into its board's file: that file's stamp
+/// before and after.
 #[derive(Debug)]
 struct Placing {
     folder: String,
-    name: String,
-    card: Card,
-    done: Receiver<io::Result<Option<(u64, u64)>>>,
+    done: Receiver<io::Result<Placed>>,
+}
+
+type Placed = ((u64, u64), (u64, u64));
+
+/// Puts a card in the board file as it is on the disk now, so whatever
+/// someone else wrote there stays.
+fn place(root: &Path, file: &Path, name: String, card: Card) -> io::Result<Placed> {
+    let _lock = crate::write_lock(root)?;
+    let before = file_stamp(file);
+    let mut board = std::fs::read_to_string(file)
+        .map(|t| Board::parse(&t))
+        .unwrap_or_default();
+    board.cards.insert(name, card);
+    crate::write_atomic(file, &board.to_json())?;
+    Ok((before, file_stamp(file)))
 }
 
 /// Writes `text` over the memo `was`, unless the file is another one by now:
@@ -294,6 +309,7 @@ impl Store {
             touched: std::time::Instant::now(),
             saving: None,
             placing: None,
+            relaid: false,
             saved: None,
         };
         s.scan();
@@ -529,32 +545,16 @@ impl Store {
 
     /// Puts a new memo's card in its board, the file written later.
     fn place_later(&mut self, path: &str, card: Card) {
-        self.placed(true);
         let folder = parent_of(path).to_string();
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
         let board = self.board_mut(&folder);
         board.cards.insert(name.clone(), card.clone());
-        let text = board.to_json();
         let (root, file) = (self.root.clone(), self.board_file(&folder));
-        let was = self.layout_stamps.get(&folder).copied();
         let (tell, done) = channel();
-        self.placing = Some(Placing {
-            folder,
-            name,
-            card,
-            done,
-        });
+        self.placing = Some(Placing { folder, done });
         self.touched = std::time::Instant::now();
         glasslet_shell::later::run(&file.clone(), move || {
-            let write = || {
-                let _lock = crate::write_lock(&root)?;
-                if was != Some(file_stamp(&file)) {
-                    return Ok(None);
-                }
-                crate::write_atomic(&file, &text)?;
-                Ok(Some(file_stamp(&file)))
-            };
-            let _ = tell.send(write());
+            let _ = tell.send(place(&root, &file, name, card));
         });
     }
 
@@ -573,18 +573,16 @@ impl Store {
             }
         };
         self.touched = std::time::Instant::now();
-        if let Ok(Ok(Some(st))) = r {
-            self.layout_stamps.insert(p.folder, st);
-            return;
+        // Not written: the card stays in memory, for the board's next save.
+        let Ok(Ok((before, after))) = r else { return };
+        if self.layout_stamps.get(&p.folder) == Some(&before) {
+            self.layout_stamps.insert(p.folder, after);
+        } else {
+            // Someone else had changed the file: read again.
+            self.layouts.remove(&p.folder);
+            self.layout_stamps.remove(&p.folder);
+            self.relaid = true;
         }
-        // Changed by someone else meanwhile (or not written): the card goes
-        // on top of what is there now.
-        self.layouts.remove(&p.folder);
-        self.board_mut(&p.folder)
-            .cards
-            .entry(p.name)
-            .or_insert(p.card);
-        let _ = self.save_board(&p.folder);
     }
 
     /// [`Store::create`] made at `at_ms` (an import keeps a note's own
@@ -1955,6 +1953,17 @@ impl Store {
     ///
     /// Never in practice: the layout is inserted just before it is read back.
     pub fn board_mut(&mut self, folder: &str) -> &mut Board {
+        self.placed(true);
+        self.layout(folder)
+    }
+
+    /// A board's layout, to look at only: a new card still being written is
+    /// not waited for.
+    pub fn board(&mut self, folder: &str) -> &Board {
+        self.layout(folder)
+    }
+
+    fn layout(&mut self, folder: &str) -> &mut Board {
         self.placed(false);
         // Changed on disk since (a sync, the CLI): read it again first, so
         // a change here lands on top of theirs instead of undoing it. While
@@ -1992,7 +2001,7 @@ impl Store {
             .map(|m| m.name().to_string())
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-        if self.board_mut(folder).sync(&refs, tint) {
+        if self.layout(folder).sync(&refs, tint) {
             self.save_board(folder)?;
         }
         Ok(())
@@ -2018,7 +2027,7 @@ impl Store {
             self.layouts.remove(f);
             self.layout_stamps.remove(f);
         }
-        !stale.is_empty()
+        std::mem::take(&mut self.relaid) || !stale.is_empty()
     }
 
     /// Write a board's layout file from the layout in memory.
@@ -2046,7 +2055,7 @@ impl Store {
     pub fn card(&mut self, path: &str) -> Option<Card> {
         let folder = parent_of(path).to_string();
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
-        self.board_mut(&folder).cards.get(&name).cloned()
+        self.layout(&folder).cards.get(&name).cloned()
     }
 
     /// Change a memo's card (made at a free place when missing) and save.

@@ -268,7 +268,7 @@ pub fn refresh_board(app: &Shared, id: i32) {
         ui.set_board_lock_stage(0);
     }
     // The board's own colour: a memo tint (autumn when none is set).
-    let bg = a.store.board_mut(&folder).bg_tint();
+    let bg = a.store.board(&folder).bg_tint();
     let tint = a.tint_of(bg);
     if ui.get_tint() != tint {
         ui.set_tint(tint);

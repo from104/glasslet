@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Development: versions of dependencies shared by several crates are set in the root `[workspace.dependencies]`. Dependencies updated (jiff 1.1, windows-sys 0.61, ureq 3.6 and others), unused ones removed. CI runs `cargo deny` (security advisories, licenses, sources; `deny.toml`); `tools/deny.sh` runs it locally. The stated Rust version is now 1.95, which Slint 1.19 needs.
+- Development: clippy `pedantic` is on in every crate and Android workspace, with zero warnings. Number conversions live in the new crate `glasslet-num`. The big `main.rs` files of Memo, Todo, Calc and Day are split into modules by feature.
 
 ## [0.4.5] 2026-12-20
 

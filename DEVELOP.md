@@ -86,6 +86,7 @@ crates/
     src/update.rs           하루 한 번 업데이트 확인과 그 대화상자
     ui/                     시계판, 탭, 시트 (Slint)
   glasslet-shell/           스위트 앱 모두가 쓰는 부분, Slint 마크업 없음
+  glasslet-num/             숫자 변환(`to_int` 포화, `to_index`, `to_f32`, `to_f64`). `as` 대신 쓴다
     src/lib.rs              디스플레이 서버 선택(XWayland), open_url
     src/window.rs           KDE 블러, X11 화면 유지, 크기 제한, 위치, Windows 실시간 크기 조절
     src/drag.rs             테두리 없는 창을 유리를 끌어 옮기기
@@ -209,6 +210,7 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 빌드에는 경고가 하나도 없다: rustc, clippy, Cargo 매니페스트 린트, Slint 컴파일러 모두, Linux(Qt)와 Windows check(`--target x86_64-pc-windows-gnu`), 안드로이드 작업 공간 하나하나(`mobile/*/rust`)에서. 이대로 지키고, `#[allow]`로 덮지 말고 원인을 고친다.
 
 - 앱 하나씩도 본다(`cargo check -p glasslet-day --all-targets`): `--workspace`는 기능(feature)을 합치므로 앱 단독 빌드의 경고를 가릴 수 있다.
+- clippy는 `pedantic`까지 켠다(루트 `Cargo.toml`의 `[workspace.lints]`, 안드로이드 매니페스트마다 같은 설정). 숫자 `as` 변환은 `glasslet-num`으로 쓴다. 저장 파일의 키는 필드 이름과 따로 적으므로 설정 구조체를 묶어도 형식은 그대로다.
 - 안드로이드: `mobile/<앱>/rust`에서 `cargo ndk -t arm64-v8a -P 30 check --all-targets`(와 `clippy`). `build.sh`처럼 `JAVA_HOME`(21)과 `ANDROID_JAR`가 있어야 하고, `cargo ndk`는 `--message-format`을 받지 않는다.
 - `glasslet-ui`는 빌드 스크립트가 `ui_dir()`을 부르는 **build-dependency**다. Cargo의 `unused_dependencies` 린트는 `links`/`DEP_*` 변수 읽기를 못 보므로, 예전 방식은 안 쓰는 의존성으로 잡혔다.
 - 고친 코드는 모든 대상에서 빌드돼야 한다: 안드로이드와 함께 쓰는 코드는 폰 대역 타입(`mobile/shared/rust/src/desktop.rs`, Calc `platform.rs`의 `Clipboard`)을 본다. 필드가 있는 타입의 대역은 중괄호 구조체(`pub struct Mover {}`)라서 `Mover::default()`가 양쪽에서 맞다. 안드로이드에서 `clippy --fix`가 이것을 단위 구조체로 바꿔 Windows 빌드를 깬 적이 있다.

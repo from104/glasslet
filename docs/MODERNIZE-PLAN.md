@@ -37,3 +37,12 @@ UNIM 현대화(from104/unim PR 60 이후)와 같은 항목을 Glasslet에 적용
 - `cargo test --workspace`, `tools/warnings.sh`(Linux·Windows check·Android), `tools/deny.sh`.
 - 격리 세션(`tools/iso/iso.sh`)에서 다섯 앱을 띄워 화면을 확인한다.
 - agy 교차 검증 뒤 devel에 병합한다.
+
+## 결과 (2026-12-22)
+
+- `main.rs` 줄 수: Memo 8,621 → 758, Todo 4,607 → 435, Calc 4,202 → 179, Day 4,111 → 444. 코어 크레이트의 큰 파일(`gtasks/mirror.rs`, 각 `store.rs` 등 2,000줄대)은 나누지 않았다.
+- `tools/warnings.sh`: Linux, Windows(`x86_64-pc-windows-gnu`), Android 여섯 작업 공간에서 0. `tools/deny.sh` 통과.
+- `cargo test --workspace` 729건 통과.
+- 0.4.5와 새 판의 `glasslet-cli`에 같은 명령 묶음을 같은 데이터로 실행: 출력·종료 코드·저장 파일 225건 비교, 내장 Google 클라이언트 유무(로컬 빌드에는 없음)로 달라지는 6건 말고는 같다.
+- agy 교차 검증: 본문이 바뀐 함수를 20묶음으로 나누어 검토. 고친 것은 RRULE 오류 문구 하나와 Calc 창 복원의 `RefCell` 빌림 하나.
+- 확인하지 않은 것: Windows와 Android 실기기에서의 실행, 실제 Google 계정 동기화.

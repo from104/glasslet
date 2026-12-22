@@ -20,6 +20,7 @@ Glasslet의 주요 변경 사항 기록.
 
 ### 변경
 - 개발: 여러 크레이트가 함께 쓰는 의존성 버전을 루트 `[workspace.dependencies]`에서 정함. 의존성 올림(jiff 1.1, windows-sys 0.61, ureq 3.6 등), 쓰지 않는 의존성 제거. CI가 `cargo deny`(보안 권고·라이선스·출처, `deny.toml`)를 실행하며 로컬은 `tools/deny.sh`. 필요한 Rust 버전 표기를 Slint 1.19의 요구대로 1.95로 고침.
+- 개발: clippy `pedantic`을 모든 크레이트와 안드로이드 작업 공간에서 켜고 경고 0으로 정리. 숫자 변환을 새 크레이트 `glasslet-num`으로 모음. Memo·Todo·Calc·Day의 큰 `main.rs`를 기능별 모듈로 분할.
 
 ## [0.4.5] 2026-12-20
 

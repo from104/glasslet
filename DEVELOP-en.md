@@ -86,6 +86,7 @@ crates/
     src/update.rs           the daily update check and its dialog
     ui/                     the face, tabs, sheets (Slint)
   glasslet-shell/           shared by every Suite app, no Slint markup
+  glasslet-num/             number conversions (`to_int` saturates, `to_index`, `to_f32`, `to_f64`), used instead of `as`
     src/lib.rs              display server choice (XWayland), open_url
     src/window.rs           KDE blur, X11 frame keeping, size limits, position, Windows live resize
     src/drag.rs             moving a frameless window by a drag on its glass
@@ -209,6 +210,7 @@ Import accepts a QCalc or Glasslet CSV or JSON, as text, as a path, or as a `fil
 The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint compiler, on Linux (Qt), the Windows check (`--target x86_64-pc-windows-gnu`) and each Android workspace (`mobile/*/rust`). Keep it so, and fix the cause rather than adding `#[allow]`.
 
 - Check each app on its own too (`cargo check -p glasslet-day --all-targets`): `--workspace` unifies features, so it can hide a warning an app's own build has.
+- clippy runs with `pedantic` (`[workspace.lints]` in the root `Cargo.toml`, the same in each Android manifest). Numbers convert through `glasslet-num`, not `as`. Saved files name their keys apart from the fields, so grouping a settings struct leaves the format as it was.
 - Android: `cargo ndk -t arm64-v8a -P 30 check --all-targets` (and `clippy`) in `mobile/<app>/rust` needs `JAVA_HOME` (21) and `ANDROID_JAR` set as in `build.sh`; `cargo ndk` rejects `--message-format`.
 - `glasslet-ui` is a **build-dependency** whose `ui_dir()` the build script calls. Cargo's `unused_dependencies` lint cannot see a `links`/`DEP_*` variable read, so that older way was reported as unused.
 - A fix must build on every target: code shared with Android sees the phone's stand-in types (`mobile/shared/rust/src/desktop.rs`, `Clipboard` in Calc's `platform.rs`). Stand-ins for types with fields are braced (`pub struct Mover {}`) so `Mover::default()` is right on both; `clippy --fix` on Android once rewrote it to a unit literal that broke Windows.

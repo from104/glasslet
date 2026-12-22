@@ -9,8 +9,13 @@ pub mod java;
 pub mod look;
 pub mod reminders;
 
+// For its `tzdb-concatenated` feature (Cargo.toml).
+use jiff as _;
 use slint::android::AndroidApp;
 use std::sync::RwLock;
+
+// The environment is set once per process (`init`).
+static ENV: std::sync::Once = std::sync::Once::new();
 
 // Replaced on every `init`: Back ends the activity but keeps the process,
 // and `android_main` runs again with a new activity.
@@ -19,7 +24,8 @@ static APP: RwLock<Option<AndroidApp>> = RwLock::new(None);
 /// Phone text size against the desktop's.
 pub const TEXT_SCALE: f32 = 1.3;
 
-/// The text scale `init` set: TEXT_SCALE times the phone's font size.
+/// The text scale `init` set: `TEXT_SCALE` times the phone's font size.
+#[must_use]
 pub fn text_scale() -> f32 {
     i_slint_core::window::glasslet_text_scale()
 }
@@ -31,15 +37,18 @@ pub fn keep_font_size(family: &'static str) {
 }
 
 pub fn init(app: &AndroidApp) {
-    *APP.write().unwrap_or_else(|e| e.into_inner()) = Some(app.clone());
+    *APP.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(app.clone());
     // 기현님 (A35): the desktop sizes read small on a phone; text 1.3×,
     // the layout as it is (vendor/slint-android patch). The phone's own font
     // size multiplies it (read when the app starts; 0.85 to 2.0 on Android 14).
-    let fs = java::font_scale().filter(|f| f.is_finite()).unwrap_or(1.0).clamp(0.85, 2.0);
+    let fs = java::font_scale()
+        .filter(|f| f.is_finite())
+        .unwrap_or(1.0)
+        .clamp(0.85, 2.0);
     i_slint_core::window::glasslet_set_text_scale(TEXT_SCALE * fs);
     // The environment once per process, on the first run: a later run (Back
     // keeps the process) may have threads of the last one still reading it.
-    static ENV: std::sync::Once = std::sync::Once::new();
     ENV.call_once(|| {
         // SAFETY: the first android_main, before this app starts any thread.
         // Java's threads do not read these variables.
@@ -63,7 +72,8 @@ pub fn init(app: &AndroidApp) {
 /// Call when `android_main` ends: the activity is gone, and Java calls made
 /// after that (a late thread) must find none rather than a deleted reference.
 pub fn finish() {
-    *APP.write().unwrap_or_else(|e| e.into_inner()) = None;
+    *APP.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     // A new activity hands its reminders over again (agy Todo #2c).
     reminders::forget();
 }
@@ -80,10 +90,13 @@ pub fn on_leave(f: impl Fn() + 'static) {
 }
 
 pub fn app() -> Option<AndroidApp> {
-    APP.read().unwrap_or_else(|e| e.into_inner()).clone()
+    APP.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 /// The app's language from the system ("ko", "en", …).
+#[must_use]
 pub fn language() -> Option<String> {
     app()?.config().language()
 }
@@ -91,6 +104,7 @@ pub fn language() -> Option<String> {
 /// The phone is in its dark theme (None before `init`). Asks Java: the
 /// native configuration android-activity keeps does not follow a theme
 /// change while the app runs.
+#[must_use]
 pub fn system_dark() -> Option<bool> {
     java::is_night()
 }

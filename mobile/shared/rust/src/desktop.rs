@@ -1,9 +1,11 @@
-//! The desktop window calls the Glasslet apps make (glasslet_shell::window,
+//! The desktop window calls the Glasslet apps make (`glasslet_shell::window`,
 //! native, drag), as a phone answers them: one full-screen window, nothing
 //! to move, place, resize or keep on top. Same names and signatures, so an
 //! app's code builds for both through its platform.rs.
 
 pub mod window {
+    use glasslet_num::to_int;
+
     pub fn select_renderer() {}
     pub fn kde_blur_behind(_w: &slint::Window) {}
     pub fn x11_keep_contents(_w: &slint::Window) {}
@@ -13,7 +15,7 @@ pub mod window {
     /// The window's size; no place on a phone.
     pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
         let s = window.size().to_logical(window.scale_factor());
-        ((s.width as u32, s.height as u32), None)
+        ((to_int(s.width), to_int(s.height)), None)
     }
 
     pub fn monitor_place(_window: &slint::Window) -> Option<(String, (f64, f64))> {
@@ -36,7 +38,7 @@ pub mod window {
 }
 
 pub mod native {
-    /// The same events as glasslet_shell::native; a phone sends none.
+    /// The same events as `glasslet_shell::native`; a phone sends none.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub enum Event {
         Focused(bool),
@@ -54,7 +56,7 @@ pub mod native {
     }
 
     pub fn scale_factor(window: &slint::Window) -> f64 {
-        window.scale_factor() as f64
+        f64::from(window.scale_factor())
     }
 
     pub fn outer_size(window: &slint::Window) -> (u32, u32) {
@@ -107,11 +109,13 @@ pub mod drag {
         ) {
         }
         pub fn resize_within(&self, _window: &slint::Window, _r: Resize) {}
+        #[must_use]
         pub fn target(&self) -> Option<(i32, i32)> {
             None
         }
     }
 
+    #[must_use]
     pub fn clamp_into(
         r: (i32, i32, u32, u32),
         _bounds: Option<(i32, i32, u32, u32)>,
@@ -132,9 +136,9 @@ pub mod drag {
     pub fn place(_window: &slint::Window, _x: i32, _y: i32) {}
 }
 
-/// glasslet_shell::desktop: notifications and the tray. A phone app posts
+/// `glasslet_shell::desktop`: notifications and the tray. A phone app posts
 /// its own notifications (the app's Java side); here they are nothing.
-pub mod desktop {
+pub mod notices {
     use std::sync::mpsc::Sender;
 
     #[derive(Clone, Debug)]
@@ -157,6 +161,7 @@ pub mod desktop {
     pub fn close(_tag: &str) {}
 
     /// No tray on a phone.
+    #[must_use]
     pub fn tray_host() -> bool {
         false
     }

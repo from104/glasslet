@@ -35,6 +35,8 @@ pub struct Writing {
     prefs: Prefs,
     csv: String,
     records: Vec<Record>,
+    /// The rates were among them.
+    rates: bool,
 }
 
 fn put(file: Option<(PathBuf, String)>) -> Wrote {
@@ -291,6 +293,7 @@ impl App {
                 prefs: self.prefs.clone(),
                 csv: final_csv,
                 records: self.calc.records().to_vec(),
+                rates: rates_file.is_some(),
             });
             let write = move || {
                 let wrote = [put(settings_file), put(history_file), put(rates_file)];
@@ -325,8 +328,9 @@ impl App {
                 r => r.ok(),
             }
         };
-        // The thread ended without a word: write everything again.
-        let [settings, history, rates] = wrote.unwrap_or([Some(Err(())); 3]);
+        // The thread ended without a word: what it had is written again.
+        let [settings, history, rates] =
+            wrote.unwrap_or([Some(Err(())), Some(Err(())), w.rates.then_some(Err(()))]);
         match settings {
             Some(Ok(t)) => {
                 self.saved.0 = w.settings;
@@ -555,6 +559,7 @@ mod tests {
             prefs: a.prefs.clone(),
             csv: String::new(),
             records: Vec::new(),
+            rates: false,
         });
         a.prefs.tint = 2;
         a.save();

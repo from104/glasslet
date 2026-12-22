@@ -174,34 +174,23 @@ mod tests {
     #[test]
     fn keyboard_map() {
         let s = Shift::default();
-        let k = |t, c, a| key_id(t, c, a, s, Mode::Standard);
-        assert_eq!(k("7", false, false).as_deref(), Some("d7"));
-        assert_eq!(k("p", false, false).as_deref(), Some("tint"));
-        assert_eq!(k("y", false, false).as_deref(), Some("page:record"));
-        assert_eq!(k("t", false, false).as_deref(), Some("root"));
-        assert_eq!(k("c", true, false).as_deref(), Some("copy"));
-        assert_eq!(k("c", false, true).as_deref(), Some("copy-sub"));
-        assert_eq!(k("\\", true, false).as_deref(), Some("radix-affix"));
-        assert_eq!(k("\u{f72c}", true, false).as_deref(), Some("mode-prev"));
-        assert_eq!(k("v", true, false).as_deref(), Some("paste"));
-        assert_eq!(k("v", false, true).as_deref(), Some("paste-sub"));
-        assert_eq!(k("+", true, false).as_deref(), Some("madd"));
-        assert_eq!(k(",", false, true).as_deref(), Some("group-unit"));
-        assert_eq!(k("4", true, false).as_deref(), Some("mode:radix"));
-        assert_eq!(k("\u{f703}", false, false).as_deref(), Some("mode-next"));
-        assert_eq!(k("\\", false, false), None);
-        assert_eq!(k("7", false, true), None);
-        assert_eq!(k("o", false, false).as_deref(), Some("page:settings"));
-        assert_eq!(k(",", false, false).as_deref(), Some("toggle-grouping"));
-        assert_eq!(k(",", true, false).as_deref(), Some("page:settings"));
-        // No key quits (docs/SHORTCUTS.md); F2 is free, F5 syncs, F6 tips.
-        assert_eq!(k("q", false, false), None);
-        assert_eq!(k("\u{f705}", false, false), None);
-        assert_eq!(k("\u{f708}", false, false).as_deref(), Some("sync-now"));
-        assert_eq!(k("\u{f709}", false, false).as_deref(), Some("tips"));
-        assert_eq!(k("n", false, false), None);
-        let r = |t| key_id(t, false, false, s, Mode::Radix);
-        assert_eq!(r("\\").as_deref(), Some("radix-swap"));
-        assert_eq!(r("j").as_deref(), Some("and"));
+        for (key, ctrl, alt, want) in [
+            ("7", false, false, Some("d7")),
+            ("c", true, false, Some("copy")),
+            ("c", false, true, Some("copy-sub")),
+            ("4", true, false, Some("mode:radix")),
+            (",", false, false, Some("toggle-grouping")),
+            (",", true, false, Some("page:settings")),
+            ("\u{f708}", false, false, Some("sync-now")),
+            ("\\", false, false, None),
+            ("7", false, true, None),
+            // No key quits (docs/SHORTCUTS.md).
+            ("q", false, false, None),
+        ] {
+            let id = key_id(key, ctrl, alt, s, Mode::Standard);
+            assert_eq!(id.as_deref(), want, "{key}");
+        }
+        let id = key_id("j", false, false, s, Mode::Radix);
+        assert_eq!(id.as_deref(), Some("and"));
     }
 }

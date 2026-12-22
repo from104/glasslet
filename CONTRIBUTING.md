@@ -36,7 +36,7 @@ Glasslet은 장애가 있는 사람이 화면 낭독기, 스위치 등으로 쓴
 
 - 누를 수 있는 모든 요소에 `accessible-role`과 `accessible-label`을 달고, 눌리는 것에는 `accessible-action-default`도 단다. 키는 글자 모양이 아니라 기능을 읽는다(`keys.rs`의 `spoken`).
 - 저절로 바뀌는 결과는 라이브 리전이다. 계산 결과와 토스트에 `accessible-live-region`을 쓴다.
-- 모든 기능은 키보드로 되어야 하고, 조합키보다 한 키를 쓴다. 있는 단축키를 깨지 않고 `tests/shift_layer.rs`에 테스트를 더한다.
+- 모든 기능은 키보드로 되어야 하고, 조합키보다 한 키를 쓴다. 있는 단축키를 깨지 않고 테스트를 더한다(Calc의 키보드 글자는 `crates/glasslet-calc-core/src/keys.rs`).
 - 대화상자는 열릴 때 키보드 포커스를 가져가고 닫힐 때 돌려준다. `Esc`로 닫힌다.
 - 움직임은 설정 → 화면 전환을 따른다. 애니메이션은 창의 `fade`/`motion` 값을 써서 끄면 멈춘다.
 - 모든 색조에서 대비를 확인한다. 고대비 포함.

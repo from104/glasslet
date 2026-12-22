@@ -358,78 +358,48 @@ impl<'t> Drive<'t> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::Resp;
-    use std::cell::RefCell;
+    use crate::http::tests::Fake;
 
-    struct Fake {
-        seen: RefCell<Vec<(String, String, String)>>,
-    }
-
-    impl Transport for Fake {
-        fn send(
-            &self,
-            method: &str,
-            url: &str,
-            headers: &[(String, String)],
-            body: Option<&str>,
-        ) -> Result<Resp, NetError> {
-            let ct = headers
-                .iter()
-                .find(|h| h.0 == "Content-Type")
-                .map(|h| h.1.clone())
-                .unwrap_or_default();
-            self.seen.borrow_mut().push((
-                method.into(),
-                url.into(),
-                format!("{ct}\n{}", body.unwrap_or("")),
-            ));
-            let body = if url.contains("oauth2") {
-                r#"{"access_token":"A","expires_in":3600}"#.to_string()
-            } else if url.contains("pageToken=p2") {
-                r#"{"files":[{"id":"2","name":"b.md","md5Checksum":"x"}]}"#.to_string()
-            } else if url.contains("/drive/v3/files?") && !url.contains("upload") {
-                r#"{"nextPageToken":"p2","files":[{"id":"1","name":"업무/a.md","md5Checksum":"y","appProperties":{"k":"memo"}}]}"#.to_string()
-            } else if url.contains("/x?") {
-                return Ok(Resp { status: 403, body: r#"{"error":{"message":"Quota exceeded","errors":[{"reason":"userRateLimitExceeded"}]}}"#.into(), ..Resp::default() });
-            } else {
-                r#"{"id":"9","name":"n.md","md5Checksum":"z"}"#.to_string()
-            };
-            Ok(Resp {
-                status: 200,
-                body,
-                ..Resp::default()
-            })
+    fn answer(url: &str) -> (u16, &'static str) {
+        if url.contains("oauth2") {
+            (200, r#"{"access_token":"A","expires_in":3600}"#)
+        } else if url.contains("pageToken=p2") {
+            (200, r#"{"files":[{"id":"2","name":"b.md"}]}"#)
+        } else if url.contains("/x?") {
+            (
+                403,
+                r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#,
+            )
+        } else if url.contains("upload") || url.contains("/9?") {
+            (200, r#"{"id":"9","name":"n.md"}"#)
+        } else {
+            let k = r#"{"nextPageToken":"p2","files":[{"id":"1","name":"업무/a.md","appProperties":{"k":"memo"}}]}"#;
+            (200, k)
         }
-    }
-
-    fn client() -> Client {
-        Client::parse(r#"{"installed":{"client_id":"c","client_secret":"s"}}"#).unwrap()
     }
 
     #[test]
     fn lists_every_page_and_sends_multipart() {
         let f = Fake {
-            seen: RefCell::new(vec![]),
+            answer,
+            sent: std::cell::RefCell::default(),
         };
-        let mut d = Drive::new(&f, client(), "R", 0);
+        let c = Client::parse(r#"{"installed":{"client_id":"c","client_secret":"s"}}"#).unwrap();
+        let mut d = Drive::new(&f, c, "R", 0);
         let files = d.list().unwrap();
         assert_eq!(files.len(), 2);
-        assert_eq!(files[0].name, "업무/a.md");
-        assert_eq!(files[0].props.get("k").map(String::as_str), Some("memo"));
-        let mut props = BTreeMap::new();
-        props.insert("k".to_string(), "memo".to_string());
+        assert!(files[0].name == "업무/a.md" && files[0].props["k"] == "memo");
+        let props = BTreeMap::from([("k".to_string(), "memo".to_string())]);
         d.create("n.md", &props, "hello\r\n").unwrap();
-        let (m, url, body) = f.seen.borrow().last().cloned().unwrap();
-        assert_eq!(m, "POST");
-        assert!(url.contains("uploadType=multipart"));
-        assert!(body.starts_with("multipart/related; boundary=glasslet-part-"));
-        assert!(body.contains("\"parents\":[\"appDataFolder\"]") && body.contains("hello\r\n"));
-        let mut gone = BTreeMap::new();
-        gone.insert("gone".to_string(), None);
+        let gone = BTreeMap::from([("gone".to_string(), None)]);
         d.update("9", Some("m.md"), &gone, None).unwrap();
-        let (m, _, body) = f.seen.borrow().last().cloned().unwrap();
-        assert_eq!(m, "PATCH");
-        assert!(body.contains("\"gone\":null"));
+        let sent = f.sent.borrow().clone();
+        let [.., (post, url, body), (patch, _, change)] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        assert!(post == "POST" && url.contains("uploadType=multipart"));
+        assert!(body.contains("\"parents\":[\"appDataFolder\"]") && body.contains("hello\r\n"));
+        assert!(patch == "PATCH" && change.contains("\"gone\":null"));
         // A rate limit is not a lost sign-in.
         assert!(matches!(d.download("x"), Err(NetError::Status(403, _))));
     }

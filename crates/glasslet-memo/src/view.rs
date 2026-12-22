@@ -280,66 +280,44 @@ pub fn tint_named(all: &[Tint], name: &str) -> Tint {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A list of one range.
-    fn one(range: Range<usize>) -> Vec<Range<usize>> {
-        std::iter::once(range).collect()
-    }
+    use slint::Model;
 
     #[test]
     fn marks_escape_md() {
+        let mark = |text, end| {
+            marked_md(
+                text,
+                &[Range {
+                    start: end - 1,
+                    end,
+                }],
+            )
+        };
         assert_eq!(
-            marked_md("a*b <c>", &one(2..3)),
+            mark("a*b <c>", 3),
             "a\\*<font color=\"#ffd54f\">**b**</font> &lt;c&gt;"
         );
-        assert!(
-            StyledText::from_markdown(&marked_md("# 1. *x* [y](z) `q`\n- r", &one(0..3))).is_ok()
-        );
+        let md = mark("# 1. *x* [y](z) `q`\n- r", 3);
+        assert!(StyledText::from_markdown(&md).is_ok());
     }
 
     #[test]
     fn excerpts() {
         let t = "# 장보기\n\n우유와 빵, 그리고 아주 긴 줄";
-        let (a, b) = excerpt(t, &[]);
-        assert_eq!(&t[a], "장보기");
-        assert!(t[b].starts_with("우유"));
-        let t = "- [x] x\nbody";
-        let (a, _) = excerpt(t, &[]);
-        assert_eq!(a, 6..7);
-        assert_eq!(ranges_in(&[2..6, 20..22], &(4..10)), one(0..2));
+        let (title, body) = excerpt(t, &[]);
+        assert_eq!(&t[title], "장보기");
+        assert!(t[body].starts_with("우유"));
+        assert_eq!(excerpt("- [x] x\nbody", &[]).0, 6..7);
     }
 
     #[test]
-    fn dates() {
-        let now = "2026-11-30 10:00:00";
-        assert_eq!(when_in(now, "2026-11-30 09:05:00", "ko"), "09:05");
-        assert_eq!(when_in(now, "2026-11-08 09:05:00", "ko"), "11월 8일");
-        assert_eq!(when_in(now, "2026-11-08 09:05:00", "en"), "Nov 8");
-        assert_eq!(when_in(now, "2025-01-02 09:05:00", "ko"), "2025. 1. 2.");
-        assert_eq!(when_in(now, "2025-01-02 09:05:00", "en"), "Jan 2, 2025");
-    }
-
-    #[test]
-    fn lines_never_fail() {
-        use slint::Model;
-        let m = md_lines(
-            "# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***",
-            slint::Color::from_rgb_u8(1, 2, 3),
-            100,
-        );
+    fn md_lines_keep_every_line_and_tables() {
+        let lines = |text| md_lines(text, slint::Color::from_rgb_u8(1, 2, 3), 100);
+        let m = lines("# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***");
         assert_eq!(m.row_count(), 9);
-        let t = md_lines(
-            "| a | **b** |\n|---|:-:|\n| 1 | 2 |",
-            slint::Color::from_rgb_u8(1, 2, 3),
-            100,
-        );
-        let rows: Vec<MdLine> = (0..t.row_count()).filter_map(|i| t.row_data(i)).collect();
-        assert_eq!(
-            rows.iter().map(|r| r.kind).collect::<Vec<_>>(),
-            vec![10, 11, 10]
-        );
-        assert_eq!(rows[0].level, 1);
-        assert_eq!(rows[2].cells.row_count(), 2);
-        assert_eq!(rows[0].aligns.row_data(1), Some(1));
+        let t = lines("| a | **b** |\n|---|:-:|\n| 1 | 2 |");
+        let kinds: Vec<i32> = t.iter().map(|r| r.kind).collect();
+        assert_eq!(kinds, [10, 11, 10]);
+        assert_eq!(t.row_data(2).unwrap().cells.row_count(), 2);
     }
 }

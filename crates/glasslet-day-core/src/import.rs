@@ -113,29 +113,24 @@ pub fn import(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Roots;
+    use crate::test_util::Scratch;
 
     #[test]
     fn imports_and_keeps_newer() {
-        let base =
-            std::env::temp_dir().join(format!("glasslet-day-imp-{}", glasslet_shell::id::new()));
-        let mut s = Store::load(Roots::under(&base));
-        let cal = s.ensure_calendar("c").unwrap();
+        let mut t = Scratch::new();
         let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@google.com\nSEQUENCE:1\nSUMMARY:One\nDTSTART;TZID=Asia/Seoul:20261203T150000\nDTEND;TZID=Asia/Seoul:20261203T160000\nEND:VEVENT\nBEGIN:VEVENT\nUID:../evil\nSUMMARY:Two\nDTSTART;TZID=Custom Zone:20261204T090000\nDTEND;TZID=Custom Zone:20261204T100000\nEND:VEVENT\nBEGIN:VTODO\nUID:t\nEND:VTODO\nEND:VCALENDAR\n";
-        let r = import(&mut s, &cal, ics, 0, true).unwrap();
-        assert_eq!((r.added, r.new_ids, r.to_utc, r.skipped), (2, 1, 1, 1));
-        assert_eq!(s.items.len(), 0);
-        let r = import(&mut s, &cal, ics, 0, false).unwrap();
-        assert_eq!(r.added, 2);
-        assert!(s.items.iter().any(|i| i.event.uid == "a@google.com"));
-        assert!(
-            s.items.iter().any(
-                |i| i.event.orig_uid.as_deref() == Some("../evil") && i.event.zone == Zone::Utc
-            )
-        );
-        // Again: same SEQUENCE, kept; the local edit raised SEQUENCE, so an old file never wins.
-        let r = import(&mut s, &cal, ics, 0, false).unwrap();
-        assert_eq!((r.added, r.kept), (0, 2));
-        let _ = std::fs::remove_dir_all(base);
+        let mut run = |dry: bool| {
+            let r = import(&mut t.s, &t.cal, ics, 0, dry).unwrap();
+            (r.added, r.kept, t.s.items.len())
+        };
+        assert_eq!(run(true), (2, 0, 0));
+        assert_eq!(run(false), (2, 0, 2));
+        // Again: the same SEQUENCE is kept, so an old file never wins.
+        assert_eq!(run(false), (0, 2, 2));
+        // A UID that is no file name gets a new one; an unknown zone is UTC.
+        let odd = |i: &crate::store::Item| {
+            i.event.orig_uid.as_deref() == Some("../evil") && i.event.zone == Zone::Utc
+        };
+        assert!(t.s.items.iter().any(odd));
     }
 }

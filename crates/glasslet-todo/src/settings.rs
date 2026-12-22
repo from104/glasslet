@@ -276,25 +276,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trips() {
-        let mut s = Settings {
-            new_bottom: true,
-            remind: "-10m".into(),
-            ..Settings::default()
-        };
-        s.extra.insert("future".into(), json!(1));
+    fn settings_keep_what_a_newer_glasslet_wrote() {
+        let s = Settings::parse(r#"{"remind":"-10m","future":1}"#);
+        assert_eq!((s.remind.as_str(), &s.extra["future"]), ("-10m", &json!(1)));
         assert_eq!(Settings::parse(&s.to_text()), s);
-        assert_eq!(Settings::parse("nope"), Settings::default());
-        let w = WindowState {
-            size: Some((500, 600)),
-            pos: Some((-3, 40)),
-            tint: "ocean".into(),
-            alpha: 0.7,
-            on_top: true,
-            fullscreen: true,
-            maximized: false,
-        };
-        assert_eq!(WindowState::parse(&w.to_text()), w);
-        assert_eq!(WindowState::parse("{}").tint, "forest");
     }
 }

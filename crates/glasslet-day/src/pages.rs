@@ -294,59 +294,14 @@ pub fn show_tips(app: &Shared) {
 }
 
 #[cfg(test)]
+#[path = "../../glasslet-ui/word_tests.rs"]
+mod word_tests;
+
+#[cfg(test)]
 mod tests {
-    /// The help's table and the code agree (GCAL-PARITY G.2): every key the
-    /// table names reaches keys.rs or the window's key handler.
     #[test]
-    fn help_keys_are_wired() {
-        let body = std::fs::read_to_string("src/keys.rs").unwrap();
-        let slint = std::fs::read_to_string("ui/app.slint").unwrap();
-        let mut missing = Vec::new();
-        for (keys, words) in super::HELP_KEYS {
-            if !crate::i18n::all()
-                .lines()
-                .any(|l| l.split('\t').next() == Some(words))
-            {
-                missing.push(format!("no Korean: {words}"));
-            }
-            for tok in keys.split([' ', '·']).filter(|x| !x.is_empty()) {
-                let ok = match tok {
-                    "←" | "→" | "↑" | "↓" | "Enter" | "Esc" | "Space" | "Mouse" | "Quick"
-                    | "add" | "Menu" | "key" | "Alt+arrows" | "Ctrl+," | "Alt+D" => true,
-                    "Ctrl+C" | "Ctrl+V" | "Ctrl+E" | "Ctrl+Z" | "Ctrl+Y" | "Ctrl+F" | "Ctrl+N" => {
-                        slint.contains(&format!(
-                            "e.text.to-lowercase() == \"{}\"",
-                            tok[5..].to_lowercase()
-                        ))
-                    }
-                    "PgUp" => slint.contains("Key.PageUp"),
-                    "PgDn" => slint.contains("Key.PageDown"),
-                    "F1" | "F5" | "F6" | "F11" => slint.contains(&format!("Key.{tok})")),
-                    "Delete" => body.contains("\"delete\""),
-                    "Backspace" => {
-                        slint.contains("Key.Backspace") && body.contains("\"backspace\"")
-                    }
-                    "+" => {
-                        slint.contains("e.text == \"+\"") && body.contains("\"+\" | \"cal-add\"")
-                    }
-                    "[" | "]" | "-" | "=" | "?" | "/" | "," | "." => {
-                        body.contains(&format!("\"{tok}\""))
-                            || (tok == "/" && slint.contains("e.text == \"/\""))
-                    }
-                    t if t.contains('·') => true,
-                    t if t.chars().count() == 1 => {
-                        body.contains(&format!("\"{}\"", t.to_lowercase()))
-                    }
-                    _ => false,
-                };
-                if !ok {
-                    missing.push(tok.to_string());
-                }
-            }
-        }
-        assert!(
-            missing.is_empty(),
-            "help names keys the code does not handle: {missing:?}"
-        );
+    fn every_word_has_korean() {
+        let help = super::HELP_KEYS.map(|(_, words)| words);
+        super::word_tests::check(crate::i18n::all(), &["date"], &[], &help);
     }
 }

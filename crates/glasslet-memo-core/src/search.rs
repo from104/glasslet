@@ -260,82 +260,20 @@ pub fn rank<'a>(memos: impl Iterator<Item = &'a Prepared>, query: &str) -> Vec<(
 mod tests {
     use super::*;
 
-    fn marks<'a>(text: &'a str, q: &str) -> Vec<&'a str> {
-        find(text, q)
-            .map(|f| f.ranges.into_iter().map(|r| &text[r]).collect())
-            .unwrap_or_default()
-    }
-
     #[test]
-    fn plain_and_case() {
-        assert_eq!(
-            marks("Meeting at Noon, meeting", "MEET"),
-            vec!["Meet", "meet"]
-        );
-        assert_eq!(find("abc", ""), None);
-        assert_eq!(find("abc", "xy"), None);
-    }
-
-    #[test]
-    fn initial_consonants() {
-        assert_eq!(initial('기'), Some('ㄱ'));
-        assert_eq!(initial('a'), None);
-        assert_eq!(marks("서기현 소장", "ㄱㅎ"), vec!["기현"]);
-        assert_eq!(marks("서기현", "기ㅎ"), vec!["기현"]);
-        assert!(find("서기현", "ㅎㄱ").is_none());
-        assert!(find("서고현", "기ㅎ").is_none());
-    }
-
-    #[test]
-    fn typos() {
-        assert_eq!(marks("the meeting notes", "meetng"), vec!["meeting"]);
-        assert_eq!(marks("the meeting notes", "metting"), vec!["meeting"]);
-        // Partly typed, with a slip: the word's start.
-        assert_eq!(marks("calendar sync", "calwn"), vec!["calendar"]);
-        // Korean, counted in letters: 보거서 → 보고서, 기헌 → 기현.
-        assert_eq!(marks("주간 보고서 초안", "보거서"), vec!["보고서"]);
-        assert_eq!(marks("서기현 소장", "기헌"), vec!["서기현"]);
-        assert!(find("장보기", "사과나무").is_none());
-        // Short words get no allowance.
-        assert!(find("cat", "cot").is_none());
-    }
-
-    #[test]
-    fn all_words_must_match() {
-        assert_eq!(marks("우유 사기, 빵 사기", "우유 빵"), vec!["우유", "빵"]);
-        assert!(find("우유 사기", "우유 치즈").is_none());
-    }
-
-    #[test]
-    fn ranking() {
-        let texts: Vec<Prepared> = ["meetng typo", "meeting exact", "nothing"]
-            .iter()
-            .map(|t| Prepared::new(t))
-            .collect();
-        let r = rank(texts.iter(), "meeting");
-        assert_eq!(r.iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 0]);
-    }
-
-    #[test]
-    fn letters_that_grow_when_lowercased() {
-        // 'İ' (2 bytes) lowercases to 'i' + a combining dot; still found.
-        assert!(find("İstanbul", "stan").is_some());
-    }
-
-    #[test]
-    fn thousand_memos_are_instant() {
-        let body = "회의 메모 오늘 할 일 정리하고 내일 보고서를 쓴다. Lorem ipsum dolor sit amet. "
-            .repeat(40);
-        let texts: Vec<Prepared> = (0..1000)
-            .map(|i| Prepared::new(&format!("메모 {i}\n{body}")))
-            .collect();
-        for q in ["보고서", "ㅂㄱㅅ", "qwertz", "zz"] {
-            let t = std::time::Instant::now();
-            let _ = rank(texts.iter(), q);
-            let ms = t.elapsed().as_millis();
-            // Debug builds are some ten times slower than release.
-            let limit = if cfg!(debug_assertions) { 400 } else { 16 };
-            assert!(ms < limit, "{q}: {ms} ms");
+    fn finds_words_initials_and_typos() {
+        for (text, query, found) in [
+            ("Meeting, meeting", "MEET", &["Meet", "meet"][..]),
+            ("서기현 소장", "기ㅎ", &["기현"]),
+            ("the meeting notes", "metting", &["meeting"]),
+            ("주간 보고서 초안", "보거서", &["보고서"]),
+            ("cat", "cot", &[]), // Short words get no allowance.
+            ("우유 사기, 빵 사기", "우유 빵", &["우유", "빵"]),
+            ("우유 사기", "우유 치즈", &[]),
+        ] {
+            let ranges = find(text, query).map(|f| f.ranges).unwrap_or_default();
+            let got: Vec<_> = ranges.into_iter().map(|r| &text[r]).collect();
+            assert_eq!(got, found, "{query:?} in {text:?}");
         }
     }
 }

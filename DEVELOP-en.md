@@ -54,7 +54,7 @@ crates/
     src/format.rs           number format and Prefs (QCalc settings JSON + "glasslet" extras)
     src/history.rs          history CSV (QCalc columns + expression)
     src/i18n/               strings.tsv (interface), names.tsv (units, currencies), t()/tf()
-    tests/shift_layer.rs    keyboard and shift-layer tests
+    tests/shift_layer.rs    keys → result tests (arithmetic, memory, history undo)
   glasslet-calc/            Glasslet Calc, the app (binary glasslet-calc)
     src/main.rs             glue: key ids → engine, engine state → view, files, clipboard,
                             toasts, menus
@@ -135,7 +135,7 @@ tools/vp/                   a virtual pointer for clicks in headless tests
 1. Add a `k(id, label, spoken, kind, &[keys])` entry to the mode's table in `keys.rs` (base or shift layer, same place).
 2. Handle the id in `keys::press` (engine keys) or in `press` in `main.rs` (app keys).
 3. Add the spoken name to `strings.tsv`.
-4. Add a test in `tests/shift_layer.rs` for the keyboard text.
+4. Add the keyboard text to the `keyboard` test in `src/keys.rs`. For a key that calculates, also add its result to the table in `tests/shift_layer.rs`.
 
 ### Add a setting
 1. Add the field to `Prefs` in `format.rs`, with its default, JSON read (`merge_json`) and write (`to_json`). QCalc's keys go where QCalc keeps them; Glasslet's own go under `"glasslet"`.

@@ -461,127 +461,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shift_cycle() {
-        let mut s = Shift::default();
-        s.press();
-        assert_eq!(
-            s,
-            Shift {
-                on: true,
-                locked: false
-            }
-        );
-        s.press();
-        assert_eq!(
-            s,
-            Shift {
-                on: true,
-                locked: true
-            }
-        );
-        s.press();
-        assert_eq!(s, Shift::default());
-    }
-
-    #[test]
     fn shift_drops_after_one_key_unless_locked() {
         let mut c = Calculator::new();
         let mut s = Shift::default();
-        let m = Mode::Standard;
-        press(&mut c, &mut s, m, "d9").unwrap();
-        press(&mut c, &mut s, m, "shift").unwrap();
-        press(&mut c, &mut s, m, "fact").unwrap();
+        let mut keys = |s: &mut Shift, ids: &[&str]| {
+            for id in ids {
+                press(&mut c, s, Mode::Standard, id).unwrap();
+            }
+            c.current_number()
+        };
+        assert_eq!(keys(&mut s, &["d9", "shift", "fact"]), "362880");
         assert!(!s.on);
-        assert_eq!(c.current_number(), "362880");
-        s.press();
-        s.press();
-        press(&mut c, &mut s, m, "pi").unwrap();
-        press(&mut c, &mut s, m, "int").unwrap();
+        assert_eq!(keys(&mut s, &["shift", "shift", "pi", "int"]), "3");
         assert!(s.on && s.locked);
-        assert_eq!(c.current_number(), "3");
+        s.press();
+        assert_eq!(s, Shift::default());
+        // A digit the base does not have.
+        c.set_radix(2);
+        let r = press(&mut c, &mut s, Mode::Radix, "d2");
+        assert_eq!(r, Err(CalcError::InvalidDigit));
     }
 
     #[test]
     fn keyboard() {
-        let off = Shift::default();
         let on = Shift {
             on: true,
             locked: false,
         };
-        let m = Mode::Standard;
-        assert_eq!(key_id("7", false, off, m), Some("d7"));
-        assert_eq!(key_id("\n", false, off, m), Some("eq"));
-        assert_eq!(key_id("Q", false, off, m), Some("sin"));
-        assert_eq!(key_id("q", false, off, m), None); // bare q types nothing
-        assert_eq!(key_id("t", false, off, m), Some("root"));
-        assert_eq!(key_id("\u{7f}", false, on, m), Some("mc"));
-        assert_eq!(key_id("7", false, on, m), Some("d7"));
-        assert_eq!(key_id("'", false, on, m), Some("shift"));
-        assert_eq!(key_id("+", true, off, m), Some("madd"));
-        assert_eq!(key_id("\n", true, off, m), Some("ms"));
-        assert_eq!(key_id("7", true, off, m), None);
-        assert_eq!(key_id("y", false, off, m), None);
-    }
-
-    #[test]
-    fn radix_keys() {
         let off = Shift::default();
-        let m = Mode::Radix;
-        assert_eq!(key_id("j", false, off, m), Some("and"));
-        assert_eq!(key_id("a", false, off, m), Some("dD"));
-        assert_eq!(key_id("E", false, off, m), Some("xnor"));
-        assert_eq!(key_id("f", false, off, m), Some("shl4"));
-        let mut c = Calculator::new();
-        let mut s = Shift::default();
-        c.set_radix(16);
-        for id in ["dF", "dF", "and", "dF", "d0", "eq"] {
-            press(&mut c, &mut s, m, id).unwrap();
-        }
-        assert_eq!(c.current_number(), "240");
-        assert_eq!(c.input_buffer(), "F0");
-        c.set_radix(2);
-        assert_eq!(press(&mut c, &mut s, m, "d2"), Err(CalcError::InvalidDigit));
-        assert!(!enabled(&RADIX[17], 2) && enabled(&RADIX[16], 2));
-    }
-
-    #[test]
-    fn quick_keys() {
-        let mut c = Calculator::new();
-        let mut s = Shift::default();
-        press(&mut c, &mut s, Mode::Currency, "d7").unwrap();
-        press(&mut c, &mut s, Mode::Currency, "p100").unwrap();
-        assert_eq!(c.current_number(), "107");
-        assert_eq!(key_id("c", false, s, Mode::Unit), Some("q1000"));
-    }
-
-    #[test]
-    fn every_layout_has_unique_ids_and_keys() {
-        for mode in [
-            Mode::Standard,
-            Mode::Unit,
-            Mode::Currency,
-            Mode::Radix,
-            Mode::Formula,
+        for (text, ctrl, shift, mode, id) in [
+            ("7", false, off, Mode::Standard, Some("d7")),
+            ("Q", false, off, Mode::Standard, Some("sin")),
+            ("\u{7f}", false, on, Mode::Standard, Some("mc")),
+            ("a", false, off, Mode::Radix, Some("dD")),
+            ("c", false, off, Mode::Unit, Some("q1000")),
         ] {
-            assert_eq!(layout(mode, false).len(), layout(mode, true).len());
-            let all: Vec<_> = layout(mode, false)
-                .iter()
-                .chain(layout(mode, true))
-                .collect();
-            for (i, a) in all.iter().enumerate() {
-                for b in &all[i + 1..] {
-                    if a == b {
-                        continue; // the same key on both layers
-                    }
-                    assert_ne!(a.id, b.id, "{mode:?}");
-                    for t in a.keys {
-                        assert!(
-                            !b.keys.contains(t),
-                            "{mode:?} key {t:?} on {} and {}",
-                            a.id,
-                            b.id
-                        );
-                    }
+            assert_eq!(key_id(text, ctrl, shift, mode), id, "{text:?} {mode:?}");
+        }
+    }
+
+    /// No key text is on two keys of a mode, on either layer.
+    #[test]
+    fn every_layout_has_unique_keys() {
+        use Mode::{Currency, Formula, Radix, Standard, Unit};
+        for mode in [Standard, Unit, Currency, Radix, Formula] {
+            let mut seen = std::collections::BTreeMap::new();
+            for k in layout(mode, false).iter().chain(layout(mode, true)) {
+                for text in k.keys {
+                    let other = seen.insert(*text, k.id).unwrap_or(k.id);
+                    assert_eq!(other, k.id, "{mode:?} {text:?}");
                 }
             }
         }

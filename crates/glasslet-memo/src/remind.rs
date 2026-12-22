@@ -310,13 +310,8 @@ mod tests {
         assert!(next_of("job/b.md").is_none());
         untrashed("job/b.md", "job/b 2.md");
         assert!(next_of("job/b 2.md").is_some());
-        let items = load();
-        assert!(
-            items
-                .iter()
-                .all(|i| i.open.as_ref().is_some_and(|o| o.id == i.id)),
-            "open follows the id"
-        );
+        let follows = |i: &Item| i.open.as_ref().is_some_and(|o| o.id == i.id);
+        assert!(load().iter().all(follows), "open follows the id");
         assert!(remove("job/a.md"));
         assert_eq!(load().len(), 1);
         let _ = std::fs::remove_dir_all(&d);

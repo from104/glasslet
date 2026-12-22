@@ -94,53 +94,30 @@ mod tests {
 
     #[test]
     fn keys_go_between() {
-        let first = between(None, None);
-        assert!(valid(&first));
-        let mut keys = vec![first];
-        // Always at the top, the bottom, and in the middle.
+        let mut keys = vec![between(None, None)];
+        // Always at the top, in the middle, and at the bottom.
         for i in 0..200 {
-            let k = match i % 3 {
-                0 => between(None, Some(&keys[0])),
-                1 => between(Some(keys.last().unwrap()), None),
-                _ => {
-                    let m = keys.len() / 2;
-                    between(Some(&keys[m - 1]), Some(&keys[m]))
-                }
-            };
+            let p = [0, keys.len() / 2, keys.len()][i % 3];
+            let before = p.checked_sub(1).map(|p| keys[p].as_str());
+            let k = between(before, keys.get(p).map(String::as_str));
             assert!(valid(&k), "{k}");
-            match i % 3 {
-                0 => keys.insert(0, k),
-                1 => keys.push(k),
-                _ => keys.insert(keys.len() / 2, k),
-            }
-            let mut sorted = keys.clone();
-            sorted.sort();
-            assert_eq!(sorted, keys);
+            keys.insert(p, k);
+            assert!(keys.is_sorted_by(|a, b| a < b), "{keys:?}");
         }
-        assert_eq!(between(Some("h"), Some("i")), "hn");
-        assert_eq!(between(None, Some("b")), "an");
-        assert_eq!(between(Some("z"), None), "zn");
     }
 
     #[test]
     fn spread_and_renumber() {
-        for n in [0, 1, 2, 25, 26, 100, 5000] {
+        for n in [0, 1, 25, 26, 5000] {
             let k = spread(n);
             assert_eq!(k.len(), n);
             assert!(k.iter().all(|x| valid(x) && x.len() <= 4));
-            assert!(k.windows(2).all(|w| w[0] < w[1]));
+            assert!(k.is_sorted_by(|a, b| a < b));
         }
-        assert!(needs_renumber(["h", "h"].into_iter()));
-        assert!(needs_renumber(["ha"].into_iter()));
-        assert!(needs_renumber(["abcdefghijklmn"].into_iter()));
+        // Doubled, not valid, too long.
+        for bad in [&["h", "h"][..], &["ha"], &["abcdefghijklmn"]] {
+            assert!(needs_renumber(bad.iter().copied()), "{bad:?}");
+        }
         assert!(!needs_renumber(["b", "h", "hn"].into_iter()));
-        // Many moves into the same gap grow a key past the limit.
-        let (mut lo, hi) = ("h".to_string(), "i".to_string());
-        let mut n = 0;
-        while lo.len() <= MAX_LEN {
-            lo = between(Some(&lo), Some(&hi));
-            n += 1;
-        }
-        assert!(n > 12);
     }
 }

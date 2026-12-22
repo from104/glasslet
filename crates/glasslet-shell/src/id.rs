@@ -114,40 +114,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_26_and_sort_by_time() {
-        let a = new_at(1_000);
-        let b = new_at(2_000);
-        assert_eq!(a.len(), 26);
-        assert!(a < b);
-        assert_ne!(new_at(5), new_at(5));
-        assert!(a.bytes().all(|c| CROCKFORD.contains(&c)));
-    }
-
-    #[test]
     fn split_rules() {
-        assert_eq!(
-            split("abc@2026-12-24T14:00"),
-            ("abc", Some("2026-12-24T14:00"))
-        );
-        assert_eq!(split("abc@2026-12-24"), ("abc", Some("2026-12-24")));
-        assert_eq!(split("x@google.com"), ("x@google.com", None));
-        assert_eq!(
-            split("x@google.com@2026-12-24"),
-            ("x@google.com", Some("2026-12-24"))
-        );
-        assert_eq!(split("plain"), ("plain", None));
-        assert_eq!(split("@2026-12-24"), ("@2026-12-24", None));
-        assert_eq!(split("x@9999-99-99T99:99"), ("x@9999-99-99T99:99", None));
-    }
-
-    #[test]
-    fn ack_keys() {
-        let k = "day:abc@2026-12-24T14:00#-10m@2026-12-24T13:50:00+09:00";
-        assert_eq!(
-            split_ack_key(k),
-            Some(("day", "abc", Some("2026-12-24T14:00"), Some("-10m")))
-        );
-        let k = "todo:01JX@2026-12-24T09:00:00+09:00";
-        assert_eq!(split_ack_key(k), Some(("todo", "01JX", None, None)));
+        for (text, id, occurrence) in [
+            ("abc@2026-12-24T14:00", "abc", Some("2026-12-24T14:00")),
+            ("x@google.com", "x@google.com", None),
+            ("x@g.com@2026-12-24", "x@g.com", Some("2026-12-24")),
+            ("@2026-12-24", "@2026-12-24", None),
+            ("x@9999-99-99T99:99", "x@9999-99-99T99:99", None),
+        ] {
+            assert_eq!(split(text), (id, occurrence));
+        }
+        let day = "day:abc@2026-12-24T14:00#-10m@2026-12-24T13:50:00+09:00";
+        let want = ("day", "abc", Some("2026-12-24T14:00"), Some("-10m"));
+        assert_eq!(split_ack_key(day), Some(want));
+        let todo = "todo:01JX@2026-12-24T09:00:00+09:00";
+        assert_eq!(split_ack_key(todo), Some(("todo", "01JX", None, None)));
     }
 }

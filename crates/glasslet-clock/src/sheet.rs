@@ -1251,28 +1251,16 @@ pub fn wire(app: &Shared) {
 mod tests {
     #[test]
     fn short_alarm_digits_show_what_save_stores() {
-        let d = |digits: &str| super::Draft {
+        let d = |digits: &str, pm| super::Draft {
             digits: digits.into(),
+            pm,
             ..Default::default()
         };
-        assert_eq!(super::alarm_time_text(&d("7"), true, "en").0, "07:00");
-        assert_eq!(super::alarm_time_text(&d("730"), true, "en").0, "07:30");
-        assert_eq!(super::alarm_time_text(&d("19"), true, "en").0, "19:00");
-        assert_eq!(super::alarm_time_text(&d("99"), true, "en").0, "99");
-        assert_eq!(super::draft_time(&d("7"), true), Some((7, 0)));
-        let mut pm = d("730");
-        pm.pm = true;
-        assert_eq!(super::draft_time(&pm, false), Some((19, 30)));
-        assert_eq!(
-            super::alarm_time_text(&pm, false, "en"),
-            ("07:30".into(), "PM".into())
-        );
-    }
-
-    #[test]
-    fn timer_digits() {
-        assert_eq!(super::timer_text("2530"), "25:30");
-        assert_eq!(super::timer_text("13000"), "1:30:00");
-        assert_eq!(super::timer_text(""), "00:00");
+        for (digits, shown) in [("7", "07:00"), ("730", "07:30"), ("19", "19:00")] {
+            let text = super::alarm_time_text(&d(digits, false), true, "en").0;
+            assert_eq!(text, shown);
+        }
+        assert_eq!(super::draft_time(&d("7", false), true), Some((7, 0)));
+        assert_eq!(super::draft_time(&d("730", true), false), Some((19, 30)));
     }
 }

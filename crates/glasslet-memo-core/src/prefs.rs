@@ -413,97 +413,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip() {
-        let mut p = Prefs {
-            lang: "ko".into(),
-            general: GeneralPrefs {
-                autostart: false,
-                rename_with_title: true,
-            },
-            ..Prefs::default()
-        };
-        p.list = Geometry {
+    fn every_choice_comes_back() {
+        let geom = Geometry {
             pos: Some((10, -20)),
             size: Some((336, 640)),
         };
-        p.list_tint = "forest".into();
-        p.list_open = true;
-        p.list_alpha = Some(0.8);
-        p.boards.insert(
-            "업무".into(),
-            BoardPrefs {
-                geom: Geometry {
-                    pos: Some((40, 50)),
-                    size: Some((900, 600)),
-                },
-                alpha: Some(0.7),
-                on_top: true,
-                open: true,
+        let board = BoardPrefs {
+            geom,
+            alpha: Some(0.7),
+            on_top: true,
+            open: true,
+        };
+        let memo = MemoPrefs {
+            state: WinState::Hidden,
+            pos: Some((5, 6)),
+            size: Some((240, 180)),
+            on_top: true,
+            monitor: Some(("DP-1".into(), (12.0, 34.0))),
+            alpha: Some(0.65),
+        };
+        // No `..default()`: a new field has to be added here.
+        let p = Prefs {
+            lang: "ko".into(),
+            general: GeneralPrefs {
+                autostart: false,
+                rename_with_title: false,
             },
-        );
-        p.boards.insert("집".into(), BoardPrefs::default());
-        p.list_folded = vec![String::new(), "업무".into()];
-        p.memos.insert(
-            "a.md".into(),
-            MemoPrefs {
-                state: WinState::Hidden,
-                pos: Some((5, 6)),
-                size: Some((240, 180)),
-                on_top: true,
-                monitor: Some(("DP-1".into(), (12.0, 34.0))),
-                alpha: Some(0.65),
+            view: "source".into(),
+            data_dir: "/data/memo".into(),
+            motion: false,
+            lock: LockPrefs {
+                after: 15,
+                hide_titles: true,
+                on_screen_lock: false,
             },
-        );
-        p.memos.insert("b.md".into(), MemoPrefs::default());
-        let q = Prefs::parse(&p.to_json());
-        assert_eq!(q, p);
+            list: geom,
+            list_open: true,
+            list_folded: vec![String::new(), "업무".into()],
+            list_tint: "forest".into(),
+            list_alpha: Some(0.8),
+            boards: [("업무".into(), board)].into(),
+            memos: [("a.md".into(), memo)].into(),
+            show_tips: Some(false),
+            other: Map::new(),
+        };
+        assert_eq!(Prefs::parse(&p.to_json()), p);
     }
 
     #[test]
-    fn one_old_board_window_becomes_its_entry() {
-        let p = Prefs::parse(
-            r#"{"board":{"folder":"업무","x":1,"y":2,"w":800,"h":500,"alpha":0.7,"onTop":true,"open":true}}"#,
-        );
-        let b = &p.boards["업무"];
-        assert_eq!(
-            (b.geom.pos, b.geom.size, b.alpha, b.on_top, b.open),
-            (Some((1, 2)), Some((800, 500)), Some(0.7), true, true)
-        );
-        assert!(!p.to_json().contains("\"board\""));
-    }
-
-    #[test]
-    fn old_board_state_is_shown() {
-        let p = Prefs::parse(
-            r#"{"memos":{"업무/a.md":{"state":"board"},"b.md":{"state":"hidden"},"업무/c.md":{"state":"float","x":5,"y":6}}}"#,
-        );
-        assert_eq!(p.memos["업무/a.md"].state, WinState::Float);
-        assert_eq!(p.memos["b.md"].state, WinState::Hidden);
-        assert_eq!(
-            (p.memos["업무/c.md"].state, p.memos["업무/c.md"].pos),
-            (WinState::Float, Some((5, 6)))
-        );
-    }
-
-    #[test]
-    fn broken_or_old_is_default() {
+    fn old_broken_and_newer_files() {
         assert_eq!(Prefs::parse("nope"), Prefs::default());
-        let p = Prefs::parse(r#"{"view":"weird","future":[1]}"#);
-        assert_eq!(p.view, "live");
-        assert!(p.to_json().contains("\"future\""));
-    }
-
-    #[test]
-    fn rename_moves_window() {
-        let mut p = Prefs::default();
-        p.memos.insert(
-            "a.md".into(),
-            MemoPrefs {
-                on_top: true,
-                ..MemoPrefs::default()
-            },
+        // The one board window of old becomes its entry; a memo that was on
+        // the board is shown; a newer app's key is kept.
+        let p = Prefs::parse(
+            r#"{"board":{"folder":"업무","x":1,"y":2,"w":800,"h":500,"open":true},
+                "memos":{"업무/a.md":{"state":"board"},"b.md":{"state":"hidden","x":5,"y":6}},
+                "view":"weird","future":[1]}"#,
         );
-        p.rename("a.md", "b/a.md");
-        assert!(p.memos["b/a.md"].on_top && !p.memos.contains_key("a.md"));
+        assert_eq!(p.boards["업무"].geom.pos, Some((1, 2)));
+        assert!(p.boards["업무"].open && p.view == "live");
+        assert_eq!(p.memos["업무/a.md"].state, WinState::Float);
+        let json = p.to_json();
+        assert!(json.contains("\"future\"") && !json.contains("\"board\""));
+        let again = Prefs::parse(&json);
+        assert_eq!(again, p);
+        assert_eq!(again.memos["b.md"].pos, Some((5, 6)));
     }
 }

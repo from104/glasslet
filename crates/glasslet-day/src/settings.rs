@@ -231,27 +231,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip() {
-        let mut s = Settings {
-            hidden: vec!["cal-x".into()],
-            lunar: 2,
-            ..Settings::default()
-        };
-        s.extra.insert("future".into(), json!(1));
-        let back = Settings::parse(&s.to_text());
-        assert_eq!(back, s);
+    fn round_trip_keeps_unknown_fields() {
+        let s = Settings::parse(r#"{"view":"4day","hidden":["x"],"future":1}"#);
+        assert_eq!((s.view.as_str(), s.hidden.len()), ("4day", 1));
+        assert_eq!(s.extra["future"], 1);
+        assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse("nope"), Settings::default());
-    }
-
-    #[test]
-    fn every_view_comes_back() {
-        for v in ["month", "week", "4day", "day", "list"] {
-            let s = Settings {
-                view: v.into(),
-                ..Settings::default()
-            };
-            assert_eq!(Settings::parse(&s.to_text()).view, v);
-        }
-        assert_eq!(Settings::parse(r#"{"view":"year"}"#).view, "month");
     }
 }

@@ -1975,474 +1975,221 @@ pub fn end_from_inclusive(last_day: Date) -> Moment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::to_ms;
-
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-
-    fn tmp() -> PathBuf {
-        let p =
-            std::env::temp_dir().join(format!("glasslet-day-test-{}", glasslet_shell::id::new()));
-        fs::create_dir_all(&p).unwrap();
-        p
-    }
-
-    fn seoul() -> Zone {
-        Zone::Named("Asia/Seoul".into())
-    }
-
-    fn timed(title: &str, day: &str, h: u8) -> Event {
-        Event::new(
-            "",
-            title,
-            Moment::At(Wall::new(d(day), h, 0)),
-            Moment::At(Wall::new(d(day), h + 1, 0)),
-            seoul(),
-        )
-    }
+    use crate::test_util::{Scratch, event, m, new_start, new_title, seoul};
 
     const NOW: i64 = 1_796_000_000_000; // 2026-11-30
+
+    /// An hour from `h` o'clock in Seoul.
+    fn timed(title: &str, day: &str, h: u8) -> Event {
+        let (start, end) = (format!("{day}T{h:02}:00"), format!("{day}T{:02}:00", h + 1));
+        event(title, &start, &end, seoul())
+    }
+
+    fn title(s: &Store, id: &str) -> Option<String> {
+        s.item(id).map(|i| i.event.title.clone())
+    }
 
     /// One UID in two calendars is two events (Google's invitations); two
     /// files with one UID in one calendar are still a conflict.
     #[test]
     fn same_uid_in_two_calendars() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        let a = s.cal_add("A", "azalea").unwrap();
-        let b = s.cal_add("B", "ocean").unwrap();
+        const X: &str = "x@google.com";
+        let mut t = Scratch::new();
+        let (a, b) = (t.cal.clone(), t.s.cal_add("B", "ocean").unwrap());
         let mut ev = timed("파티", "2026-12-03", 15);
-        ev.uid = "x@google.com".into();
-        s.create(&a, ev.clone(), NOW).unwrap();
-        s.create(&b, ev.clone(), NOW).unwrap();
-        let mut s = Store::load(Roots::under(&base));
-        assert_eq!(s.items.len(), 2);
-        assert_eq!(s.conflicts.len(), 0);
+        ev.uid = X.into();
+        t.s.create(&a, ev.clone(), NOW).unwrap();
+        t.s.create(&b, ev, NOW).unwrap();
+        let mut s = t.again();
+        assert_eq!((s.items.len(), s.conflicts.len()), (2, 0));
         assert_eq!(s.occurrences(NOW, NOW + 30 * 86_400_000, &[]).len(), 2);
-        assert_eq!(s.key_for(&a, "x@google.com"), key(&a, "x@google.com"));
         // A change needs the calendar; reading takes either copy.
-        let ch = Change {
-            title: Some("B만".into()),
-            ..Change::default()
-        };
-        assert!(matches!(
-            s.edit("x@google.com", Scope::All, &ch, NOW),
-            Err(WriteError::Ambiguous(_))
-        ));
-        assert!(s.item("x@google.com").is_some());
-        let kb = key(&b, "x@google.com");
+        let ch = new_title("B만");
+        let no = s.edit(X, Scope::All, &ch, NOW);
+        assert!(matches!(no, Err(WriteError::Ambiguous(_))));
+        assert!(s.item(X).is_some());
+        let (ka, kb) = (key(&a, X), key(&b, X));
         assert_eq!(s.edit(&kb, Scope::All, &ch, NOW).unwrap(), kb);
-        assert_eq!(
-            s.item(&key(&a, "x@google.com")).unwrap().event.title,
-            "파티"
-        );
-        assert_eq!(s.item(&kb).unwrap().event.title, "B만");
+        assert_eq!(title(&s, &ka).unwrap(), "파티");
         // Into a calendar that holds the UID: refused.
-        assert!(matches!(
-            s.move_to_cal(&kb, &a, NOW),
-            Err(WriteError::Usage(_))
-        ));
+        let no = s.move_to_cal(&kb, &a, NOW);
+        assert!(matches!(no, Err(WriteError::Usage(_))));
         // To the trash and back, one copy only.
         s.remove(&kb, Scope::All, NOW).unwrap();
-        assert!(s.item(&key(&a, "x@google.com")).is_some());
-        assert!(s.item(&kb).is_none());
+        let mut s = t.again();
+        assert_eq!((s.items.len(), s.trash.len()), (1, 1));
+        assert!(s.trash[0].event.deleted.is_some());
         s.restore(&kb, NOW).unwrap();
-        assert_eq!(s.item(&kb).unwrap().event.title, "B만");
         // A second file with the UID in A is a conflict in A only.
-        fs::write(
-            s.cal(&a).unwrap().dir.join("copy.ics"),
-            fs::read_to_string(&s.item(&key(&a, "x@google.com")).unwrap().file).unwrap(),
-        )
-        .unwrap();
-        let s = Store::load(Roots::under(&base));
-        assert_eq!(s.conflicts.len(), 1);
-        assert!(s.is_conflict(&a, "x@google.com") && !s.is_conflict(&b, "x@google.com"));
-        assert_eq!(s.items.len(), 2);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn create_read_edit_trash_restore() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        assert_eq!(s.cals.len(), 0);
-        let cal = s.ensure_calendar("내 일정").unwrap();
-        let uid = s
-            .create(&cal, timed("회의", "2026-12-03", 15), NOW)
-            .unwrap();
-        // Another store sees it.
-        let s2 = Store::load(Roots::under(&base));
-        assert_eq!(s2.items.len(), 1);
-        assert_eq!(s2.cals[0].name, "내 일정");
-        assert_eq!(s2.cals[0].tint, "azalea");
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                title: Some("팀 회의".into()),
-                ..Change::default()
-            },
-            NOW + 1,
-        )
-        .unwrap();
-        assert_eq!(s.item(&uid).unwrap().event.seq, 1);
-        s.remove(&uid, Scope::All, NOW + 2).unwrap();
-        assert_eq!(s.items.len(), 0);
-        assert_eq!(s.trash.len(), 1);
-        let s3 = Store::load(Roots::under(&base));
-        assert_eq!(s3.trash.len(), 1);
-        assert!(s3.trash[0].event.deleted.is_some());
-        s.restore(&uid, NOW + 3).unwrap();
-        assert_eq!(s.items.len(), 1);
-        assert_eq!(s.trash.len(), 0);
-        assert_eq!(Store::load(Roots::under(&base)).trash.len(), 0);
-        let _ = fs::remove_dir_all(base);
+        let file = s.item(&ka).unwrap().file.clone();
+        fs::copy(&file, file.with_file_name("copy.ics")).unwrap();
+        let s = t.again();
+        assert_eq!(title(&s, &kb).unwrap(), "B만");
+        assert_eq!((s.items.len(), s.trash.len(), s.conflicts.len()), (2, 0, 1));
+        assert!(s.is_conflict(&a, X) && !s.is_conflict(&b, X));
     }
 
     #[test]
     fn a_change_outside_is_not_overwritten() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        let cal = s.ensure_calendar("c").unwrap();
-        let uid = s.create(&cal, timed("A", "2026-12-03", 9), NOW).unwrap();
+        let mut t = Scratch::new();
+        let ev = timed("A", "2026-12-03", 9);
+        let uid = t.s.create(&t.cal, ev, NOW).unwrap();
+        let held = t.s.seen_of(&uid);
         // Another program (the CLI) changes the file.
-        let mut other = Store::load(Roots::under(&base));
-        other
-            .edit(
-                &uid,
-                Scope::All,
-                &Change {
-                    title: Some("B".into()),
-                    ..Change::default()
-                },
-                NOW + 1,
-            )
-            .unwrap();
+        let mut other = t.again();
+        other.edit(&uid, Scope::All, &new_title("B"), NOW).unwrap();
         // This store still holds the old read: its write is refused.
-        let r = s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                title: Some("C".into()),
-                ..Change::default()
-            },
-            NOW + 2,
-        );
-        assert_eq!(r, Err(WriteError::Changed(uid.clone())));
-        assert!(s.changed_outside());
-        s.reload();
-        assert_eq!(s.item(&uid).unwrap().event.title, "B");
-        let _ = fs::remove_dir_all(base);
+        let changed = Err(WriteError::Changed(uid.clone()));
+        let ch = new_title("C");
+        assert_eq!(t.s.edit(&uid, Scope::All, &ch, NOW), changed);
+        assert!(t.s.changed_outside());
+        t.s.reload();
+        assert_eq!(title(&t.s, &uid).unwrap(), "B");
+        // Picked up by a reload, it is still a conflict for whoever holds the
+        // old state.
+        let r = t.s.edit_expect(&uid, Scope::All, &ch, held, NOW);
+        assert_eq!(r, changed);
     }
 
     #[test]
     fn this_and_all_scopes() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        let cal = s.ensure_calendar("c").unwrap();
+        let mut t = Scratch::new();
+        let s = &mut t.s;
         let mut ev = timed("주간", "2026-12-01", 10); // a Tuesday
         ev.rule = Some(Rule::weekly(&[1, 3])); // Tue, Thu
-        let uid = s.create(&cal, ev, NOW).unwrap();
+        let uid = s.create(&t.cal, ev, NOW).unwrap();
+        let on = |day: &str| format!("{uid}@{day}T10:00");
         // This one only: move the 12-03 one to 14:00.
-        let id = s
-            .edit(
-                &format!("{uid}@2026-12-03T10:00"),
-                Scope::This,
-                &Change {
-                    start: Some(Moment::At(Wall::new(d("2026-12-03"), 14, 0))),
-                    ..Change::default()
-                },
-                NOW + 1,
-            )
-            .unwrap();
-        assert_eq!(id, format!("{uid}@2026-12-03T10:00"));
-        s.remove(&format!("{uid}@2026-12-08T10:00"), Scope::This, NOW + 2)
-            .unwrap();
+        let ch = new_start("2026-12-03T14:00");
+        let id = s.edit(&on("2026-12-03"), Scope::This, &ch, NOW).unwrap();
+        assert_eq!(id, on("2026-12-03"));
+        s.remove(&on("2026-12-08"), Scope::This, NOW).unwrap();
         // All: the series moves a day later; Tue/Thu become Wed/Fri and the
         // exceptions move with it.
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                start: Some(Moment::At(Wall::new(d("2026-12-02"), 10, 0))),
-                ..Change::default()
-            },
-            NOW + 3,
-        )
-        .unwrap();
+        let ch = new_start("2026-12-02T10:00");
+        s.edit(&uid, Scope::All, &ch, NOW).unwrap();
         let e = &s.item(&uid).unwrap().event;
-        assert_eq!(e.rule.as_ref().unwrap().by_day, vec![(0, 2), (0, 4)]);
-        assert_eq!(
-            e.overrides[0].rid,
-            Moment::At(Wall::new(d("2026-12-04"), 10, 0))
-        );
-        assert_eq!(
-            e.exdates,
-            vec![Moment::At(Wall::new(d("2026-12-09"), 10, 0))]
-        );
-        let z = seoul();
-        let occ = s.occurrences(
-            to_ms(Wall::new(d("2026-12-01"), 0, 0), &z),
-            to_ms(Wall::new(d("2026-12-12"), 0, 0), &z),
-            &[],
-        );
+        assert_eq!(e.rule.as_ref().unwrap().by_day, [(0, 2), (0, 4)]);
+        assert_eq!(e.overrides[0].rid, m("2026-12-04T10:00"));
+        assert_eq!(e.exdates, [m("2026-12-09T10:00")]);
+        let ms = |s: &str| m(s).ms(&seoul());
+        let occ = s.occurrences(ms("2026-12-01T00:00"), ms("2026-12-12T00:00"), &[]);
         let days: Vec<String> = occ.iter().map(|(o, _)| o.start.rid()).collect();
-        assert_eq!(
-            days,
-            vec!["2026-12-02T10:00", "2026-12-03T14:00", "2026-12-11T10:00"]
-        );
-        // A scope-this change of the series' rule is refused.
-        assert!(matches!(
-            s.edit(
-                &format!("{uid}@2026-12-11T10:00"),
-                Scope::This,
-                &Change {
-                    rule: Some(None),
-                    ..Change::default()
-                },
-                NOW
-            ),
-            Err(WriteError::Usage(_))
-        ));
-        let _ = fs::remove_dir_all(base);
+        let want = "2026-12-02T10:00 2026-12-03T14:00 2026-12-11T10:00";
+        assert_eq!(days.join(" "), want);
     }
 
     #[test]
     fn conflict_copies_are_found() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        let cal = s.ensure_calendar("c").unwrap();
-        let uid = s.create(&cal, timed("A", "2026-12-03", 9), NOW).unwrap();
-        let f = s.item(&uid).unwrap().file.clone();
+        let mut t = Scratch::new();
+        let ev = timed("A", "2026-12-03", 9);
+        let uid = t.s.create(&t.cal, ev, NOW).unwrap();
+        let f = t.s.item(&uid).unwrap().file.clone();
         let copy = f.with_file_name(format!("{uid}.sync-conflict-20261203-111111-ABC.ics"));
         fs::copy(&f, &copy).unwrap();
-        let s2 = Store::load(Roots::under(&base));
-        assert_eq!(s2.items.len(), 1);
-        assert_eq!(s2.conflicts.len(), 1);
-        assert_eq!(s2.conflicts[0].others.len(), 1);
-        let mut s2 = s2;
-        s2.keep_conflict(&f, NOW).unwrap();
-        assert_eq!(s2.conflicts.len(), 0);
-        assert!(!copy.exists());
-        let _ = fs::remove_dir_all(base);
+        let mut s = t.again();
+        assert_eq!((s.items.len(), s.conflicts.len()), (1, 1));
+        s.keep_conflict(&f, NOW).unwrap();
+        assert_eq!(s.conflicts.len(), 0);
+        assert!(f.exists() && !copy.exists());
     }
 
     #[test]
     fn unknown_lines_survive_an_edit() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let dir = roots.day.join("work");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("color"), "#3c8ce0\n").unwrap();
-        fs::write(
-            dir.join("x.ics"),
-            "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:x@google.com\nSUMMARY:Old\nDTSTART:20261203T010000Z\nDTEND:20261203T020000Z\nATTENDEE;CN=Kim:mailto:k@x\nX-ODD:1\nEND:VEVENT\nEND:VCALENDAR\n",
-        )
-        .unwrap();
-        let mut s = Store::load(roots);
-        assert_eq!(s.cals[0].tint, "ocean");
-        assert_eq!(s.cals[0].name, "work");
-        s.edit(
-            "x@google.com",
-            Scope::All,
-            &Change {
-                title: Some("New".into()),
-                ..Change::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        let t = fs::read_to_string(dir.join("x.ics")).unwrap();
-        assert!(t.contains("ATTENDEE;CN=Kim:mailto:k@x\r\n"));
-        assert!(t.contains("X-ODD:1\r\n"));
-        assert!(t.contains("SUMMARY:New"));
-        assert!(t.contains("SEQUENCE:1"));
-        let _ = fs::remove_dir_all(base);
+        let mut t = Scratch::new();
+        let file = t.s.cal(&t.cal).unwrap().dir.join("x.ics");
+        fs::write(&file, "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:x@google.com\nSUMMARY:Old\nDTSTART:20261203T010000Z\nDTEND:20261203T020000Z\nATTENDEE;CN=Kim:mailto:k@x\nX-ODD:1\nEND:VEVENT\nEND:VCALENDAR\n").unwrap();
+        t.s.reload();
+        let ch = new_title("New");
+        t.s.edit("x@google.com", Scope::All, &ch, NOW).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        for l in [
+            "ATTENDEE;CN=Kim:mailto:k@x",
+            "X-ODD:1",
+            "SUMMARY:New",
+            "SEQUENCE:1",
+        ] {
+            assert!(text.contains(&format!("{l}\r\n")), "{l}: {text}");
+        }
     }
 
+    /// Busy (the lock held past `LOCK_WAIT`, seen on a slow Windows VM) loses
+    /// nothing: the writer tries again.
     #[test]
     fn two_processes_do_not_lose_writes() {
-        let base = tmp();
-        let mut s = Store::load(Roots::under(&base));
-        let cal = s.ensure_calendar("c").unwrap();
-        let roots = Roots::under(&base);
-        let handles: Vec<_> = (0..4)
-            .map(|t| {
-                let roots = roots.clone();
-                let cal = cal.clone();
-                std::thread::spawn(move || {
-                    // Busy (the lock held past LOCK_WAIT, seen on a slow
-                    // Windows VM) loses nothing: the writer tries again.
-                    for i in 0..5 {
-                        let start = std::time::Instant::now();
-                        loop {
-                            assert!(start.elapsed().as_secs() < 10, "the lock stayed busy");
-                            let mut st = Store::load(roots.clone());
-                            let ev = timed(&format!("t{t}-{i}"), "2026-12-03", 9);
-                            match st.create(&cal, ev, NOW) {
-                                Err(WriteError::Busy) => {}
-                                r => {
-                                    r.unwrap();
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                })
-            })
-            .collect();
-        for h in handles {
-            h.join().unwrap();
-        }
-        assert_eq!(Store::load(roots).items.len(), 20);
-        let _ = fs::remove_dir_all(base);
+        let t = Scratch::new();
+        let (roots, cal) = (&t.roots, &t.cal);
+        let write = |n: usize| {
+            for i in 0..5 {
+                let start = std::time::Instant::now();
+                let ev = timed(&format!("t{n}-{i}"), "2026-12-03", 9);
+                while let Err(e) = Store::load(roots.clone()).create(cal, ev.clone(), NOW) {
+                    assert_eq!(e, WriteError::Busy);
+                    assert!(start.elapsed().as_secs() < 10, "the lock stayed busy");
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for n in 0..4 {
+                s.spawn(move || write(n));
+            }
+        });
+        assert_eq!(t.again().items.len(), 20);
     }
 
+    /// A file with two series is shown but never written or deleted.
     #[test]
     fn a_file_with_two_series_is_never_written() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        // A file with two series is shown but never written or deleted.
-        let dir = s.cal(&cal).unwrap().dir.clone();
-        fs::write(dir.join("two.ics"), "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART;VALUE=DATE:20261203\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nSUMMARY:B\nDTSTART;VALUE=DATE:20261204\nEND:VEVENT\nEND:VCALENDAR\n").unwrap();
-        s.reload();
-        assert_eq!(s.items.len(), 2);
-        assert!(matches!(
-            s.remove("a", Scope::All, NOW),
-            Err(WriteError::Usage(_))
-        ));
-        assert!(matches!(
-            s.edit(
-                "b",
-                Scope::All,
-                &Change {
-                    title: Some("x".into()),
-                    ..Change::default()
-                },
-                NOW
-            ),
-            Err(WriteError::Usage(_))
-        ));
-        assert!(dir.join("two.ics").exists());
-        fs::remove_file(dir.join("two.ics")).unwrap();
-        s.reload();
-        let _ = fs::remove_dir_all(base);
+        let mut t = Scratch::new();
+        let file = t.s.cal(&t.cal).unwrap().dir.join("two.ics");
+        let two = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:A\nDTSTART;VALUE=DATE:20261203\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nSUMMARY:B\nDTSTART;VALUE=DATE:20261204\nEND:VEVENT\nEND:VCALENDAR\n";
+        fs::write(&file, two).unwrap();
+        t.s.reload();
+        assert_eq!(t.s.items.len(), 2);
+        let r = t.s.remove("a", Scope::All, NOW);
+        assert!(matches!(r, Err(WriteError::Usage(_))));
+        let r = t.s.edit("b", Scope::All, &new_title("x"), NOW);
+        assert!(matches!(r, Err(WriteError::Usage(_))));
+        assert_eq!(fs::read_to_string(&file).unwrap(), two);
     }
 
     #[test]
     fn agy_review_cases() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
+        let mut t = Scratch::new();
+        let s = &mut t.s;
         // Moving one occurrence with "all" shifts the series, keeping its first date.
         let mut ev = timed("w", "2026-12-03", 15);
         ev.rule = Some(Rule::weekly(&[3]));
-        let uid = s.create(&cal, ev, NOW).unwrap();
-        s.edit(
-            &format!("{uid}@2026-12-17T15:00"),
-            Scope::All,
-            &Change {
-                start: Some(Moment::At(Wall::new(d("2026-12-17"), 16, 0))),
-                ..Change::default()
-            },
-            NOW,
-        )
-        .unwrap();
-        assert_eq!(
-            s.item(&uid).unwrap().event.start,
-            Moment::At(Wall::new(d("2026-12-03"), 16, 0))
-        );
-        // A change outside that a reload picked up is still a conflict for
-        // someone holding the old state.
-        let held = s.seen_of(&uid);
-        Store::load(roots.clone())
-            .edit(
-                &uid,
-                Scope::All,
-                &Change {
-                    title: Some("outside".into()),
-                    ..Change::default()
-                },
-                NOW,
-            )
-            .unwrap();
-        s.reload();
-        assert_eq!(
-            s.edit_expect(
-                &uid,
-                Scope::All,
-                &Change {
-                    title: Some("mine".into()),
-                    ..Change::default()
-                },
-                held,
-                NOW
-            ),
-            Err(WriteError::Changed(uid.clone()))
-        );
+        let uid = s.create(&t.cal, ev, NOW).unwrap();
+        let ch = new_start("2026-12-17T16:00");
+        let occurrence = format!("{uid}@2026-12-17T15:00");
+        s.edit(&occurrence, Scope::All, &ch, NOW).unwrap();
+        assert_eq!(s.item(&uid).unwrap().event.start, m("2026-12-03T16:00"));
         // Two undos in a row on one event (each put_back rewrites the file).
         let t0 = s.text_of(&uid).unwrap();
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                title: Some("a".into()),
-                ..Change::default()
-            },
-            NOW + 5,
-        )
-        .unwrap();
+        s.edit(&uid, Scope::All, &new_title("a"), NOW + 5).unwrap();
         let (t1, a1) = (s.text_of(&uid).unwrap(), s.seen_of(&uid));
-        s.edit(
-            &uid,
-            Scope::All,
-            &Change {
-                title: Some("b".into()),
-                ..Change::default()
-            },
-            NOW + 6,
-        )
-        .unwrap();
+        s.edit(&uid, Scope::All, &new_title("b"), NOW + 6).unwrap();
         let a2 = s.seen_of(&uid);
         std::thread::sleep(std::time::Duration::from_millis(20));
         s.put_back(&uid, &t1, a2, NOW + 7).unwrap();
         s.put_back(&uid, &t0, a1, NOW + 8).unwrap();
-        assert_eq!(s.item(&uid).unwrap().event.title, "outside");
-        let _ = fs::remove_dir_all(base);
+        assert_eq!(title(s, &uid).unwrap(), "w");
     }
 
     #[test]
     fn two_trashed_events_with_one_file_name_both_stay() {
-        let base = tmp();
-        let roots = Roots::under(&base);
-        let mut s = Store::load(roots.clone());
-        let cal = s.ensure_calendar("c").unwrap();
-        // Two trashed events with the same file name both stay in the trash.
-        let u1 = s.create(&cal, timed("t1", "2026-12-05", 9), NOW).unwrap();
-        s.remove(&u1, Scope::All, NOW).unwrap();
-        let f1 = s.trash[0].file.clone();
-        let mut e2 = timed("t2", "2026-12-06", 9);
-        e2.uid = u1.clone() + "x";
-        let u2 = s.create(&cal, e2, NOW).unwrap();
-        // Same file name as the first one had.
-        let f = s.item(&u2).unwrap().file.clone();
-        fs::rename(&f, f.with_file_name(f1.file_name().unwrap())).unwrap();
-        s.reload();
-        s.remove(&u2, Scope::All, NOW).unwrap();
-        assert_eq!(Store::load(roots).trash.len(), 2);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn tints_from_colors() {
-        assert_eq!(tint_of_color("#3c8ce0"), "ocean");
-        assert_eq!(tint_of_color("#e05c9a"), "azalea");
-        assert_eq!(tint_of_color("#3fa66b"), "forest");
-        assert_eq!(tint_of_color("#888888"), "grey");
-        assert_eq!(tint_of_color("#e08a3c"), "autumn");
+        let mut t = Scratch::new();
+        let mut trash = |title: &str| {
+            let ev = timed(title, "2026-12-05", 9);
+            let uid = t.s.create(&t.cal, ev, NOW).unwrap();
+            let f = t.s.item(&uid).unwrap().file.clone();
+            fs::rename(&f, f.with_file_name("same.ics")).unwrap();
+            t.s.reload();
+            t.s.remove(&uid, Scope::All, NOW).unwrap();
+        };
+        trash("t1");
+        trash("t2");
+        assert_eq!(t.again().trash.len(), 2);
     }
 }

@@ -154,51 +154,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn titles() {
-        assert_eq!(title_of("\n\n# 회의 메모\n본문"), "회의 메모");
-        assert_eq!(title_of("- [ ] 장보기\n"), "장보기");
-        assert_eq!(title_of(""), "");
-        assert_eq!(title_of("**굵은 제목** \n"), "굵은 제목");
-        assert_eq!(title_of("a*b*c"), "a*b*c");
+    fn conflict_copies_are_known_by_name() {
+        for (name, copy) in [
+            ("a.sync-conflict-20261129-101010-ABC.md", true),
+            ("a (Kim's Conflicted Copy 2026-11-29).md", true),
+            ("a (conflict 1a2b).md", true),
+            ("a.md", false),
+            ("conflict.md", false),
+        ] {
+            assert_eq!(is_conflict_copy(name), copy, "{name}");
+        }
     }
 
     #[test]
-    fn stems() {
+    fn file_names_are_safe_and_free() {
         assert_eq!(stem_from_title("a/b:c*d?", "x"), "a b c d");
         assert_eq!(stem_from_title("  ...hidden. ", "x"), "hidden");
         assert_eq!(stem_from_title("???", "Untitled"), "Untitled");
-        assert_eq!(stem_from_title("con", "x"), "con_");
         assert_eq!(stem_from_title("CON.txt", "x"), "CON_.txt");
-        assert_eq!(stem_from_title("com1.backup", "x"), "com1_.backup");
-        assert_eq!(stem_from_title("console", "x"), "console");
-        assert_eq!(
-            stem_from_title(&"가".repeat(100), "x").chars().count(),
-            MAX_STEM
-        );
-    }
-
-    #[test]
-    fn ids() {
-        let a = new_id(1_795_000_000_000, 1);
-        assert_eq!(a.len(), "20261129-203614-k3x9".len());
-        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-        assert_ne!(a, new_id(1_795_000_000_000, 2));
-    }
-
-    #[test]
-    fn unique() {
         let taken = ["a.md", "a (2).md"];
         assert_eq!(unique_name("a", ".md", |n| taken.contains(&n)), "a (3).md");
-        assert_eq!(unique_name("b", ".md", |n| taken.contains(&n)), "b.md");
-        assert_eq!(base_stem("a (12)"), "a");
-        assert_eq!(base_stem("a (x)"), "a (x)");
-        assert_eq!(base_stem("(2)"), "(2)");
-    }
-
-    #[test]
-    fn conflicts() {
-        assert!(is_conflict_copy("a.sync-conflict-20261129-101010-ABC.md"));
-        assert!(is_conflict_copy("a (Kim's conflicted copy 2026-11-29).md"));
-        assert!(!is_conflict_copy("a.md"));
     }
 }

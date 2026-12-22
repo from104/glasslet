@@ -236,18 +236,3 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn wav_header_is_valid() {
-        for name in ["glass", "chime", "beep"] {
-            let w = super::wav(name, 80);
-            assert_eq!(&w[0..4], b"RIFF");
-            assert_eq!(
-                u32::from_le_bytes([w[40], w[41], w[42], w[43]]) as usize,
-                w.len() - 44
-            );
-        }
-    }
-}

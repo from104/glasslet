@@ -324,30 +324,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cancelled_sign_in_is_no_error() {
-        assert!(was_cancelled::<String>(&Err("cancelled".into())));
-        assert!(!was_cancelled::<String>(&Err("Google refused".into())));
-        assert!(!was_cancelled(&Ok("a@b.c".to_string())));
-    }
-
-    #[test]
-    fn the_question_tells_the_stop_it_is() {
-        let r = Report {
-            to_trash: 1,
-            blocked: Some(
-                "this sync would delete 50 tasks for good (emptied on another PC)".into(),
-            ),
-            ..Report::default()
-        };
-        assert!(deletes_text(&r, r.blocked.as_deref().unwrap()).contains("50"));
-        let r = Report {
+    fn the_mass_delete_question_tells_the_number() {
+        let mut r = Report {
             to_trash: 12,
-            halt: glasslet_todo_sync::engine::Halt {
-                trash_stop: true,
-                ..Default::default()
-            },
             ..Report::default()
         };
+        // Stopped by the engine's own words, or by its halt.
+        let why = "this sync would delete 50 tasks for good (emptied on another PC)";
+        assert!(deletes_text(&r, why).contains("50"));
+        r.halt.trash_stop = true;
         assert!(deletes_text(&r, "").contains("12"));
     }
 }

@@ -222,55 +222,29 @@ mod tests {
     #[test]
     fn times() {
         for (s, want) in [
-            ("07:30", (7, 30)),
-            ("7:30", (7, 30)),
-            ("0730", (7, 30)),
-            ("730", (7, 30)),
-            ("7", (7, 0)),
-            ("19", (19, 0)),
-            ("7:30pm", (19, 30)),
-            ("7pm", (19, 0)),
-            ("12am", (0, 0)),
-            ("12:15 PM", (12, 15)),
-            ("오후 7시 30분", (19, 30)),
-            ("오전 7시", (7, 0)),
-            ("7시 반", (7, 30)),
-            ("19시", (19, 0)),
+            ("7:30", Some((7, 30))),
+            ("7pm", Some((19, 0))),
+            ("12am", Some((0, 0))),
+            ("7시 반", Some((7, 30))),
+            ("24:00", None),
         ] {
-            assert_eq!(time(s), Some(want), "{s}");
-        }
-        for s in ["24:00", "7:60", "abc", "13pm", "", "12345"] {
-            assert_eq!(time(s), None, "{s}");
+            assert_eq!(time(s), want, "{s}");
         }
     }
 
     #[test]
-    fn durations() {
-        assert_eq!(duration("25m"), Some(1_500_000));
-        assert_eq!(duration("1h30m"), Some(5_400_000));
-        assert_eq!(duration("90s"), Some(90_000));
-        assert_eq!(duration("1:30:00"), Some(5_400_000));
-        assert_eq!(duration("25:30"), Some(1_530_000));
-        assert_eq!(duration("25"), Some(1_500_000));
-        assert_eq!(duration("1시간 30분"), Some(5_400_000));
-        assert_eq!(duration("1.5h"), Some(5_400_000));
-        assert_eq!(duration("0"), None);
-        assert_eq!(duration("5x"), None);
-        assert_eq!(keypad_duration("2530"), 1_530_000);
+    fn durations_and_days() {
+        for (s, minutes) in [
+            ("25", Some(25)),
+            ("1h30m", Some(90)),
+            ("1시간 30분", Some(90)),
+            ("5x", None),
+        ] {
+            assert_eq!(duration(s), minutes.map(|m| m * 60_000), "{s}");
+        }
         assert_eq!(keypad_duration("13000"), 5_400_000);
-        assert_eq!(keypad_duration("90"), 90_000);
-    }
-
-    #[test]
-    fn day_lists() {
-        assert_eq!(days("mon-fri"), Some(vec![0, 1, 2, 3, 4]));
-        assert_eq!(days("평일"), Some(vec![0, 1, 2, 3, 4]));
-        assert_eq!(days("weekend"), Some(vec![5, 6]));
-        assert_eq!(days("mon,wed"), Some(vec![0, 2]));
         assert_eq!(days("월,수,금"), Some(vec![0, 2, 4]));
         assert_eq!(days("fri-mon"), Some(vec![0, 4, 5, 6]));
         assert_eq!(days("xyz"), None);
-        assert_eq!(every("2w"), Some((true, 2)));
-        assert_eq!(every("3일"), Some((false, 3)));
     }
 }

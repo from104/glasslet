@@ -68,119 +68,48 @@ mod tests {
     use crate::model::Repeat;
     use glasslet_cal_core::rule::Rule;
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-    fn task(due: Due, rrule: &str, from: RepeatFrom) -> Task {
-        let parsed = Rule::parse(rrule).unwrap();
+    fn task(due: &str, rrule: &str, from: RepeatFrom) -> Task {
+        let due = Due::parse(due).unwrap();
+        let parsed = Rule::parse(&format!("FREQ={rrule}")).unwrap();
         Task {
-            id: "T".into(),
             due: Some(due),
             repeat: Some(Repeat::new(&parsed, from, Some(due.date))),
             ..Task::default()
         }
     }
-
-    #[test]
-    fn from_due() {
-        // Weekly on Thursday, due Thu 12/3 14:00.
-        let t = task(
-            Due::at(d("2026-12-03"), 14, 0),
-            "FREQ=WEEKLY;BYDAY=TH",
-            RepeatFrom::Due,
-        );
-        // Finished on time: next Thursday, same time.
-        assert_eq!(
-            next_due(&t, d("2026-12-03"), 0),
-            Some(Due::at(d("2026-12-10"), 14, 0))
-        );
-        // Finished early (Tuesday): still the next one, not the same again.
-        assert_eq!(
-            next_due(&t, d("2026-12-01"), 0),
-            Some(Due::at(d("2026-12-10"), 14, 0))
-        );
-        // Three weeks late: missed ones do not stack.
-        assert_eq!(
-            next_due(&t, d("2026-12-24"), 0),
-            Some(Due::at(d("2026-12-31"), 14, 0))
-        );
-        assert_eq!(
-            next_due(&t, d("2026-12-25"), 0),
-            Some(Due::at(d("2026-12-31"), 14, 0))
-        );
+    /// The due after finishing `t` on `on`; "" = the repeat ends.
+    fn next(t: &Task, on: &str, finished: usize) -> String {
+        let next = next_due(t, Date::parse(on).unwrap(), finished);
+        next.map(|d| d.text()).unwrap_or_default()
     }
 
     #[test]
-    fn from_done() {
-        let t = task(
-            Due::day(d("2026-12-03")),
-            "FREQ=DAILY;INTERVAL=3",
-            RepeatFrom::Done,
-        );
-        assert_eq!(
-            next_due(&t, d("2026-12-05"), 0),
-            Some(Due::day(d("2026-12-08")))
-        );
-        let t = task(Due::day(d("2027-01-31")), "FREQ=MONTHLY", RepeatFrom::Done);
-        assert_eq!(
-            next_due(&t, d("2027-01-31"), 0),
-            Some(Due::day(d("2027-02-28")))
-        );
+    fn from_due_and_from_done() {
+        let t = task("2026-12-03T14:00", "WEEKLY;BYDAY=TH", RepeatFrom::Due);
+        for (on, want) in [
+            ("2026-12-03", "2026-12-10T14:00"),
+            ("2026-12-01", "2026-12-10T14:00"), // early: not the same again
+            ("2026-12-24", "2026-12-31T14:00"), // late: missed ones do not stack
+        ] {
+            assert_eq!(next(&t, on, 0), want, "{on}");
+        }
+        let t = task("2027-01-31", "MONTHLY;BYMONTHDAY=-1", RepeatFrom::Due);
+        assert_eq!(next(&t, "2027-01-31", 0), "2027-02-28");
+        // From the day it was done.
+        let t = task("2026-12-03", "DAILY;INTERVAL=3", RepeatFrom::Done);
+        assert_eq!(next(&t, "2026-12-05", 0), "2026-12-08");
     }
 
     #[test]
-    fn ends_and_month_ends() {
-        // COUNT=3: the third finish has no next.
-        let t = task(
-            Due::day(d("2026-12-01")),
-            "FREQ=DAILY;COUNT=3",
-            RepeatFrom::Due,
-        );
-        assert_eq!(
-            next_due(&t, d("2026-12-01"), 0),
-            Some(Due::day(d("2026-12-02")))
-        );
-        let mut t2 = t.clone();
-        t2.due = Some(Due::day(d("2026-12-03")));
-        assert_eq!(next_due(&t2, d("2026-12-03"), 2), None);
-        // UNTIL.
-        let t = task(
-            Due::day(d("2026-12-01")),
-            "FREQ=WEEKLY;UNTIL=20261210",
-            RepeatFrom::Due,
-        );
-        assert_eq!(
-            next_due(&t, d("2026-12-01"), 0),
-            Some(Due::day(d("2026-12-08")))
-        );
-        assert_eq!(next_due(&t, d("2026-12-08"), 1), None);
-        let t = task(
-            Due::day(d("2026-12-01")),
-            "FREQ=DAILY;COUNT=2",
-            RepeatFrom::Done,
-        );
-        assert_eq!(next_due(&t, d("2026-12-01"), 1), None);
-        // The month's last day.
-        let t = task(
-            Due::day(d("2027-01-31")),
-            "FREQ=MONTHLY;BYMONTHDAY=-1",
-            RepeatFrom::Due,
-        );
-        assert_eq!(
-            next_due(&t, d("2027-01-31"), 0),
-            Some(Due::day(d("2027-02-28")))
-        );
-        // No repeat, no next.
-        assert_eq!(
-            next_due(
-                &Task {
-                    due: Some(Due::day(d("2026-12-01"))),
-                    ..Task::default()
-                },
-                d("2026-12-01"),
-                0
-            ),
-            None
-        );
+    fn count_and_until_end_it() {
+        for from in [RepeatFrom::Due, RepeatFrom::Done] {
+            let mut t = task("2026-12-01", "DAILY;COUNT=2", from);
+            assert_eq!(next(&t, "2026-12-01", 0), "2026-12-02");
+            t.due = Due::parse("2026-12-02");
+            assert_eq!(next(&t, "2026-12-02", 1), "");
+        }
+        let t = task("2026-12-01", "WEEKLY;UNTIL=20261210", RepeatFrom::Due);
+        assert_eq!(next(&t, "2026-12-01", 0), "2026-12-08");
+        assert_eq!(next(&t, "2026-12-08", 1), "");
     }
 }

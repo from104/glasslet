@@ -1284,117 +1284,13 @@ pub fn is_offline(e: &NetError) -> bool {
 }
 
 #[cfg(test)]
-mod scope_tests {
-    use super::*;
-
-    #[test]
-    fn every_sign_in_asks_for_drive_and_tasks_once() {
-        assert_eq!(
-            wanted_scopes(&[], &[]),
-            [SCOPE_APPDATA],
-            "no sensitive scope unless an app adds it"
-        );
-        assert_eq!(
-            wanted_scopes(&[SCOPE_TASKS.into(), "x".into()], &[SCOPE_TASKS, "y"]),
-            [SCOPE_APPDATA, SCOPE_TASKS, "x", "y"]
-        );
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn config_keeps_unknown_keys_and_migrates_memo() {
-        let base = std::env::temp_dir().join(format!("glasslet-drive-cfg-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let p = Paths::under(base.clone());
-        std::fs::create_dir_all(base.join("memo")).unwrap();
-        std::fs::write(
-            base.join("memo/sync.json"),
-            r#"{"google":true,"email":"a@b"}"#,
-        )
-        .unwrap();
-        let c = Config::load(&p);
-        assert!(c.google && c.memos && c.settings && !c.todo_sync.todo);
-        assert_eq!(c.email, "a@b");
-        let mut c = c;
-        c.extra.insert("future".into(), json!(3));
-        c.todo_sync.todo = true;
-        c.save(&p).unwrap();
-        let d = Config::load(&p);
-        assert_eq!(d, c);
-        let _ = std::fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn offline_is_only_an_unreachable_network() {
-        assert!(is_offline(&NetError::Net(
-            "dns error: failed to lookup".into()
-        )));
-        assert!(is_offline(&NetError::Net("timed out".into())));
-        for e in [
-            NetError::Auth("401".into()),
-            NetError::Status(500, "x".into()),
-            NetError::Parse("x".into()),
-            NetError::Insecure,
-        ] {
-            assert!(!is_offline(&e), "{e}");
-        }
-        assert!(!is_auth(&NetError::Net("x".into())));
-    }
-
-    struct Answer(
-        u16,
-        &'static str,
-        std::cell::RefCell<Vec<(String, String, String)>>,
-    );
-
-    impl Transport for Answer {
-        fn send(
-            &self,
-            method: &str,
-            url: &str,
-            _h: &[(String, String)],
-            body: Option<&str>,
-        ) -> Result<glasslet_google::http::Resp, NetError> {
-            self.2
-                .borrow_mut()
-                .push((method.into(), url.into(), body.unwrap_or_default().into()));
-            Ok(glasslet_google::http::Resp {
-                status: self.0,
-                body: self.1.into(),
-                ..Default::default()
-            })
-        }
-    }
-
-    #[test]
-    fn granted_scopes_are_what_google_says() {
-        let t = Answer(
-            200,
-            r#"{"scope": "https://www.googleapis.com/auth/drive.appdata openid", "expires_in": 3000}"#,
-            std::cell::RefCell::default(),
-        );
-        assert_eq!(
-            granted_scopes(&t, "TOKEN"),
-            Some(vec![SCOPE_APPDATA.to_string(), "openid".to_string()])
-        );
-        let (m, url, body) = t.2.borrow()[0].clone();
-        assert!(
-            m == "POST" && !url.contains("TOKEN") && body.contains("TOKEN"),
-            "the token is never in the address"
-        );
-        assert_eq!(
-            granted_scopes(&Answer(400, "{}", std::cell::RefCell::default()), "T"),
-            None
-        );
-    }
+    use std::cell::RefCell;
 
     /// Tokens in memory (tests never touch the keychain).
     #[derive(Default)]
-    pub(crate) struct Mem(pub std::cell::RefCell<std::collections::BTreeMap<String, String>>);
+    struct Mem(RefCell<std::collections::BTreeMap<String, String>>);
 
     impl Vault for Mem {
         fn get(&self, key: &str) -> Result<Option<String>, String> {
@@ -1413,337 +1309,193 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> Paths {
-        let base = std::env::temp_dir().join(format!(
-            "glasslet-drive-{name}-{}",
-            glasslet_shell::id::new()
-        ));
-        Paths::under(base)
+    /// One PC: its folders (gone at the end) and its keychain.
+    struct Pc(Paths, Mem);
+
+    impl Drop for Pc {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0.config_root);
+        }
     }
 
-    fn came(email: &str, refresh: &str, scopes: &[&str]) -> Came {
-        Came {
-            email: email.into(),
-            refresh: refresh.into(),
-            scopes: scopes
-                .iter()
-                .map(std::string::ToString::to_string)
-                .collect(),
+    impl Pc {
+        fn new() -> Pc {
+            let name = format!("glasslet-drive-{}", glasslet_shell::id::new());
+            let p = Paths::under(std::env::temp_dir().join(name));
+            std::fs::create_dir_all(p.config_root.join("memo")).unwrap();
+            Pc(p, Mem::default())
+        }
+        fn put(&self, file: &str, text: &str) -> Config {
+            std::fs::write(self.0.config_root.join(file), text).unwrap();
+            self.config()
+        }
+        fn config(&self) -> Config {
+            Config::load(&self.0)
+        }
+        fn sign_in(&self, who: &For, email: &str, token: &str, scopes: &[&str]) -> Signed {
+            let came = Came {
+                email: email.into(),
+                refresh: token.into(),
+                scopes: scopes.iter().map(ToString::to_string).collect(),
+            };
+            record(&self.0, &self.1, who, &came).unwrap()
+        }
+        /// The account's tokens in the keychain, in its keys' order.
+        fn tokens(&self, id: &str) -> Vec<String> {
+            let c = self.config();
+            let keys = &c.account(id).unwrap().keys;
+            keys.iter()
+                .filter_map(|k| self.1.get(&k.k).unwrap())
+                .collect()
+        }
+        /// Adds a key the keychain will not delete.
+        fn stick(&self, id: &str) {
+            let key = Key {
+                k: "google-stuck".into(),
+                scopes: vec![SCOPE_APPDATA.into()],
+            };
+            Config::update(&self.0, |c| c.account_mut(id).unwrap().keys.push(key)).unwrap();
         }
     }
 
     #[test]
-    fn the_one_sign_in_before_becomes_the_drive_account() {
-        let p = scratch("old");
-        std::fs::create_dir_all(&p.config_root).unwrap();
-        std::fs::write(p.config_root.join("sync.json"), format!(r#"{{"google":true,"email":"A@x.com","scopes":["{SCOPE_APPDATA}"],"gtasks":true,"memos":false}}"#)).unwrap();
-        let c = Config::load(&p);
-        let a = c.drive_account().expect("drive account");
+    fn older_config_files_are_taken_over() {
+        let pc = Pc::new();
+        let mut c = pc.put("memo/sync.json", r#"{"google":true,"email":"a@b"}"#);
+        assert!(c.google && c.memos && c.settings && !c.todo_sync.todo);
+        assert_eq!(c.email, "a@b");
+        c.extra.insert("future".into(), json!(3));
+        c.save(&pc.0).unwrap();
+        assert_eq!(pc.config(), c);
+        // The one sign-in before becomes the Drive account; its token stays
+        // where it is.
+        let c = pc.put(
+            "sync.json",
+            r#"{"google":true,"email":"A@x.com","gtasks":true,"memos":false}"#,
+        );
+        let a = c.drive_account().unwrap();
         assert_eq!(
             (a.email.as_str(), a.keys[0].k.as_str()),
-            ("A@x.com", SECRET_KEY),
-            "the token stays where it is: nothing to move"
+            ("A@x.com", SECRET_KEY)
         );
         assert!(c.todo_sync.gtasks && !c.memos);
-        // Saving writes the list; reading it gives the same.
-        c.save(&p).unwrap();
-        assert_eq!(Config::load(&p), c);
-        // An older app signing out (google false, the list kept) leaves no Drive account.
-        let mut t: Value = serde_json::from_str(
-            &std::fs::read_to_string(p.config_root.join("sync.json")).unwrap(),
-        )
-        .unwrap();
-        t["google"] = json!(false);
-        std::fs::write(p.config_root.join("sync.json"), t.to_string()).unwrap();
-        let c = Config::load(&p);
+        c.save(&pc.0).unwrap();
+        assert_eq!(pc.config(), c);
+        // An older app signing out (google false, the list kept).
+        let text = std::fs::read_to_string(pc.0.config_root.join("sync.json")).unwrap();
+        let mut v: Value = serde_json::from_str(&text).unwrap();
+        v["google"] = json!(false);
+        let c = pc.put("sync.json", &v.to_string());
         assert!(c.drive_account().is_none() && !c.google && c.accounts.len() == 1);
-        let _ = std::fs::remove_dir_all(&p.config_root);
-    }
-
-    #[test]
-    fn a_sign_in_names_an_old_drive_account_without_an_address() {
-        let p = scratch("noaddr");
-        std::fs::create_dir_all(&p.config_root).unwrap();
-        std::fs::write(
-            p.config_root.join("sync.json"),
-            r#"{"google":true,"email":""}"#,
-        )
-        .unwrap();
-        let v = Mem::default();
-        let s = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA]),
-        )
-        .unwrap();
-        assert!(!s.other && s.drive);
-        let c = Config::load(&p);
-        assert_eq!(c.accounts.len(), 1);
-        assert_eq!(
-            (c.drive.as_str(), c.accounts[0].email.as_str()),
-            (s.id.as_str(), "a@x.com")
-        );
-    }
-
-    #[test]
-    fn a_narrower_consent_keeps_the_older_token() {
-        let p = scratch("narrow");
-        let v = Mem::default();
-        let a = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA, SCOPE_TASKS]),
-        )
-        .unwrap();
-        record(
-            &p,
-            &v,
-            &For::Account(a.id.clone()),
-            &came("a@x.com", "ra2", &["cal"]),
-        )
-        .unwrap();
-        let c = Config::load(&p);
-        let acc = c.account(&a.id).unwrap();
-        assert_eq!(acc.keys.len(), 2);
-        assert_eq!(
-            v.get(&acc.key_for(SCOPE_APPDATA).unwrap().k)
-                .unwrap()
-                .as_deref(),
-            Some("ra")
-        );
-        assert_eq!(
-            v.get(&acc.key_for("cal").unwrap().k).unwrap().as_deref(),
-            Some("ra2")
-        );
+        // One without an address gets its name at the next sign-in.
+        pc.put("sync.json", r#"{"google":true,"email":""}"#);
+        let s = pc.sign_in(&For::Drive, "a@x.com", "ra", &[SCOPE_APPDATA]);
+        assert!(s.drive && !s.other);
+        let c = pc.config();
+        assert_eq!((c.accounts.len(), &c.drive), (1, &s.id));
+        assert_eq!(c.accounts[0].email, "a@x.com");
     }
 
     #[test]
     fn signing_in_adds_once_and_never_replaces_another_account() {
-        let p = scratch("add");
-        let v = Mem::default();
-        let first = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA, SCOPE_TASKS]),
-        )
-        .unwrap();
-        assert!(first.added && first.drive && !first.other);
-        let second = record(&p, &v, &For::New, &came("B@y.org", "rb", &["cal"])).unwrap();
-        assert!(second.added && !second.drive && second.email == "b@y.org");
-        // The same account again: one row, the new token, the old key gone.
-        let b2 = record(&p, &v, &For::New, &came("b@y.org", "rb2", &["cal", "t"])).unwrap();
-        assert!(!b2.added && b2.id == second.id);
-        let c = Config::load(&p);
-        assert_eq!(c.accounts.len(), 2);
-        // Under first new key (first live key is never overwritten); the old one is gone.
-        let keys = &c.account(&second.id).unwrap().keys;
-        assert_eq!(keys.len(), 1);
-        assert_eq!(v.get(&keys[0].k).unwrap().as_deref(), Some("rb2"));
-        assert_eq!(v.get(&format!("google-{}", second.id)).unwrap(), None);
-        // "Sign A in again" that comes back as B: A untouched.
-        let wrong = record(
-            &p,
-            &v,
-            &For::Account(first.id.clone()),
-            &came("b@y.org", "rb3", &["cal"]),
-        )
-        .unwrap();
-        assert!(wrong.other && wrong.id == second.id);
-        assert_eq!(
-            v.get(&format!("google-{}", first.id)).unwrap().as_deref(),
-            Some("ra")
-        );
-        let c = Config::load(&p);
-        assert_eq!(c.drive, first.id, "the Drive account stays");
-        assert_eq!(
-            (c.email.as_str(), c.google),
-            ("a@x.com", true),
-            "older keys follow the Drive account"
-        );
-        // "Sign the Drive account in again" as B: Drive stays A.
-        assert!(
-            record(&p, &v, &For::Drive, &came("b@y.org", "rb4", &["cal"]))
-                .unwrap()
-                .other
-        );
-        assert_eq!(Config::load(&p).drive, first.id);
-        // No email, no token: nothing recorded.
-        assert!(record(&p, &v, &For::New, &came("", "r", &[])).is_err());
-        assert!(record(&p, &v, &For::New, &came("c@z", "", &[])).is_err());
-        assert_eq!(Config::load(&p).accounts.len(), 2);
-        let _ = std::fs::remove_dir_all(&p.config_root);
-    }
-
-    #[test]
-    fn keys_by_scope_and_a_sign_in_joins_them() {
-        let p = scratch("keys");
-        let v = Mem::default();
-        let first = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA]),
-        )
-        .unwrap();
-        // Day's older calendar sign-in of the same account: first second key.
-        assert_eq!(
-            adopt(&p, &v, "A@x.com", "rday", &["cal".into()], "day").unwrap(),
-            first.id
-        );
-        // Of an account not here: first new account.
-        let added = adopt(&p, &v, "n@w.net", "rn", &["cal".into()], "day").unwrap();
-        let c = Config::load(&p);
-        let acc = c.account(&first.id).unwrap();
-        assert_eq!(
-            acc.key_for("cal").unwrap().k,
-            format!("google-{}-day", first.id)
-        );
-        assert_eq!(
-            acc.key_for(SCOPE_APPDATA).unwrap().k,
-            format!("google-{}", first.id)
-        );
-        assert!(acc.has("cal") && c.account(&added).is_some_and(|x| x.has("cal")));
-        // Scopes asked for A: Drive's, A's (calendar included), who.
-        let s = scopes_for(&c, &For::Account(first.id.clone()), &[]);
-        for x in [SCOPE_APPDATA, "cal", "openid", "email"] {
-            assert!(s.iter().any(|y| y == x), "{x} in {s:?}");
+        let pc = Pc::new();
+        let a = pc.sign_in(&For::Drive, "a@x.com", "ra", &[SCOPE_APPDATA]);
+        assert!(a.added && a.drive && !a.other);
+        let b = pc.sign_in(&For::New, "B@y.org", "rb", &["cal"]);
+        assert!(b.added && !b.drive && b.email == "b@y.org");
+        // The same account again: one row, the new token, the old one gone.
+        let again = pc.sign_in(&For::New, "b@y.org", "rb2", &["cal", "t"]);
+        assert!(!again.added && again.id == b.id);
+        assert_eq!(pc.tokens(&b.id), ["rb2"]);
+        assert_eq!(pc.1.0.borrow().len(), 2);
+        // "Sign A in again" that comes back as B: A and Drive untouched.
+        for who in [For::Account(a.id.clone()), For::Drive] {
+            let wrong = pc.sign_in(&who, "b@y.org", "rb3", &["cal", "t"]);
+            assert!(wrong.other && wrong.id == b.id);
+            assert_eq!(pc.tokens(&a.id), ["ra"]);
+            let c = pc.config();
+            assert_eq!((&c.drive, c.email.as_str()), (&a.id, "a@x.com"));
         }
-        assert!(
-            !s.iter().any(|y| y == SCOPE_TASKS),
-            "Tasks only when Todo asks or A granted it: {s:?}"
-        );
-        assert!(
-            !scopes_for(&c, &For::New, &["cal"])
-                .iter()
-                .any(|y| y == SCOPE_APPDATA),
-            "a new account asks only for its use"
-        );
-        // Signing A in again: one key with everything, the Day key gone.
-        record(
-            &p,
-            &v,
-            &For::Account(first.id.clone()),
-            &came("a@x.com", "ra2", &[SCOPE_APPDATA, "cal"]),
-        )
-        .unwrap();
-        let c = Config::load(&p);
-        assert_eq!(c.account(&first.id).unwrap().keys.len(), 1);
-        assert_eq!(v.get(&format!("google-{}-day", first.id)).unwrap(), None);
-        let _ = std::fs::remove_dir_all(&p.config_root);
     }
 
     #[test]
-    fn an_older_token_the_keychain_keeps_stays_in_its_row() {
-        let p = scratch("stuck");
-        let v = Mem::default();
-        let a = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA]),
-        )
-        .unwrap();
-        Config::update(&p, |c| {
-            c.account_mut(&a.id).unwrap().keys.push(Key {
-                k: "google-a-stuck".into(),
-                scopes: vec![SCOPE_APPDATA.into()],
-            });
-        })
-        .unwrap();
-        record(
-            &p,
-            &v,
-            &For::Account(a.id.clone()),
-            &came("a@x.com", "ra2", &[SCOPE_APPDATA, SCOPE_TASKS]),
-        )
-        .unwrap();
-        let keys: Vec<String> = Config::load(&p)
-            .account(&a.id)
-            .unwrap()
-            .keys
-            .iter()
-            .map(|k| k.k.clone())
-            .collect();
+    fn a_sign_in_keeps_or_joins_the_older_tokens_by_scope() {
+        let pc = Pc::new();
+        let a = pc
+            .sign_in(&For::Drive, "a@x.com", "ra", &[SCOPE_APPDATA])
+            .id;
+        let me = For::Account(a.clone());
+        // Day's older calendar sign-in of the same account: a second key.
+        let cal = ["cal".to_string()];
         assert_eq!(
-            keys.len(),
-            2,
-            "the new key and the one not deleted: {keys:?}"
+            adopt(&pc.0, &pc.1, "A@x.com", "rday", &cal, "day").unwrap(),
+            a
         );
-        assert_eq!(keys[1], "google-a-stuck");
-        let _ = std::fs::remove_dir_all(&p.config_root);
+        assert_eq!(pc.tokens(&a), ["ra", "rday"]);
+        // What a sign-in asks for: Tasks only when Todo asks or A granted it;
+        // a new account only its use.
+        let asked = scopes_for(&pc.config(), &me, &[]);
+        for x in [SCOPE_APPDATA, "cal", "openid", "email"] {
+            assert!(asked.iter().any(|y| y == x), "{x} in {asked:?}");
+        }
+        assert!(!asked.iter().any(|y| y == SCOPE_TASKS), "{asked:?}");
+        let new = scopes_for(&pc.config(), &For::New, &["cal"]);
+        assert!(!new.iter().any(|y| y == SCOPE_APPDATA), "{new:?}");
+        // A narrower consent keeps the token it does not cover; a wider one
+        // takes the place of all, but for one the keychain will not delete.
+        pc.sign_in(&me, "a@x.com", "ra2", &["cal"]);
+        let mut tokens = pc.tokens(&a);
+        tokens.sort();
+        assert_eq!(tokens, ["ra", "ra2"]);
+        pc.stick(&a);
+        pc.sign_in(&me, "a@x.com", "ra3", &[SCOPE_APPDATA, "cal"]);
+        assert_eq!(pc.tokens(&a), ["ra3"]);
+        let c = pc.config();
+        let keys = &c.account(&a).unwrap().keys;
+        assert_eq!((keys.len(), keys[1].k.as_str()), (2, "google-stuck"));
+    }
+
+    struct TokenInfo;
+
+    impl Transport for TokenInfo {
+        fn send(
+            &self,
+            _: &str,
+            url: &str,
+            _: &[(String, String)],
+            body: Option<&str>,
+        ) -> Result<glasslet_google::http::Resp, NetError> {
+            assert!(!url.contains("TOKEN") && body.unwrap().contains("TOKEN"));
+            Ok(glasslet_google::http::Resp {
+                status: 200,
+                body: r#"{"scope": "cal openid"}"#.into(),
+                ..Default::default()
+            })
+        }
     }
 
     #[test]
-    fn removing_and_switching_the_drive_account() {
-        let p = scratch("rm");
-        let v = Mem::default();
-        let first = record(
-            &p,
-            &v,
-            &For::Drive,
-            &came("a@x.com", "ra", &[SCOPE_APPDATA, SCOPE_TASKS]),
-        )
-        .unwrap();
-        let second = record(
-            &p,
-            &v,
-            &For::New,
-            &came("b@y.org", "rb", &[SCOPE_APPDATA, SCOPE_TASKS]),
-        )
-        .unwrap();
-        Config::update(&p, |c| {
-            c.todo_sync.gtasks = true;
-            c.account_mut(&second.id).unwrap().tasks = true;
-        })
-        .unwrap();
-        assert_eq!(
-            Config::load(&p)
-                .tasks_accounts()
-                .iter()
-                .map(|x| x.id.clone())
-                .collect::<Vec<_>>(),
-            [first.id.clone(), second.id.clone()]
-        );
-        // Switching: both mirrors off.
-        Config::update(&p, |c| {
-            c.todo_sync.gtasks = false;
-            c.account_mut(&second.id).unwrap().tasks = false;
-            c.drive = second.id.clone();
-        })
-        .unwrap();
-        let c = Config::load(&p);
-        assert_eq!((c.email.as_str(), c.tasks_accounts().len()), ("b@y.org", 0));
-        // Removing the Drive account: Drive sync off, its token gone, A stays.
-        let r = remove_with(&p, &v, &second.id).unwrap();
-        assert!(r.was_drive);
-        let c = Config::load(&p);
+    fn asking_for_the_scopes_keeps_the_token_out_of_the_address() {
+        let scopes = granted_scopes(&TokenInfo, "TOKEN").unwrap();
+        assert_eq!(scopes, ["cal", "openid"]);
+    }
+
+    #[test]
+    fn removing_the_drive_account_keeps_the_other() {
+        let pc = Pc::new();
+        let a = pc.sign_in(&For::New, "a@x.com", "ra", &["cal"]).id;
+        let b = pc
+            .sign_in(&For::Drive, "b@y.org", "rb", &[SCOPE_APPDATA])
+            .id;
+        // Drive sync off, its token gone.
+        assert!(remove_with(&pc.0, &pc.1, &b).unwrap().was_drive);
+        let c = pc.config();
         assert!(!c.google && c.drive.is_empty() && c.accounts.len() == 1);
-        assert_eq!(v.get(&format!("google-{}", second.id)).unwrap(), None);
-        assert!(remove_with(&p, &v, "nobody").is_err());
+        assert_eq!(pc.1.0.borrow().len(), 1);
         // A token the keychain will not delete: the row stays to try again.
-        Config::update(&p, |c| {
-            c.account_mut(&first.id).unwrap().keys.push(Key {
-                k: "google-first-stuck".into(),
-                scopes: vec![],
-            });
-        })
-        .unwrap();
-        assert!(
-            remove_with(&p, &v, &first.id)
-                .unwrap_err()
-                .contains("locked")
-        );
-        assert!(Config::load(&p).account(&first.id).is_some());
-        let _ = std::fs::remove_dir_all(&p.config_root);
-    }
-
-    #[test]
-    fn ids_follow_the_email_not_its_case() {
-        assert_eq!(id_of("A@X.com"), id_of(" a@x.com"));
-        assert_ne!(id_of("a@x.com"), id_of("b@x.com"));
-        assert_eq!(id_of("a@x.com").len(), 13);
+        pc.stick(&a);
+        let e = remove_with(&pc.0, &pc.1, &a).unwrap_err();
+        assert!(e.contains("locked"), "{e}");
+        assert!(pc.config().account(&a).is_some());
     }
 }

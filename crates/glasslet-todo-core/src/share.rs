@@ -84,63 +84,27 @@ fn cut(s: &str) -> (String, bool) {
 mod tests {
     use super::*;
 
-    fn ok(title: Option<&str>, text: &str) -> (String, String) {
-        task_of(title, text).unwrap()
-    }
-
     #[test]
-    fn first_line_is_the_title() {
-        assert_eq!(
-            ok(None, "우유 사기\r\n- 저지방\n- 2통\n"),
-            ("우유 사기".into(), "- 저지방\n- 2통".into())
-        );
-        assert_eq!(
-            ok(None, "\n\n# 회의 준비\n"),
-            ("회의 준비".into(), String::new())
-        );
-        assert_eq!(ok(None, "\u{feff}한 줄"), ("한 줄".into(), String::new()));
-    }
-
-    #[test]
-    fn a_subject_is_the_title_and_a_link_the_note() {
-        assert_eq!(
-            ok(Some("기사 제목\n둘째 줄"), "https://example.com/a"),
-            ("기사 제목".into(), "https://example.com/a".into())
-        );
-        assert_eq!(
-            ok(Some("같은 글"), "같은 글"),
-            ("같은 글".into(), String::new())
-        );
-        assert_eq!(ok(Some("제목"), ""), ("제목".into(), String::new()));
-    }
-
-    #[test]
-    fn a_long_line_is_cut_and_kept_whole_in_the_note() {
-        let long = "가나다 ".repeat(40);
-        let (t, n) = ok(None, &long);
-        assert!(
-            t.ends_with('…') && t.chars().count() <= MAX_TITLE + 1,
-            "{t}"
-        );
-        assert_eq!(n, long.trim());
-    }
-
-    #[test]
-    fn nothing_or_not_text_is_refused() {
-        assert_eq!(task_of(None, " \n\n"), Err(Refused::Empty));
-        assert_eq!(task_of(Some(" "), ""), Err(Refused::Empty));
-        assert_eq!(task_of(None, "a\0b"), Err(Refused::NotText));
+    fn a_share_becomes_a_title_and_a_note() {
+        let link = "https://example.com/a";
+        for (subject, text, title, note) in [
+            (None, "우유\r\n- 저지방\n- 2통\n", "우유", "- 저지방\n- 2통"),
+            (None, "\u{feff}\n\n# 회의 준비\n", "회의 준비", ""),
+            (None, "---\nbuy milk\n", "---", "buy milk"),
+            (Some("기사 제목\n둘째 줄"), link, "기사 제목", link),
+            (Some("같은 글"), "같은 글", "같은 글", ""),
+        ] {
+            let want = Ok((title.to_string(), note.to_string()));
+            assert_eq!(task_of(subject, text), want);
+        }
+        // A title cut short is kept whole in the note.
+        let long = "word ".repeat(40);
+        let (title, note) = task_of(Some(&long), link).unwrap();
+        assert!(title.ends_with('…') && title.chars().count() <= MAX_TITLE);
+        assert_eq!(note, format!("{}\n{link}", long.trim()));
         let big = "a".repeat(MAX_BYTES + 1);
         assert_eq!(task_of(None, &big), Err(Refused::TooBig));
-    }
-
-    #[test]
-    fn marks_only_line_and_long_subject() {
-        let (t, n) = task_of(None, "---\nbuy milk\n").unwrap();
-        assert_eq!((t.as_str(), n.as_str()), ("---", "buy milk"));
-        let long = "word ".repeat(40);
-        let (t, n) = task_of(Some(&long), "https://x.example").unwrap();
-        assert!(t.ends_with('…') && t.chars().count() <= MAX_TITLE);
-        assert_eq!(n, format!("{}\nhttps://x.example", long.trim()));
+        assert_eq!(task_of(None, "a\0b"), Err(Refused::NotText));
+        assert_eq!(task_of(Some(" "), " \n"), Err(Refused::Empty));
     }
 }

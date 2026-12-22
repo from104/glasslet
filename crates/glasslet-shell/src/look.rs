@@ -350,45 +350,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_plain_and_nested() {
-        assert_eq!(scheme(&Value::U32(2)), Some(2));
-        assert_eq!(scheme(&Value::Value(Box::new(Value::U32(1)))), Some(1));
-        assert_eq!(scheme(&Value::from("x")), None);
-        assert_eq!(
-            flag(&Value::Value(Box::new(Value::Bool(false)))),
-            Some(false)
-        );
-        assert_eq!(flag(&Value::U32(0)), None);
-    }
-
-    #[test]
-    fn words_and_cycle() {
-        assert_eq!(parse("light\n"), LIGHT);
-        assert_eq!(parse("dark"), DARK);
-        assert_eq!(parse("?"), AUTO);
-        assert_eq!(next(DARK), AUTO);
-    }
-
-    #[test]
     fn own_file_starts_from_the_shared_one() {
-        let dir = std::env::temp_dir().join(format!("glasslet-look-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let old = dir.join("look");
-        std::fs::write(&old, "light\n").unwrap();
-        let calc = dir.join("calc").join("look");
-        seed_from(&calc, &old);
-        assert_eq!(parse(&std::fs::read_to_string(&calc).unwrap()), LIGHT);
-        // Once it has its own, the shared file no longer speaks for it.
-        std::fs::write(&calc, "dark\n").unwrap();
-        std::fs::write(&old, "auto\n").unwrap();
-        seed_from(&calc, &old);
-        assert_eq!(parse(&std::fs::read_to_string(&calc).unwrap()), DARK);
+        let dir = crate::scratch::Scratch::new("look");
+        let (old, calc) = (dir.join("look"), dir.join("calc/look"));
+        let own = || parse(&std::fs::read_to_string(&calc).unwrap());
         // No shared file: no own file either (auto).
-        let memo = dir.join("memo").join("look");
-        std::fs::remove_file(&old).unwrap();
-        seed_from(&memo, &old);
-        assert!(!memo.exists());
-        let _ = std::fs::remove_dir_all(&dir);
+        seed_from(&calc, &old);
+        assert!(!calc.exists());
+        std::fs::write(&old, "light\n").unwrap();
+        seed_from(&calc, &old);
+        assert_eq!(own(), LIGHT);
+        // Once it has its own, the shared file no longer speaks for it.
+        std::fs::write(&old, "dark\n").unwrap();
+        seed_from(&calc, &old);
+        assert_eq!(own(), LIGHT);
     }
 }

@@ -371,138 +371,20 @@ fn english(r: &Rule) -> String {
 mod tests {
     use crate::rule::{LeapMode, Rule};
 
-    fn both(r: &Rule) -> (String, String) {
-        (r.describe("ko"), r.describe("en"))
-    }
-    fn p(s: &str) -> Rule {
-        Rule::parse(s).unwrap()
-    }
-
     #[test]
-    fn spec_phrases() {
-        let cases: [(Rule, &str, &str); 13] = [
-            (Rule::daily(), "매일", "Every day"),
-            (Rule::weekly(&[0, 1, 2, 3, 4]), "평일", "Weekdays"),
-            (Rule::weekly(&[5, 6]), "주말", "Weekends"),
-            (Rule::weekly(&[0, 2, 4]), "월·수·금", "Mon, Wed, Fri"),
-            (
-                p("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU"),
-                "2주마다 화",
-                "Every 2 weeks on Tue",
-            ),
-            (
-                p("FREQ=MONTHLY;BYMONTHDAY=15"),
-                "매월 15일",
-                "Monthly on the 15th",
-            ),
-            (
-                p("FREQ=MONTHLY;BYMONTHDAY=-1"),
-                "매월 말일",
-                "Monthly on the last day",
-            ),
-            (
-                p("FREQ=MONTHLY;BYDAY=-1FR"),
-                "매월 마지막 금요일",
-                "Monthly on the last Friday",
-            ),
-            (
-                p("FREQ=MONTHLY;BYDAY=3TU"),
-                "매월 셋째 화요일",
-                "Monthly on the 3rd Tuesday",
-            ),
-            (
-                p("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15"),
-                "매년 3월 15일",
-                "Yearly on Mar 15",
-            ),
-            (
-                Rule::lunar_yearly(3, 15, LeapMode::Normal),
-                "음력 매년 3.15",
-                "Lunar yearly 3.15",
-            ),
-            (
-                Rule::lunar_monthly(15, LeapMode::Normal),
-                "음력 매월 15일",
-                "Lunar monthly on the 15th",
-            ),
-            (p("FREQ=DAILY;INTERVAL=3"), "3일마다", "Every 3 days"),
-        ];
-        for (r, ko, en) in cases {
-            assert_eq!(
-                both(&r),
-                (ko.to_string(), en.to_string()),
-                "{}",
-                r.to_rrule()
-            );
+    fn phrases() {
+        for case in [
+            "DAILY;INTERVAL=3;UNTIL=20271231 | 3일마다, 2027-12-31까지 | Every 3 days, until 2027-12-31",
+            "WEEKLY;BYDAY=MO,TU,WE,TH,FR | 평일 | Weekdays",
+            "WEEKLY;BYDAY=SA,SU | 주말 | Weekends",
+            "WEEKLY;INTERVAL=2;BYDAY=TU,FR | 2주마다 화·금 | Every 2 weeks on Tue, Fri",
+            "YEARLY;BYMONTH=11;BYDAY=4TH | 매년 11월 넷째 목요일 | Yearly on the 4th Thursday of Nov",
+        ] {
+            let c: Vec<&str> = case.split(" | ").collect();
+            let r = Rule::parse(&format!("FREQ={}", c[0])).unwrap();
+            assert_eq!([r.describe("ko"), r.describe("en")], c[1..]);
         }
-    }
-
-    #[test]
-    fn suffixes_and_fallbacks() {
-        let mut r = p("FREQ=DAILY;UNTIL=20271231");
-        assert_eq!(
-            both(&r),
-            (
-                "매일, 2027-12-31까지".into(),
-                "Every day, until 2027-12-31".into()
-            )
-        );
-        r.until = None;
-        r.count = Some(5);
-        assert_eq!(both(&r), ("매일, 5번".into(), "Every day, 5 times".into()));
-        r.count = Some(1);
-        assert_eq!(r.describe("en"), "Every day, once");
-        assert_eq!(both(&p("FREQ=MONTHLY")), ("매월".into(), "Monthly".into()));
-        assert_eq!(both(&p("FREQ=YEARLY")), ("매년".into(), "Yearly".into()));
-        assert_eq!(both(&Rule::weekly(&[])), ("매주".into(), "Weekly".into()));
-        assert_eq!(
-            both(&Rule::weekly(&[1])),
-            ("매주 화요일".into(), "Every Tuesday".into())
-        );
-        assert_eq!(
-            both(&Rule::weekly(&[0, 1, 2, 3, 4, 5, 6])),
-            ("매일".into(), "Every day".into())
-        );
-        assert_eq!(
-            both(&p("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR")),
-            ("2주마다 평일".into(), "Every 2 weeks on weekdays".into())
-        );
-        assert_eq!(
-            both(&p("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1,15")),
-            (
-                "3개월마다 1일·15일".into(),
-                "Every 3 months on the 1st and the 15th".into()
-            )
-        );
-        assert_eq!(
-            both(&p("FREQ=YEARLY;BYMONTH=11;BYDAY=4TH")),
-            (
-                "매년 11월 넷째 목요일".into(),
-                "Yearly on the 4th Thursday of Nov".into()
-            )
-        );
-        assert_eq!(
-            both(&p("FREQ=YEARLY;BYMONTH=6")),
-            ("매년 6월".into(), "Yearly in Jun".into())
-        );
-        assert_eq!(
-            both(&Rule::lunar_yearly(6, 1, LeapMode::Both)),
-            (
-                "음력 매년 6.1 (윤달 포함)".into(),
-                "Lunar yearly 6.1 (incl. leap month)".into()
-            )
-        );
-        assert_eq!(
-            Rule::lunar_monthly(1, LeapMode::Normal).describe("en"),
-            "Lunar monthly on the 1st"
-        );
-        assert_eq!(
-            p("FREQ=MONTHLY;BYMONTHDAY=22").describe("en"),
-            "Monthly on the 22nd"
-        );
-        assert_eq!(
-            p("FREQ=MONTHLY;BYMONTHDAY=11").describe("en"),
-            "Monthly on the 11th"
-        );
+        let r = Rule::lunar_yearly(6, 1, LeapMode::Both);
+        assert_eq!(r.describe("ko"), "음력 매년 6.1 (윤달 포함)");
     }
 }

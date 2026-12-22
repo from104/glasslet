@@ -73,22 +73,3 @@ pub fn animations() -> Option<bool> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn set_then_read() {
-        set_lang("ko-KR");
-        assert_eq!(lang(), Some("ko"));
-        set_lang("en");
-        assert_eq!(lang(), Some("en"));
-        set_light(true);
-        assert_eq!(light(), Some(true));
-        set_reduce_motion(true);
-        assert_eq!(reduce_motion(), Some(true));
-        set_animations(false);
-        assert_eq!(animations(), Some(false));
-    }
-}

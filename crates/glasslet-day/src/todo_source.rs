@@ -175,93 +175,35 @@ impl TodoSource for TodoCore {
     }
 }
 
+/// Repeats: the tests of glasslet-cli's copy.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glasslet_cal_core::rule::Rule;
-    use glasslet_todo_core::{Repeat, RepeatFrom};
-
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-
-    struct Tmp(std::path::PathBuf);
-    impl Drop for Tmp {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn tmp(name: &str) -> (Tmp, TodoCore) {
-        let p = std::env::temp_dir().join(format!(
-            "glasslet-cli-todo-source-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&p);
-        (Tmp(p.clone()), TodoCore::with_roots(Roots::under(&p)))
-    }
 
     #[test]
     fn create_list_and_finish_by_date() {
-        let (_t, src) = tmp("plain");
-        assert!(!src.available());
-        assert_eq!(
-            src.due_between(d("2030-01-01"), d("2030-12-31")),
-            [] as [glasslet_day_core::todo::DueItem; 0]
-        );
-        let id = src
-            .create(
-                "회의 준비",
-                d("2030-01-10"),
-                Some((15, 0)),
-                "glasslet:day/EV1@2030-01-10T15:00",
-            )
-            .unwrap();
+        let root = std::env::temp_dir().join(format!("glasslet-day-due-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = TodoCore::with_roots(Roots::under(&root));
+        let day = Date::parse("2030-01-10").unwrap();
+        let other = Date::parse("2030-01-11").unwrap();
+        let due = || src.due_between(day, day);
+        assert!(!src.available() && due().is_empty());
+        let link = "glasslet:day/EV1@2030-01-10T15:00";
+        let id = src.create("회의 준비", day, Some((15, 0)), link).unwrap();
         assert!(src.available());
-        let due = src.due_between(d("2030-01-10"), d("2030-01-10"));
-        assert_eq!(due.len(), 1);
-        assert_eq!(
-            (due[0].id.as_str(), due[0].time, due[0].done),
-            (id.as_str(), Some((15, 0)), false)
-        );
-        assert_eq!(src.links_to("EV1"), vec![id.clone()]);
+        assert_eq!(due().len(), 1);
+        assert_eq!((&due()[0].id, due()[0].time), (&id, Some((15, 0))));
+        assert_eq!(src.links_to("EV1"), [id.as_str()]);
         // Another date: nothing is written.
-        assert!(src.set_done(&id, Some(d("2030-01-11")), true).is_err());
-        assert!(!src.due_between(d("2030-01-10"), d("2030-01-10"))[0].done);
-        src.set_done(&id[..16], Some(d("2030-01-10")), true)
-            .unwrap();
-        assert!(src.due_between(d("2030-01-10"), d("2030-01-10"))[0].done);
-        assert!(
-            src.set_done(&id, Some(d("2030-01-10")), true).is_err(),
-            "twice is no change"
-        );
-        src.set_done(&id, Some(d("2030-01-10")), false).unwrap();
-        assert!(!src.due_between(d("2030-01-10"), d("2030-01-10"))[0].done);
-    }
-
-    #[test]
-    fn a_repeat_finishes_and_reopens_one_occurrence() {
-        let (t, src) = tmp("repeat");
-        let mut s = Store::load(Roots::under(&t.0));
-        let rule = Rule::weekly(&[0]);
-        let new = NewTask {
-            title: "주간 보고".into(),
-            due: Some(Due::at(d("2030-01-07"), 10, 0)),
-            repeat: Some(Repeat::new(&rule, RepeatFrom::Due, None)),
-            ..NewTask::default()
-        };
-        let id = s.create(None, new, glasslet_shell::time::now_ms()).unwrap();
-        src.set_done(&id, Some(d("2030-01-07")), true).unwrap();
-        let open = src.due_between(d("2030-01-01"), d("2030-01-31"));
-        assert_eq!(open.len(), 1, "the open occurrence only");
-        assert_eq!(open[0].due, d("2030-01-14"));
-        // The finished occurrence opens again by its date; another date does nothing.
-        assert!(src.set_done(&id, Some(d("2030-01-21")), false).is_err());
-        src.set_done(&id, Some(d("2030-01-07")), false).unwrap();
-        assert_eq!(
-            src.due_between(d("2030-01-01"), d("2030-01-31"))[0].due,
-            d("2030-01-07")
-        );
+        assert!(src.set_done(&id, Some(other), true).is_err());
+        assert!(!due()[0].done);
+        src.set_done(&id[..16], Some(day), true).unwrap();
+        assert!(due()[0].done);
+        assert!(src.set_done(&id, Some(day), true).is_err(), "twice");
+        src.set_done(&id, Some(day), false).unwrap();
+        assert!(!due()[0].done);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

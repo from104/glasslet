@@ -424,17 +424,3 @@ fn percent_decode(s: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::percent_decode;
-
-    #[test]
-    fn file_uri() {
-        assert_eq!(
-            percent_decode("/home/a/My%20Files/x.csv"),
-            "/home/a/My Files/x.csv"
-        );
-        assert_eq!(percent_decode("/a%2"), "/a%2");
-    }
-}

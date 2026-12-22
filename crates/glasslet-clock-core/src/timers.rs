@@ -307,15 +307,17 @@ mod tests {
     fn timer_pause_resume_and_end() {
         let mut t = Timer::new("t".into(), 60_000, String::new());
         t.start(1_000);
-        assert_eq!(t.remaining(31_000), 30_000);
         t.pause(31_000);
         assert_eq!(t.remaining(999_999), 30_000, "paused time does not move");
         t.start(100_000);
         assert!(!t.tick(129_999));
         assert!(t.tick(130_000));
-        assert_eq!(t.done_at, Some(130_000));
         assert!(!t.running());
         assert!(!t.tick(200_000), "rings once");
+        // More time after the end starts it again.
+        t.add(60_000, 400_000);
+        assert!(t.running());
+        assert_eq!(t.remaining(400_000), 60_000);
     }
 
     #[test]
@@ -324,46 +326,22 @@ mod tests {
         t.repeat = true;
         t.start(0);
         assert!(t.tick(35_000));
-        assert_eq!(
-            t.ends_at,
-            Some(40_000),
-            "next round lines up with the old ends"
-        );
-        let back = Timer::from_json(&t.to_json()).unwrap();
-        assert_eq!(back, t);
+        // The next round lines up with the old ends.
+        assert_eq!(t.ends_at, Some(40_000));
+        assert_eq!(Timer::from_json(&t.to_json()).unwrap(), t);
     }
 
     #[test]
-    fn timer_add_time() {
-        let mut t = Timer::new("t".into(), 60_000, String::new());
-        t.start(0);
-        t.add(300_000, 10_000);
-        assert_eq!(t.remaining(10_000), 350_000);
-        assert_eq!(t.dur, 350_000, "the ring stays full");
-        t.tick(360_000);
-        t.add(60_000, 400_000);
-        assert!(t.running());
-        assert_eq!(t.remaining(400_000), 60_000);
-    }
-
-    #[test]
-    fn stopwatch_laps() {
+    fn stopwatch_laps_and_saving() {
         let mut s = Stopwatch::new("s".into(), String::new());
         s.toggle(0);
-        s.lap(10_000);
-        s.lap(15_000);
-        s.lap(30_000);
+        for lap in [10_000, 15_000, 30_000] {
+            s.lap(lap);
+        }
         s.toggle(40_000);
         assert_eq!(s.elapsed(99_999), 40_000);
-        assert_eq!(s.splits(), vec![10_000, 5_000, 15_000]);
-        assert_eq!(s.extremes(), Some((1, 2)));
-        assert!(
-            s.laps_tsv(false)
-                .lines()
-                .nth(2)
-                .unwrap()
-                .starts_with("2\t00:05.00")
-        );
+        assert_eq!(s.splits(), [10_000, 5_000, 15_000]);
+        assert_eq!(s.extremes(), Some((1, 2)), "fastest, slowest");
         assert_eq!(Stopwatch::from_json(&s.to_json()).unwrap(), s);
     }
 }

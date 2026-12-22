@@ -690,188 +690,90 @@ impl TokenSource for RefreshToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http::tests::Fake;
+    use std::sync::atomic::AtomicBool;
+
+    /// Its id token says "A@X.com".
+    const TOKENS: &str = r#"{"access_token":"secret-a","refresh_token":"secret-r",
+        "expires_in":3599,"scope":"drive tasks","id_token":"h.eyJzdWIiOiIxIiwiZW1haWwiOiJBQFguY29tIn0.s"}"#;
 
     #[test]
-    fn granted_scopes_come_from_the_answer() {
-        let v: Value = serde_json::from_str(r#"{"access_token":"a","refresh_token":"r","expires_in":3599,"scope":"https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/tasks"}"#).unwrap();
-        let t = tokens_from(&v, 0, "").unwrap();
-        assert_eq!(t.scope.len(), 2);
-        assert!(
-            format!("{t:?}").find("\"a\"").is_none(),
-            "no token in Debug"
-        );
-    }
-
-    #[test]
-    fn id_token_gives_the_email() {
-        // {"sub":"1","email":"A@X.com"} with the header and signature stubbed.
-        let body = crate::http::base64url(br#"{"sub":"1","email":"A@X.com"}"#);
-        assert_eq!(id_token_email(&format!("h.{body}.s")), "a@x.com");
-        assert_eq!(id_token_email("nonsense"), "");
-        assert_eq!(id_token_email("h.***.s"), "");
-        let v: Value = serde_json::json!({"access_token": "a", "id_token": format!("h.{body}.s")});
-        assert_eq!(tokens_from(&v, 0, "").unwrap().email, "a@x.com");
-    }
-
-    #[test]
-    fn the_address_asks_as_told() {
-        let c = Client {
-            id: "cid".into(),
-            secret: "s".into(),
-            auth_uri: "https://a".into(),
-            token_uri: "https://t".into(),
-        };
-        let plain = auth_url(&c, "http://127.0.0.1:1", "x y", "ch", "st", &Ask::default());
-        assert!(
-            plain.contains("prompt=consent&")
-                && plain.contains("include_granted_scopes=true")
-                && !plain.contains("login_hint")
-        );
-        let again = auth_url(
-            &c,
-            "r",
-            "x",
-            "ch",
-            "st",
-            &Ask {
-                hint: Some("a@x.com".into()),
-                ..Ask::default()
-            },
-        );
-        assert!(again.contains("login_hint=a%40x.com"), "{again}");
-        let add = auth_url(
-            &c,
-            "r",
-            "x",
-            "ch",
-            "st",
-            &Ask {
-                choose: true,
-                ..Ask::default()
-            },
-        );
-        assert!(
-            add.contains("prompt=consent%20select_account")
-                || add.contains("prompt=consent+select_account"),
-            "{add}"
-        );
-    }
-
-    struct TokenAnswer;
-    impl Transport for TokenAnswer {
-        fn send(
-            &self,
-            _: &str,
-            _: &str,
-            _: &[(String, String)],
-            _: Option<&str>,
-        ) -> Result<crate::http::Resp, NetError> {
-            Ok(crate::http::Resp {
-                status: 200,
-                headers: std::collections::BTreeMap::default(),
-                body: r#"{"access_token":"a","refresh_token":"r","expires_in":3599}"#.into(),
-            })
-        }
-    }
-
-    #[test]
-    fn the_browser_gets_the_glass_page_in_its_language() {
-        let c = Client {
-            id: "cid".into(),
-            secret: "s".into(),
-            auth_uri: "https://a".into(),
-            token_uri: "https://t".into(),
-        };
-        let got = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-        let g = got.clone();
-        // The "browser": comes back to the loopback with the code, asking for Korean.
+    fn a_sign_in_through_the_browser() {
+        let c = Client::parse(r#"{"installed":{"client_id":"c","client_secret":"s"}}"#).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // The "browser": comes back to the loopback with the code.
         let open = move |url: &str| {
-            let q = url.split_once('?').unwrap().1;
+            // Without these Google gives no refresh token, or drops scopes.
+            assert!(url.contains("prompt=consent") && url.contains("include_granted_scopes=true"));
             let get = |k: &str| {
-                q.split('&')
-                    .find_map(|p| p.strip_prefix(&format!("{k}=")))
-                    .map(unpct)
-                    .unwrap()
+                let (_, v) = url.split_once(&format!("{k}=")).unwrap();
+                unpct(v.split('&').next().unwrap())
             };
             let (redirect, state) = (get("redirect_uri"), get("state"));
-            let g = g.clone();
+            let tx = tx.clone();
             std::thread::spawn(move || {
-                let mut s =
-                    std::net::TcpStream::connect(redirect.trim_start_matches("http://")).unwrap();
-                s.write_all(format!("GET /?state={state}&code=c HTTP/1.1\r\nHost: x\r\nAccept-Language: ko-KR,ko;q=0.9\r\n\r\n").as_bytes()).unwrap();
+                let host = redirect.trim_start_matches("http://");
+                let mut s = std::net::TcpStream::connect(host).unwrap();
+                write!(
+                    s,
+                    "GET /?state={state}&code=c HTTP/1.1\r\nAccept-Language: ko-KR,ko;q=0.9\r\n\r\n"
+                )
+                .unwrap();
                 let mut out = String::new();
                 s.read_to_string(&mut out).unwrap();
-                *g.lock().unwrap() = out;
+                tx.send(out).unwrap();
             });
         };
-        let t = sign_in_asking(
-            &TokenAnswer,
-            &c,
-            "x",
-            &Ask {
-                app: "Glasslet".into(),
-                ..Ask::default()
-            },
-            &open,
-            || 0,
-            &std::sync::atomic::AtomicBool::new(false),
-        )
-        .unwrap();
-        assert_eq!(t.refresh, "r");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while got.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let r = got.lock().unwrap().clone();
-        let (head, body) = r.split_once("\r\n\r\n").unwrap();
-        assert!(
-            head.contains("Content-Type: text/html; charset=utf-8")
-                && head.contains("default-src 'none'"),
-            "{head}"
+        let ask = Ask {
+            app: "<b>x</b>".into(),
+            ..Ask::default()
+        };
+        let cancel = AtomicBool::new(false);
+        let google = Fake {
+            answer: |_| (200, TOKENS),
+            sent: std::cell::RefCell::default(),
+        };
+        let t = sign_in_asking(&google, &c, "x", &ask, &open, || 0, &cancel).unwrap();
+        assert_eq!(
+            (t.refresh.as_str(), t.email.as_str()),
+            ("secret-r", "a@x.com")
         );
-        assert!(
-            head.contains(&format!("Content-Length: {}\r\n", body.len())),
-            "{head}"
-        );
+        assert_eq!(t.scope, ["drive", "tasks"]);
+        assert!(!format!("{t:?}").contains("secret"), "no token in Debug");
+        // The page: in the browser's language, no script, the name as text.
+        let page = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let (head, body) = page.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("default-src 'none'"), "{head}");
         assert!(body.contains("lang=\"ko\"") && body.contains("로그인했습니다"));
+        assert!(body.contains("&lt;b&gt;x") && !body.contains("<b>x") && !body.contains("{{"));
     }
 
     #[test]
     fn token_request_waits_for_the_network_on_android() {
-        use std::cell::Cell;
-        use std::sync::atomic::AtomicBool;
-        let far = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let never = AtomicBool::new(false);
-        let tries = Cell::new(0);
-        let send = || {
-            tries.set(tries.get() + 1);
-            if tries.get() < 3 {
-                Err(NetError::Net("Permission denied (os error 13)".into()))
-            } else {
-                Ok(Resp {
-                    status: 200,
-                    ..Default::default()
-                })
-            }
+        let now = std::time::Instant::now();
+        let far = now + std::time::Duration::from_secs(60);
+        let net = || NetError::Net("Permission denied (os error 13)".into());
+        let auth = || NetError::Auth("invalid_grant".into());
+        // The network is back at the third try.
+        let tries = |error: &dyn Fn() -> NetError, wait, until, cancelled| {
+            let n = std::cell::Cell::new(0);
+            let send = || {
+                n.set(n.get() + 1);
+                if n.get() < 3 {
+                    Err(error())
+                } else {
+                    Ok(Resp::default())
+                }
+            };
+            let r = send_until_back(send, || (), wait, until, &AtomicBool::new(cancelled));
+            (r.is_ok(), n.get())
         };
-        assert!(send_until_back(send, || (), true, far, &never).is_ok());
-        assert_eq!(tries.get(), 3);
+        assert_eq!(tries(&net, true, far, false), (true, 3));
         // The desktop fails at once; a server's answer is never sent again.
-        tries.set(0);
-        assert!(send_until_back(send, || (), false, far, &never).is_err());
-        assert_eq!(tries.get(), 1);
-        let auth = || -> Result<Resp, NetError> {
-            tries.set(tries.get() + 1);
-            Err(NetError::Auth("invalid_grant".into()))
-        };
-        tries.set(0);
-        assert!(send_until_back(auth, || (), true, far, &never).is_err());
-        assert_eq!(tries.get(), 1);
+        assert_eq!(tries(&net, false, far, false), (false, 1));
+        assert_eq!(tries(&auth, true, far, false), (false, 1));
         // A cancel or the deadline ends the wait.
-        let off = || -> Result<Resp, NetError> { Err(NetError::Net("down".into())) };
-        let cancelled = AtomicBool::new(true);
-        assert!(send_until_back(off, || (), true, far, &cancelled).is_err());
-        let past = std::time::Instant::now();
-        assert!(send_until_back(off, || (), true, past, &never).is_err());
+        assert!(!tries(&net, true, far, true).0);
+        assert!(!tries(&net, true, now, false).0);
     }
 }

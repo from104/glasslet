@@ -865,172 +865,98 @@ pub fn write(ev: &Event, now_ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::{event, m, seoul};
 
     const FILE: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:abc@example.com\r\nSEQUENCE:2\r\nSUMMARY:팀 회의\r\nDTSTART;TZID=Asia/Seoul:20261203T150000\r\nDTEND;TZID=Asia/Seoul:20261203T160000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20270325T060000Z\r\nEXDATE;TZID=Asia/Seoul:20261224T150000\r\nCATEGORIES:주간,회의\r\nATTENDEE;CN=Kim:mailto:k@example.com\r\nX-GLASSLET-LINK:glasslet:todo/01JX\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:abc@example.com\r\nRECURRENCE-ID;TZID=Asia/Seoul:20261217T150000\r\nDTSTART;TZID=Asia/Seoul:20261217T170000\r\nDTEND;TZID=Asia/Seoul:20261217T180000\r\nSUMMARY:팀 회의 (늦게)\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-
-    #[test]
-    fn attendees_are_read_only_names() {
-        let e = &read(FILE).unwrap()[0];
-        assert_eq!(e.attendees(), vec!["Kim".to_string()]);
-        let t = FILE.replace(
-            "ATTENDEE;CN=Kim:mailto:k@example.com",
-            "ATTENDEE:mailto:lee@example.com\r\nATTENDEE;CN=\"Park, J\":MAILTO:p@example.com",
-        );
-        assert_eq!(
-            read(&t).unwrap()[0].attendees(),
-            vec!["lee@example.com".to_string(), "Park, J".to_string()]
-        );
-        // Kept as read when written again.
-        assert!(write(e, 0).contains("ATTENDEE;CN=Kim:mailto:k@example.com"));
-    }
-
-    #[test]
-    fn reads_a_series() {
-        let evs = read(FILE).unwrap();
+    fn one(text: &str) -> Event {
+        let mut evs = read(text).unwrap();
         assert_eq!(evs.len(), 1);
-        let e = &evs[0];
-        assert_eq!(e.title, "팀 회의");
-        assert_eq!(e.zone, Zone::Named("Asia/Seoul".into()));
-        assert_eq!(e.start, Moment::At(Wall::new(d("2026-12-03"), 15, 0)));
-        assert_eq!(e.rule.as_ref().unwrap().until, Some(d("2027-03-25")));
-        assert_eq!(
-            e.exdates,
-            vec![Moment::At(Wall::new(d("2026-12-24"), 15, 0))]
-        );
-        assert_eq!(e.tags, vec!["주간", "회의"]);
-        assert_eq!(e.links, vec!["glasslet:todo/01JX"]);
-        assert_eq!(e.reminders, vec![Remind::Before(10)]);
-        assert_eq!(e.overrides.len(), 1);
-        assert_eq!(
-            e.overrides[0].rid,
-            Moment::At(Wall::new(d("2026-12-17"), 15, 0))
-        );
-        assert_eq!(
-            e.overrides[0].start,
-            Moment::At(Wall::new(d("2026-12-17"), 17, 0))
-        );
-        // ATTENDEE and the EMAIL alarm are kept as unknown.
-        assert!(
-            e.extra
-                .iter()
-                .any(|n| matches!(n, Node::Prop(p) if p.name == "ATTENDEE"))
-        );
-        assert!(
-            e.extra
-                .iter()
-                .any(|n| matches!(n, Node::Comp(c) if c.name == "VALARM"))
-        );
-        assert!(
-            e.cal_extra
-                .iter()
-                .any(|n| matches!(n, Node::Prop(p) if p.name == "X-WR-CALNAME"))
-        );
+        evs.remove(0)
     }
 
+    /// Read, written and read again: the same event, unknown lines too.
     #[test]
-    fn write_then_read_is_the_same_event() {
-        let e = read(FILE).unwrap().remove(0);
-        let text = write(&e, 0);
-        assert!(text.contains("ATTENDEE;CN=Kim:mailto:k@example.com\r\n"));
-        assert!(text.contains("ACTION:EMAIL"));
-        assert!(text.contains("X-WR-CALNAME:Work"));
-        assert!(text.contains("UNTIL=20270325T060000Z"));
-        let back = read(&text).unwrap().remove(0);
-        assert_eq!(back.title, e.title);
-        assert_eq!(back.start, e.start);
-        assert_eq!(back.rule, e.rule);
-        assert_eq!(back.exdates, e.exdates);
-        assert_eq!(back.overrides.len(), 1);
-        assert_eq!(back.overrides[0].start, e.overrides[0].start);
-        assert_eq!(back.reminders, e.reminders);
-        assert_eq!(back.extra, e.extra);
+    fn reads_and_writes_a_series() {
+        let first = one(FILE);
+        let text = write(&first, 0);
+        for l in [
+            "ATTENDEE;CN=Kim:mailto:k@example.com",
+            "ACTION:EMAIL",
+            "X-WR-CALNAME:Work",
+        ] {
+            assert!(text.contains(l), "{l}: {text}");
+        }
+        for e in [first, one(&text)] {
+            assert_eq!(e.title, "팀 회의");
+            assert_eq!(e.zone, seoul());
+            assert_eq!(e.start, m("2026-12-03T15:00"));
+            let until = e.rule.as_ref().unwrap().until.unwrap();
+            assert_eq!(Moment::Day(until), m("2027-03-25"));
+            assert_eq!(e.exdates, [m("2026-12-24T15:00")]);
+            assert_eq!(e.links, ["glasslet:todo/01JX"]);
+            assert_eq!(e.reminders, [Remind::Before(10)]);
+            assert_eq!(e.attendees(), ["Kim"]);
+            assert_eq!(e.overrides[0].rid, m("2026-12-17T15:00"));
+            assert_eq!(e.overrides[0].start, m("2026-12-17T17:00"));
+        }
     }
 
     #[test]
     fn all_day_and_lunar() {
-        let mut e = Event::new(
-            "b",
-            "엄마 생신",
-            Moment::Day(d("2027-04-21")),
-            Moment::Day(d("2027-04-22")),
-            Zone::Floating,
-        );
+        let mut e = event("엄마 생신", "2027-04-21", "2027-04-22", Zone::Floating);
+        e.uid = "b".into();
         e.lunar = Some(LunarRule {
             month: Some(3),
             day: 15,
             leap: LeapMode::Normal,
         });
-        e.reminders = vec![Remind::DayAt {
-            days: 1,
-            h: 9,
-            m: 0,
-        }];
+        e.reminders = vec![Remind::parse("-1d@09:00").unwrap()];
         let text = write(&e, 0);
-        assert!(text.contains("DTSTART;VALUE=DATE:20270421"));
-        assert!(!text.contains("RRULE"));
-        assert!(text.contains("RDATE;VALUE=DATE:"));
-        assert!(text.contains("X-GLASSLET-LUNAR:3-15;LEAP=normal"));
-        assert!(text.contains("X-GLASSLET-REMIND:-1d@09:00"));
-        let back = read(&text).unwrap().remove(0);
-        assert_eq!(back.lunar, e.lunar);
-        assert_eq!(back.rdates.len(), 0);
-        assert_eq!(back.reminders, e.reminders);
-        assert!(back.all_day());
-    }
-
-    #[test]
-    fn reminders_text() {
-        for s in ["-10m", "0", "-1h", "-1d", "-1d@09:00", "-2d@20:00"] {
-            assert_eq!(Remind::parse(s).unwrap().text(), s);
-        }
-        assert_eq!(Remind::from_trigger("-P1DT2H"), Some(Remind::Before(1560)));
-        assert_eq!(Remind::from_trigger("PT15M"), Some(Remind::Before(-15)));
+        // Other apps see the dates; Day reads its own rule.
+        assert!(text.contains("RDATE;VALUE=DATE:") && !text.contains("RRULE"));
+        assert!(text.contains("\r\nX-GLASSLET-LUNAR:3-15;LEAP=normal\r\n"));
+        assert!(text.contains("\r\nX-GLASSLET-REMIND:-1d@09:00\r\n"));
+        let back = one(&text);
+        assert_eq!((&back.lunar, back.rdates.len()), (&e.lunar, 0));
+        assert_eq!((back.start, back.reminders), (e.start, e.reminders));
     }
 
     #[test]
     fn utc_until_and_utc_override_stay_in_the_series_zone() {
         // 08:00 in Seoul is the day before in UTC.
         let t = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:m\nSUMMARY:Morning\nDTSTART;TZID=Asia/Seoul:20261203T080000\nDTEND;TZID=Asia/Seoul:20261203T090000\nRRULE:FREQ=WEEKLY;UNTIL=20261223T230000Z\nSTATUS:CONFIRMED\nRDATE;VALUE=PERIOD:20261205T010000Z/PT1H\nEND:VEVENT\nBEGIN:VEVENT\nUID:m\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:Later\nSTATUS:CONFIRMED\nBEGIN:VALARM\nACTION:DISPLAY\nTRIGGER:-PT5M\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n";
-        let e = read(t).unwrap().remove(0);
-        assert_eq!(e.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
-        assert_eq!(
-            e.overrides[0].rid,
-            Moment::At(Wall::new(d("2026-12-10"), 8, 0))
-        );
-        assert_eq!(
-            e.overrides[0].start,
-            Moment::At(Wall::new(d("2026-12-10"), 9, 0))
-        );
+        let first = one(t);
         // Written and read again: the same (no day lost per save).
-        let back = read(&write(&e, 0)).unwrap().remove(0);
-        assert_eq!(back.rule.as_ref().unwrap().until, Some(d("2026-12-24")));
-        assert_eq!(back.overrides[0].start, e.overrides[0].start);
+        let back = one(&write(&first, 0));
         let text = write(&back, 0);
+        for e in [first, back] {
+            let until = e.rule.as_ref().unwrap().until.unwrap();
+            assert_eq!(Moment::Day(until), m("2026-12-24"));
+            assert_eq!(e.overrides[0].rid, m("2026-12-10T08:00"));
+            assert_eq!(e.overrides[0].start, m("2026-12-10T09:00"));
+        }
         assert!(text.contains("STATUS:CONFIRMED"));
         assert!(text.contains("RDATE;VALUE=PERIOD:20261205T010000Z/PT1H"));
         assert_eq!(text.matches("ACTION:DISPLAY").count(), 1);
     }
 
     #[test]
-    fn orphan_override_is_an_event_of_its_own() {
-        let t = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:o\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:One time\nEND:VEVENT\nEND:VCALENDAR\n";
-        let e = read(t).unwrap().remove(0);
+    fn what_day_cannot_repeat_is_kept() {
+        let e = one(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:o\nRECURRENCE-ID:20261209T230000Z\nDTSTART:20261210T000000Z\nDTEND:20261210T010000Z\nSUMMARY:One time\nEND:VEVENT\nEND:VCALENDAR\n",
+        );
         assert_eq!(e.title, "One time");
         assert!(write(&e, 0).contains("RECURRENCE-ID:20261209T230000Z"));
+        // An unknown rule is read only.
+        let e = one(&FILE.replace("FREQ=WEEKLY;BYDAY=TH", "FREQ=HOURLY;INTERVAL=2"));
+        assert!(e.read_only());
+        assert!(write(&e, 0).contains("RRULE:FREQ=HOURLY;INTERVAL=2"));
     }
 
     #[test]
-    fn unknown_rule_is_read_only() {
-        let t = FILE.replace(
-            "FREQ=WEEKLY;BYDAY=TH;UNTIL=20270325T060000Z",
-            "FREQ=HOURLY;INTERVAL=2",
-        );
-        let e = read(&t).unwrap().remove(0);
-        assert!(e.read_only());
-        assert!(write(&e, 0).contains("RRULE:FREQ=HOURLY;INTERVAL=2"));
+    fn reminder_triggers() {
+        assert_eq!(Remind::from_trigger("-P1DT2H"), Some(Remind::Before(1560)));
+        assert_eq!(Remind::from_trigger("PT15M"), Some(Remind::Before(-15)));
     }
 }

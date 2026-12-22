@@ -485,27 +485,27 @@ pub fn op_id(op: &Op) -> &str {
 mod undo_tests {
     //! Undo of cascading subtask ops (agy review #8).
     use super::*;
-    use glasslet_cal_core::Date;
+    use glasslet_todo_core::{Repeat, RepeatFrom, Roots, store::DEFAULT_LIST};
 
     const NOW: i64 = 1_780_000_000_000;
 
-    fn tmp() -> (std::path::PathBuf, Store) {
-        let p =
-            std::env::temp_dir().join(format!("glasslet-todo-undo-{}", glasslet_shell::id::new()));
-        std::fs::create_dir_all(&p).unwrap();
-        (p.clone(), Store::load(glasslet_todo_core::Roots::under(&p)))
-    }
-    fn add(s: &mut Store, title: &str, parent: Option<&str>) -> String {
-        s.create(
-            None,
-            NewTask {
+    /// Runs `f` on a scratch store that has "p" with the subtasks c1, c2 and c3.
+    fn with_family(f: impl FnOnce(&mut Store, &str, [String; 3])) {
+        let name = format!("glasslet-todo-undo-{}", glasslet_shell::id::new());
+        let dir = std::env::temp_dir().join(name);
+        let mut s = Store::load(Roots::under(&dir));
+        let mut add = |title: &str, parent: Option<&String>| {
+            let new = NewTask {
                 title: title.into(),
-                parent: parent.map(str::to_string),
+                parent: parent.cloned(),
                 ..NewTask::default()
-            },
-            NOW,
-        )
-        .unwrap()
+            };
+            s.create(None, new, NOW).unwrap()
+        };
+        let p = add("p", None);
+        let subs = ["c1", "c2", "c3"].map(|c| add(c, Some(&p)));
+        f(&mut s, &p, subs);
+        let _ = std::fs::remove_dir_all(dir);
     }
     /// One step as `apply_r` runs it, then its undo as `run_step` does.
     fn step_and_undo(s: &mut Store, ops: &[Op]) {
@@ -519,116 +519,61 @@ mod undo_tests {
             run(s, op, NOW + 1).unwrap();
         }
     }
+    fn done(s: &Store, id: &str) -> bool {
+        s.get(id).unwrap().done
+    }
 
     #[test]
     fn undo_brings_back_the_subtasks_a_delete_or_done_took() {
-        let (dir, mut s) = tmp();
-        let p = add(&mut s, "p", None);
-        let c1 = add(&mut s, "c1", Some(&p));
-        let c2 = add(&mut s, "c2", Some(&p));
-        step_and_undo(&mut s, &[Op::Delete(p.clone())]);
-        for c in [&c1, &c2] {
-            assert_eq!(
-                s.parent_of(c).as_deref(),
-                Some(p.as_str()),
-                "{c} back under p"
-            );
-        }
-        assert!(s.trash.is_empty());
-        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
-        for id in [&p, &c1, &c2] {
-            assert!(!s.get(id).unwrap().done, "{id} open again");
-        }
-        // Reopening a subtask reopened its parent; undo finishes both again.
-        s.done(&p, Expect::Any, NOW).unwrap();
-        step_and_undo(&mut s, &[Op::Undone(c1.clone(), None)]);
-        assert!(s.get(&p).unwrap().done && s.get(&c1).unwrap().done);
-        s.undone(&p, Expect::Any, NOW).unwrap();
-        for c in [&c1, &c2] {
-            s.undone(c, Expect::Any, NOW).unwrap();
-        }
-        // A subtask finished before stays finished.
-        s.done(&c2, Expect::Any, NOW).unwrap();
-        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
-        assert!(!s.get(&c1).unwrap().done && s.get(&c2).unwrap().done);
-        let _ = std::fs::remove_dir_all(dir);
+        with_family(|s, p, subs| {
+            step_and_undo(s, &[Op::Delete(p.into())]);
+            assert_eq!(s.children_of(p), subs);
+            assert!(s.trash.is_empty());
+            // One finished before stays finished.
+            s.done(&subs[1], Expect::Any, NOW).unwrap();
+            step_and_undo(s, &[Op::Done(p.into(), None)]);
+            assert!(!done(s, p));
+            assert_eq!(subs.each_ref().map(|c| done(s, c)), [false, true, false]);
+            // Reopening a subtask reopens its parent; undo finishes both again.
+            s.done(p, Expect::Any, NOW).unwrap();
+            let sub = Op::Undone(subs[0].clone(), None);
+            step_and_undo(s, std::slice::from_ref(&sub));
+            assert!(done(s, p) && done(s, &subs[0]));
+            // Both in one step, the parent first (agy 2차 #8b).
+            step_and_undo(s, &[Op::Undone(p.into(), None), sub]);
+            assert!(done(s, p) && done(s, &subs[0]));
+        });
     }
 
     #[test]
     fn undo_of_a_parents_done_takes_back_a_repeating_subtasks_step() {
         // agy 2차 #8c: the cascade moved a repeating subtask to its next
         // due (not done); the undo put only finished ones back.
-        let (dir, mut s) = tmp();
-        let p = add(&mut s, "p", None);
-        let rule = glasslet_cal_core::rule::Rule::parse("FREQ=DAILY").unwrap();
-        let due = Some(Due::day(Date {
-            y: 2026,
-            m: 5,
-            d: 28,
-        }));
-        let new = NewTask {
-            title: "c".into(),
-            parent: Some(p.clone()),
-            due,
-            repeat: Some(glasslet_todo_core::Repeat::new(
-                &rule,
-                glasslet_todo_core::RepeatFrom::Due,
-                None,
-            )),
-            ..NewTask::default()
-        };
-        let c = s.create(None, new, NOW).unwrap();
-        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
-        assert!(!s.get(&p).unwrap().done);
-        assert_eq!(s.get(&c).unwrap().due, due, "the repeat is back at its due");
-        let _ = std::fs::remove_dir_all(dir);
+        with_family(|s, p, [c, ..]| {
+            let rule = glasslet_cal_core::rule::Rule::daily();
+            let due = Due::parse("2026-05-28");
+            let ch = Change {
+                due: Some(due),
+                repeat: Some(Some(Repeat::new(&rule, RepeatFrom::Due, None))),
+                ..Change::default()
+            };
+            s.edit(&c, &ch, NOW).unwrap();
+            step_and_undo(s, &[Op::Done(p.into(), None)]);
+            assert!(!done(s, p));
+            assert_eq!(s.get(&c).unwrap().due, due);
+        });
     }
 
     #[test]
-    fn reopening_a_parent_and_its_subtask_together_goes_parent_first() {
-        // agy 2차 #8b: the subtask first reopens the parent, whose own
-        // reopen then fails; check_targets puts parents first.
-        let (dir, mut s) = tmp();
-        let p = add(&mut s, "p", None);
-        let c = add(&mut s, "c", Some(&p));
-        s.done(&p, Expect::Any, NOW).unwrap();
-        assert!(run(&mut s, &Op::Undone(c.clone(), None), NOW).is_ok());
-        assert!(matches!(
-            run(&mut s, &Op::Undone(p.clone(), None), NOW),
-            Err(WriteError::Changed(_))
-        ));
-        s.done(&p, Expect::Any, NOW).unwrap();
-        step_and_undo(
-            &mut s,
-            &[Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)],
-        );
-        assert!(s.get(&p).unwrap().done && s.get(&c).unwrap().done);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn undo_of_a_move_puts_a_subtask_back_under_its_parent_in_place() {
-        let (dir, mut s) = tmp();
-        let other = s.list_add("other", None, NOW).unwrap();
-        let p = add(&mut s, "p", None);
-        let c1 = add(&mut s, "c1", Some(&p));
-        let c2 = add(&mut s, "c2", Some(&p));
-        let c3 = add(&mut s, "c3", Some(&p));
-        step_and_undo(&mut s, &[Op::Move(c2.clone(), other.clone())]);
-        assert_eq!(
-            s.list_of(&c2).unwrap().id,
-            glasslet_todo_core::store::DEFAULT_LIST
-        );
-        assert_eq!(s.children_of(&p), [c1.clone(), c2.clone(), c3.clone()]);
-        // Two moved in one step come back in place too.
-        step_and_undo(
-            &mut s,
-            &[
-                Op::Move(c1.clone(), other.clone()),
-                Op::Move(c2.clone(), other.clone()),
-            ],
-        );
-        assert_eq!(s.children_of(&p), [c1, c2, c3]);
-        let _ = std::fs::remove_dir_all(dir);
+    fn undo_of_a_move_puts_subtasks_back_under_their_parent_in_place() {
+        with_family(|s, p, subs| {
+            let other = s.list_add("other", None, NOW).unwrap();
+            let mv = |c: &String| Op::Move(c.clone(), other.clone());
+            for ops in [vec![mv(&subs[1])], vec![mv(&subs[0]), mv(&subs[1])]] {
+                step_and_undo(s, &ops);
+                assert_eq!(s.children_of(p), subs);
+                assert_eq!(s.list_of(&subs[1]).unwrap().id, DEFAULT_LIST);
+            }
+        });
     }
 }

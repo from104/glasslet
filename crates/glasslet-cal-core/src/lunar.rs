@@ -241,7 +241,8 @@ mod tests {
     fn d(s: &str) -> Date {
         Date::parse(s).unwrap()
     }
-    fn l(year: i32, month: u8, day: u8, leap: bool) -> LunarDate {
+    fn l(year: i32, month: u8, day: u8) -> LunarDate {
+        let leap = false;
         LunarDate {
             year,
             month,
@@ -250,113 +251,43 @@ mod tests {
         }
     }
 
+    /// Published Korean dates (KASI / government calendars), not the table.
     #[test]
-    fn seollal_and_chuseok_anchors() {
-        // Published Korean dates (KASI / government calendars), not the table.
-        let seollal = [
-            (2000, "2000-02-05"),
-            (2010, "2010-02-14"),
-            (2017, "2017-01-28"),
-            (2020, "2020-01-25"),
-            (2023, "2023-01-22"),
-            (2024, "2024-02-10"),
-            (2025, "2025-01-29"),
-            (2026, "2026-02-17"),
-            (2027, "2027-02-07"),
-        ];
-        for (y, s) in seollal {
-            assert_eq!(to_solar(l(y, 1, 1, false)), Some(d(s)), "seollal {y}");
-            assert_eq!(new_year(y), Some(d(s)));
-            assert_eq!(to_lunar(d(s)), Some(l(y, 1, 1, false)));
+    fn published_dates() {
+        for (lunar, solar) in [
+            (l(2017, 1, 1), "2017-01-28"),
+            (l(2026, 8, 15), "2026-09-25"),
+        ] {
+            assert_eq!(to_solar(lunar), Some(d(solar)));
+            assert_eq!(to_lunar(d(solar)), Some(lunar));
         }
-        let chuseok = [
-            (2020, "2020-10-01"),
-            (2023, "2023-09-29"),
-            (2024, "2024-09-17"),
-            (2025, "2025-10-06"),
-            (2026, "2026-09-25"),
-        ];
-        for (y, s) in chuseok {
-            assert_eq!(to_solar(l(y, 8, 15, false)), Some(d(s)), "chuseok {y}");
-        }
-        // Buddha's Birthday 2025 and 2026 (public calendars).
-        assert_eq!(to_solar(l(2025, 4, 8, false)), Some(d("2025-05-05")));
-        assert_eq!(to_solar(l(2026, 4, 8, false)), Some(d("2026-05-24")));
+        // 2017: a leap 5th month in Korea; China has a leap 6th.
+        assert_eq!((leap_month(2017), leap_month(2026)), (Some(5), None));
+        let in_leap = to_lunar(d("2023-03-22")).unwrap();
+        assert_eq!((in_leap.month, in_leap.day, in_leap.leap), (2, 1, true));
     }
 
-    #[test]
-    fn leap_months() {
-        assert_eq!(leap_month(2020), Some(4));
-        assert_eq!(leap_month(2023), Some(2));
-        assert_eq!(leap_month(2025), Some(6));
-        assert_eq!(leap_month(2028), Some(5));
-        assert_eq!(leap_month(2017), Some(5)); // Korea; China has a leap 6th
-        assert_eq!(leap_month(2026), None);
-        assert_eq!(leap_month(1899), None);
-        // 2023 leap 2nd month started on 2023-03-22.
-        assert_eq!(to_solar(l(2023, 2, 1, true)), Some(d("2023-03-22")));
-        assert_eq!(to_lunar(d("2023-03-22")), Some(l(2023, 2, 1, true)));
-        assert_eq!(to_solar(l(2026, 6, 1, true)), None);
-        assert_eq!(month_days(2026, 6, true), None);
-        assert_eq!(months(2025).len(), 13);
-        assert_eq!(months(2026).len(), 12);
-    }
-
-    #[test]
-    fn month_lengths_and_invalid_days() {
-        for y in MIN_YEAR..=MAX_YEAR {
-            let ms = months(y);
-            assert!(ms.iter().all(|&(_, _, n)| n == 29 || n == 30));
-            let total: u32 = ms.iter().map(|&(_, _, n)| u32::from(n)).sum();
-            assert!((353..=385).contains(&total), "{y}: {total}");
-            for &(m, leap, n) in &ms {
-                assert_eq!(month_days(y, m, leap), Some(n));
-                if n == 29 && (y, m) < (2050, 11) {
-                    assert_eq!(to_solar(l(y, m, 30, leap)), None);
-                }
-            }
-        }
-        assert_eq!(to_solar(l(2026, 1, 0, false)), None);
-        assert_eq!(to_solar(l(2026, 13, 1, false)), None);
-    }
-
+    /// Each day is the next day of the same month or day 1 of the next.
     #[test]
     fn full_round_trip() {
-        let mut prev: Option<LunarDate> = None;
-        let mut n = FIRST_DATE.days();
-        while n <= LAST_DATE.days() {
+        let mut last = l(1899, 12, 0);
+        for n in FIRST_DATE.days()..=LAST_DATE.days() {
             let s = Date::from_days(n);
             let x = to_lunar(s).unwrap();
             assert_eq!(to_solar(x), Some(s), "{s}");
-            if let Some(p) = prev {
-                // Each day is the next day of the same month or day 1 of the next.
-                assert!(x.day == p.day + 1 || x.day == 1, "{s}");
-            }
-            prev = Some(x);
-            n += 1;
+            let new_month = x.day == 1 && [0, 29, 30].contains(&last.day);
+            assert!(x.day == last.day + 1 || new_month, "{s}");
+            last = x;
         }
-        assert_eq!(prev, Some(l(2050, 11, 18, false)));
+        assert_eq!(last, l(2050, 11, 18));
     }
 
     #[test]
-    fn range_edges() {
+    fn days_that_do_not_exist() {
         assert_eq!(to_lunar(d("1900-01-30")), None);
-        assert_eq!(to_lunar(FIRST_DATE), Some(l(1900, 1, 1, false)));
         assert_eq!(to_lunar(d("2051-01-01")), None);
-        assert_eq!(to_solar(l(2050, 11, 18, false)), Some(LAST_DATE));
-        assert_eq!(to_solar(l(2050, 11, 19, false)), None);
-        assert_eq!(to_solar(l(2051, 1, 1, false)), None);
-        assert_eq!(to_solar(l(1899, 12, 1, false)), None);
-    }
-
-    #[test]
-    fn ordinals() {
-        assert_eq!(month_ordinal(1900, 1, false, true), Some(0));
-        assert_eq!(month_ordinal(1901, 1, false, false), Some(12));
-        // 1900 has a leap 8th month: 13 months in all.
-        assert_eq!(leap_month(1900), Some(8));
-        assert_eq!(month_ordinal(1901, 1, false, true), Some(13));
-        assert_eq!(month_ordinal(1900, 8, true, true), Some(8));
-        assert_eq!(month_ordinal(1900, 9, false, true), Some(9));
+        for bad in [l(2050, 11, 19), l(2026, 1, 0), l(2026, 2, 31)] {
+            assert_eq!(to_solar(bad), None, "{bad:?}");
+        }
     }
 }

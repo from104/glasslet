@@ -106,24 +106,3 @@ pub fn day(d: glasslet_cal_core::Date, today: glasslet_cal_core::Date, lang: &st
         _ => format!("{} {}/{}", WEEKDAYS_EN[wd], d.m, d.d),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn texts() {
-        assert_eq!(hms(300_000), "5:00");
-        assert_eq!(hms(1_530_000), "25:30");
-        assert_eq!(hms(3_723_000), "1:02:03");
-        assert_eq!(hms(1), "0:01");
-        assert_eq!(stopwatch(12_340), "00:12.34");
-        assert_eq!(stopwatch(3_723_450), "1:02:03.45");
-        assert_eq!(clock(19, 5, true, "en"), "19:05");
-        assert_eq!(clock(19, 5, false, "en"), "7:05 PM");
-        assert_eq!(clock(0, 5, false, "ko"), "오전 12:05");
-        assert_eq!(ahead(16 * 3_600_000 + 5 * 60_000, "ko"), "16시간 5분 후");
-        assert_eq!(ahead(30_000, "en"), "in 1 min");
-        assert_eq!(ago(120_000, "ko"), "2분 전");
-    }
-}

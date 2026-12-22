@@ -368,31 +368,18 @@ mod tests {
                 "GET https://oauth2.googleapis.com/token?code=4/0Ab&state=x failed",
                 "GET https://oauth2.googleapis.com/token?… failed",
             ),
-            (
-                "Authorization: Bearer ya29.a0AfB_byC",
-                "Authorization: Bearer …",
-            ),
+            ("Authorization: Bearer ya29.a0", "Authorization: Bearer …"),
             (
                 r#"{"access_token":"ya29.xyz","refresh_token": "1//0gAbc-_","expires_in":3599}"#,
                 r#"{"access_token":"…","refresh_token": "…","expires_in":3599}"#,
             ),
             ("token 1//0e9Xq-long_value here", "token 1//… here"),
-            (
-                "grant_type=authorization_code&code=4/abc&code_verifier=xyz",
-                "grant_type=authorization_code&code=…&code_verifier=…",
-            ),
-            (
-                "signed in as kim.lee+x@gmail.com (acct 2)",
-                "signed in as …@… (acct 2)",
-            ),
+            ("x&code=4/abc&code_verifier=xyz", "x&code=…&code_verifier=…"),
+            ("in as kim.lee+x@gmail.com (acct 2)", "in as …@… (acct 2)"),
             ("passcode=1234 stays a word", "passcode=1234 stays a word"),
             (
-                "network: native-tls: unable to find any user-specified roots in the final cert chain",
-                "network: native-tls: unable to find any user-specified roots in the final cert chain",
-            ),
-            (
-                "C:\\Users\\x\\AppData\\Local\\glasslet\\logs",
-                "C:\\Users\\x\\AppData\\Local\\glasslet\\logs",
+                "C:\\Users\\x\\glasslet\\logs",
+                "C:\\Users\\x\\glasslet\\logs",
             ),
         ];
         for (i, o) in cases {
@@ -401,10 +388,8 @@ mod tests {
     }
 
     #[test]
-    fn turns_over_reads_errors_and_sees_a_panic() {
-        let d = std::env::temp_dir().join(format!("glasslet-logfile-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+    fn turns_over_and_sees_a_panic() {
+        let d = crate::scratch::Scratch::new("logfile");
         let p = d.join("t.log");
         let sink = Sink {
             path: p.clone(),
@@ -413,35 +398,19 @@ mod tests {
             stderr: false,
             forward: None,
         };
-        let line = format!(
-            "2026-12-08 10:00:00.000+09:00 INFO  x: {}\n",
-            "a".repeat(1000)
-        );
+        let write =
+            |text: &str| sink.write(&format!("2026-12-08 10:00:00.000+09:00 {text}\n"), false);
         for _ in 0..600 {
-            sink.write(&line, false);
+            write(&"a".repeat(1000));
         }
-        assert!(std::fs::metadata(&p).unwrap().len() <= CAP);
-        assert!(std::fs::metadata(p.with_extension("log.1")).unwrap().len() <= CAP);
-        sink.write(
-            "2026-12-08 10:00:01.000+09:00 INFO  start: glasslet\n",
-            false,
-        );
-        sink.write("2026-12-08 10:00:02.000+09:00 ERROR glasslet_google: sign-in failed\n    second line\n", false);
+        assert!(p.metadata().unwrap().len() <= CAP);
+        assert!(p.with_extension("log.1").metadata().unwrap().len() <= CAP);
+        write("INFO  start: glasslet");
+        write("ERROR glasslet_google: sign-in failed");
         assert!(!ended_in_panic(&p));
-        sink.write(
-            "2026-12-08 10:00:03.000+09:00 ERROR panic: thread main: boom\n",
-            true,
-        );
+        write("ERROR panic: thread main: boom");
         assert!(ended_in_panic(&p));
-        sink.write(
-            "2026-12-08 10:00:04.000+09:00 INFO  start: glasslet\n",
-            false,
-        );
+        write("INFO  start: glasslet");
         assert!(!ended_in_panic(&p));
-        drop(sink);
-        // recent_errors reads through path(); read the file the same way here.
-        let text = std::fs::read_to_string(&p).unwrap();
-        assert!(text.contains("sign-in failed\n    second line"));
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

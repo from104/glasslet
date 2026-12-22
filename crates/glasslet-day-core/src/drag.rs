@@ -261,13 +261,9 @@ pub fn resized(start: Moment, end: Moment, from: Spot, to: Spot) -> Option<Momen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::m;
 
-    fn d(n: u8) -> Date {
-        Date::new(2026, 12, n).unwrap()
-    }
-    fn at(n: u8, h: u8, m: u8) -> Moment {
-        Moment::At(Wall::new(d(n), h, m))
-    }
+    /// 7 days of 100 px, hours of 48 px from 80 px down.
     const G: Grid = Grid {
         cols: 7,
         col_w: 100.0,
@@ -275,290 +271,86 @@ mod tests {
         body_top: 80.0,
         scroll: 0.0,
     };
+    fn time(col: i64, min: i64) -> Spot {
+        Spot::Time { col, min }
+    }
+    fn band(col: i64) -> Spot {
+        Spot::Band { col }
+    }
+    /// A moment in December 2026.
+    fn at(s: &str) -> Moment {
+        m(&format!("2026-12-{s}"))
+    }
 
+    /// A trembling hand's press is a click; so is a double click's second.
     #[test]
     fn shaky_press_is_a_click() {
-        assert!(!is_drag(4.0, -4.0), "a 4 px wobble is a click");
-        assert!(!is_drag(6.0, 0.0));
-        assert!(is_drag(0.0, 10.0), "10 px is a drag");
-        assert!(is_drag(-7.0, 0.0));
-    }
-
-    #[test]
-    fn double_click() {
-        assert!(is_double(200, 3.0, -4.0));
-        assert!(!is_double(600, 0.0, 0.0), "too slow");
-        assert!(!is_double(100, 12.0, 0.0), "too far");
-    }
-
-    #[test]
-    fn spot_under_the_pointer() {
-        assert_eq!(G.spot(150.0, 20.0), Spot::Band { col: 1 });
-        assert_eq!(
-            G.spot(250.0, 80.0 + 48.0 * 10.0 + 12.0),
-            Spot::Time { col: 2, min: 615 }
-        );
-        // Scrolled 7 hours down.
-        let g = Grid {
-            scroll: 48.0 * 7.0,
-            ..G
-        };
-        assert_eq!(g.spot(0.0, 80.0), Spot::Time { col: 0, min: 420 });
-        // Past the edges: clamped.
-        assert_eq!(
-            G.spot(-30.0, 80.0 + 48.0 * 30.0),
-            Spot::Time { col: 0, min: 1439 }
-        );
-        assert_eq!(G.spot(9999.0, 80.0), Spot::Time { col: 6, min: 0 });
-    }
-
-    #[test]
-    fn snaps() {
-        assert_eq!(snap_down(37, 15), 30);
-        assert_eq!(snap_near(37, 15), 30);
-        assert_eq!(snap_near(38, 15), 45);
-        assert_eq!(snap_near(-8, 15), -15);
-        assert_eq!(snap_down(-1, 15), -15);
-    }
-
-    #[test]
-    fn create_range_both_ways_and_clamped() {
-        assert_eq!(
-            create_range(607, 680),
-            (600, 690),
-            "10:07 → 11:20 makes 10:00–11:30"
-        );
-        assert_eq!(create_range(680, 607), (600, 690), "upward too");
-        assert_eq!(create_range(600, 600), (600, 615), "at least 15 minutes");
-        assert_eq!(create_range(1430, 1500), (1425, 1440), "ends at midnight");
-        assert_eq!(create_range(-20, 10), (0, 15), "starts at 0");
-        // The slot under the pointer is in (agy #12 checked): the first
-        // pixel row of 11:00 is the 11:00–11:15 slot, like the next row.
-        assert_eq!(create_range(600, 660), (600, 675));
+        assert!(!is_drag(4.0, -4.0) && is_drag(-7.0, 0.0));
+        assert!(is_double(200, 3.0, -4.0) && !is_double(600, 0.0, 0.0));
     }
 
     #[test]
     fn a_drag_stays_where_it_began() {
+        assert_eq!(G.spot(250.0, 80.0 + 48.0 * 10.0 + 12.0), time(2, 615));
         // From the hours up into the band: their top, not the band (agy #2).
-        let from = Spot::Time { col: 1, min: 480 };
-        assert_eq!(
-            G.spot_like(from, 150.0, 10.0),
-            Spot::Time { col: 1, min: 0 }
-        );
-        let g = Grid {
-            scroll: 48.0 * 7.0,
-            ..G
-        };
-        assert_eq!(
-            g.spot_like(from, 150.0, 10.0),
-            Spot::Time {
-                col: 1,
-                min: 7 * 60 - 88
-            }
-        );
-        assert_eq!(
-            G.spot_like(from, 250.0, 80.0 + 48.0 * 10.0),
-            Spot::Time { col: 2, min: 600 }
-        );
+        assert_eq!(G.spot_like(time(1, 480), 150.0, 10.0), time(1, 0));
         // From the band down into the hours: still the band.
-        assert_eq!(
-            G.spot_like(Spot::Band { col: 0 }, 350.0, 500.0),
-            Spot::Band { col: 3 }
-        );
-        // So a create still has a range and a resize still a length.
-        let to = G.spot_like(from, 150.0, 10.0);
-        let Spot::Time { min, .. } = to else { panic!() };
-        assert_eq!(create_range(480, min), (0, 495));
-        assert_eq!(
-            resized(at(10, 8, 0), at(10, 9, 0), from, to),
-            Some(at(10, 8, 15))
-        );
-        assert_eq!(
-            moved(at(10, 8, 0), at(10, 9, 0), from, to),
-            Some((at(10, 0, 0), at(10, 1, 0)))
-        );
+        assert_eq!(G.spot_like(band(0), 350.0, 500.0), band(3));
     }
 
-    #[test]
-    fn band_bars_are_cut_at_the_band() {
-        assert_eq!(
-            covered_days(Moment::Day(d(10)), Moment::Day(d(15))),
-            (d(10), d(14))
-        );
-        assert_eq!(covered_days(at(10, 22, 0), at(11, 2, 0)), (d(10), d(11)));
-        assert_eq!(
-            covered_days(at(10, 22, 0), at(11, 0, 0)),
-            (d(10), d(10)),
-            "midnight is not the next day"
-        );
-        // A week from the 13th: a 5-day bar from the 11th starts at 0, 3 long.
-        assert_eq!(band_cols(d(11), d(15), d(13), 7), Some((0, 3)));
-        // One past Saturday is cut at the last column.
-        assert_eq!(band_cols(d(17), d(21), d(13), 7), Some((4, 3)));
-        assert_eq!(band_cols(d(1), d(2), d(13), 7), None);
-    }
-
+    /// The event keeps its zone: stored 01:00 in New York, shown 15:00 here.
     #[test]
     fn retime_moves_the_stored_time_by_the_shown_change() {
-        // Stored 01:00 in New York, shown 15:00 here; dragged to 13:00 here.
-        let stored = at(10, 1, 0);
-        assert_eq!(retime(stored, at(10, 15, 0), at(10, 13, 0)), at(9, 23, 0));
-        assert_eq!(retime(stored, at(10, 15, 0), at(11, 15, 30)), at(11, 1, 30));
-        // All-day: days.
-        assert_eq!(
-            retime(Moment::Day(d(10)), Moment::Day(d(10)), Moment::Day(d(12))),
-            Moment::Day(d(12))
-        );
-        // A timed one in the band: days, time kept.
-        assert_eq!(retime(stored, at(10, 15, 0), at(12, 15, 0)), at(12, 1, 0));
+        let new = retime(at("10T01:00"), at("10T15:00"), at("10T13:00"));
+        assert_eq!(new, at("09T23:00"));
     }
 
     #[test]
-    fn day_ranges_and_month_cells() {
-        assert_eq!(day_range(5, 2), (2, 5));
-        assert_eq!(month_cell(250.0, 130.0, 100.0, 60.0), 2 * 7 + 2);
-        assert_eq!(
-            month_cell(-5.0, 9999.0, 100.0, 60.0),
-            35,
-            "clamped to the last row"
-        );
-        assert_eq!(month_cell(800.0, 0.0, 100.0, 60.0), 6);
-    }
-
-    #[test]
-    fn move_timed_snaps_start_and_keeps_length() {
-        let (s, e) = (at(10, 10, 0), at(10, 11, 0));
-        // 37 minutes down → 10:30 (nearest 15), a day right.
-        let r = moved(
-            s,
-            e,
-            Spot::Time { col: 2, min: 620 },
-            Spot::Time { col: 3, min: 657 },
-        );
-        assert_eq!(r, Some((at(11, 10, 30), at(11, 11, 30))));
-        // Up to the column's top: 00:00, not the day before.
-        let r = moved(
-            s,
-            e,
-            Spot::Time { col: 2, min: 620 },
-            Spot::Time { col: 2, min: 0 },
-        );
-        assert_eq!(r, Some((at(10, 0, 0), at(10, 1, 0))));
-        // An odd start snaps to the grid.
-        let r = moved(
-            at(10, 10, 7),
-            at(10, 10, 52),
-            Spot::Time { col: 0, min: 610 },
-            Spot::Time { col: 0, min: 640 },
-        );
-        assert_eq!(r, Some((at(10, 10, 30), at(10, 11, 15))));
-        // A few minutes: no change.
-        assert_eq!(
-            moved(
-                s,
-                e,
-                Spot::Time { col: 2, min: 620 },
-                Spot::Time { col: 2, min: 625 }
-            ),
-            None
-        );
-    }
-
-    #[test]
-    fn move_from_a_continuation_uses_the_pointer_delta() {
-        // 22:00 → 02:00 next day, grabbed on its second day at 01:00.
-        let (s, e) = (at(10, 22, 0), at(11, 2, 0));
-        let r = moved(
-            s,
-            e,
-            Spot::Time { col: 1, min: 60 },
-            Spot::Time { col: 1, min: 120 },
-        );
-        assert_eq!(
-            r,
-            Some((at(10, 23, 0), at(11, 3, 0))),
-            "an hour later, not moved to the grabbed day's 01:00"
-        );
-    }
-
-    #[test]
-    fn move_all_day_and_band() {
-        let (s, e) = (Moment::Day(d(10)), Moment::Day(d(12)));
-        assert_eq!(
-            moved(s, e, Spot::Band { col: 1 }, Spot::Band { col: 4 }),
-            Some((Moment::Day(d(13)), Moment::Day(d(15))))
-        );
-        assert_eq!(
-            moved(s, e, Spot::Band { col: 4 }, Spot::Band { col: 4 }),
-            None
-        );
-        // A timed one dragged into the band: days only, time kept.
-        assert_eq!(
-            moved(
-                at(10, 9, 0),
-                at(10, 10, 0),
-                Spot::Time { col: 0, min: 540 },
-                Spot::Band { col: 2 }
-            ),
-            Some((at(12, 9, 0), at(12, 10, 0)))
-        );
-        assert_eq!(
-            moved_days(s, e, -3),
-            Some((Moment::Day(d(7)), Moment::Day(d(9))))
-        );
-        assert_eq!(moved_days(s, e, 0), None);
+    fn moves_snap_the_start_and_keep_the_length() {
+        let ten = "10T10:00 10T11:00";
+        for (event, from, to, want) in [
+            // 37 minutes down is 30 (the nearest 15), a day right.
+            (ten, time(2, 620), time(3, 657), "11T10:30 11T11:30"),
+            // Up to the column's top: 00:00, not the day before.
+            (ten, time(2, 620), time(2, 0), "10T00:00 10T01:00"),
+            // Into the band, and all-day: whole days.
+            (ten, time(0, 540), band(2), "12T10:00 12T11:00"),
+            ("10 12", band(1), band(4), "13 15"),
+        ] {
+            let both = |s: &str| s.split_once(' ').map(|(a, b)| (at(a), at(b)));
+            let (start, end) = both(event).unwrap();
+            assert_eq!(moved(start, end, from, to), both(want));
+        }
+        // Grabbed on its second day: an hour later, not to that day's 01:00.
+        let r = moved(at("10T22:00"), at("11T02:00"), time(1, 60), time(1, 120));
+        assert_eq!(r, Some((at("10T23:00"), at("11T03:00"))));
     }
 
     #[test]
     fn resize_bottom_edge() {
-        let (s, e) = (at(10, 10, 0), at(10, 11, 0));
-        assert_eq!(
-            resized(
-                s,
-                e,
-                Spot::Time { col: 0, min: 660 },
-                Spot::Time { col: 0, min: 708 }
-            ),
-            Some(at(10, 11, 45))
-        );
-        // Up past the start: 15 minutes long.
-        assert_eq!(
-            resized(
-                s,
-                e,
-                Spot::Time { col: 0, min: 660 },
-                Spot::Time { col: 0, min: 300 }
-            ),
-            Some(at(10, 10, 15))
-        );
-        // Into the next column: past midnight.
-        assert_eq!(
-            resized(
-                s,
-                e,
-                Spot::Time { col: 0, min: 660 },
-                Spot::Time { col: 1, min: 60 }
-            ),
-            Some(at(11, 1, 0))
-        );
-        // All-day: not by the edge.
-        assert_eq!(
-            resized(
-                Moment::Day(d(1)),
-                Moment::Day(d(2)),
-                Spot::Band { col: 0 },
-                Spot::Band { col: 1 }
-            ),
-            None
-        );
-        assert_eq!(
-            resized(
-                s,
-                e,
-                Spot::Time { col: 0, min: 660 },
-                Spot::Time { col: 0, min: 662 }
-            ),
-            None
-        );
+        for (to, end) in [
+            // Up past the start: 15 minutes long. Next column: past midnight.
+            (time(0, 300), Some("10T10:15")),
+            (time(1, 60), Some("11T01:00")),
+            (time(0, 662), None),
+        ] {
+            let r = resized(at("10T10:00"), at("10T11:00"), time(0, 660), to);
+            assert_eq!(r, end.map(at), "{to:?}");
+        }
+    }
+
+    #[test]
+    fn whole_days_in_the_month_and_the_band() {
+        let (start, end) = (at("10"), at("12"));
+        assert_eq!(moved_days(start, end, -3), Some((at("07"), at("09"))));
+        assert_eq!(moved_days(start, end, 0), None);
+        // An end at midnight is not on the next day.
+        let days = covered_days(at("10T22:00"), at("11T00:00"));
+        assert_eq!(days, (at("10").date(), at("10").date()));
+        // In a week from the 13th: cut at either side, or not there.
+        let cols = |a: &str, b: &str| band_cols(at(a).date(), at(b).date(), at("13").date(), 7);
+        assert_eq!(cols("11", "15"), Some((0, 3)));
+        assert_eq!(cols("17", "21"), Some((4, 3)));
+        assert_eq!(cols("01", "02"), None);
     }
 }

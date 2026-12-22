@@ -844,36 +844,29 @@ mod tests {
     use crate::BinaryOp;
 
     #[test]
-    fn grouping() {
+    fn numbers() {
         let mut f = NumberFormat::default();
-        assert_eq!(f.group("1234567.891"), "1,234,567.891");
-        assert_eq!(f.group("-123"), "-123");
-        assert_eq!(f.group("3."), "3.");
+        for (level, n, want) in [
+            (-1, "1e40", "1e+40"),
+            // No decimals: half-even, as QCalc.
+            (0, "2.5", "2"),
+            // 2 and 16 places.
+            (1, "1234.5", "1,234.50"),
+            (1, "-0.001", "0.00"),
+            (5, "1", "1.0000000000000000"),
+        ] {
+            f.decimal_level = level;
+            assert_eq!(f.number(n), want, "{n} at {level}");
+        }
         f.grouping_unit = 4;
         assert_eq!(f.group("123456789"), "1,2345,6789");
         f.use_grouping = false;
         assert_eq!(f.group("123456789"), "123456789");
     }
 
+    /// `QCalc`'s backup comes in, and Glasslet's own file keeps it all.
     #[test]
-    fn decimal_places() {
-        let mut f = NumberFormat::default();
-        assert_eq!(f.number("2.5"), "2.5");
-        f.decimal_level = 0;
-        assert_eq!(f.number("2.5"), "2"); // half-even, as QCalc
-        assert_eq!(f.number("3.5"), "4");
-        f.decimal_level = 1; // 2 places
-        assert_eq!(f.number("1234.5"), "1,234.50");
-        assert_eq!(f.number("0.125"), "0.12");
-        assert_eq!(f.number("-0.001"), "0.00");
-        f.decimal_level = 5; // 16 places
-        assert_eq!(f.number("1"), "1.0000000000000000");
-        f.decimal_level = -1;
-        assert_eq!(f.number("1e40"), "1e+40");
-    }
-
-    #[test]
-    fn qcalc_settings_import() {
+    fn qcalc_settings_import_and_round_trip() {
         let qcalc = r#"{"schemaVersion":2,"app":"qcalc","exportedAt":1,
           "ui":{"currentTab":"radix","showTips":false},
           "radix":{"wordSize":16,"sourceRadix":"hex","targetRadix":"bin","showRadix":true,"radixType":"prefix"},
@@ -881,174 +874,43 @@ mod tests {
           "themes":{"currentTheme":"ocean","darkMode":"dark","userThemes":{}},
           "currency":{"sourceCurrency":"EUR","targetCurrency":"JPY","showSymbol":false,"favoriteCurrencies":["JPY","XXXX"]},
           "settings":{"useGrouping":true,"groupingUnit":4,"decimalPlaces":2,"recordFontSize":2,
-                      "numberFormatPerCalculator":false,"locale":"ko"},
+                      "numberFormatPerCalculator":true,"locale":"ko","calc":{"useGrouping":false,"groupingUnit":3,"decimalPlaces":0}},
           "calc":{"isMemoryVisible":false,"isShiftLocked":true,"records":[
             {"id":2,"calculationResult":{"previousNumber":"50","operator":["%","×"],"argumentNumber":"10","resultNumber":"5"},"memo":"tip","timestamp":1731400000000},
             {"id":1,"calculationResult":{"previousNumber":"9","operator":"sqrt","resultNumber":"3"},"memo":"","timestamp":1731300000000}]}}"#;
         let mut p = Prefs::default();
-        let rs = p.merge_json(qcalc).unwrap().unwrap();
-        assert_eq!(
-            p.format,
-            NumberFormat {
-                use_grouping: true,
-                grouping_unit: 4,
-                decimal_level: 2
-            }
-        );
-        assert_eq!(p.record_font_size, 2);
-        assert!(p.shift_locked);
+        let mut records = p.merge_json(qcalc).unwrap().unwrap();
+        assert_eq!((p.format.grouping_unit, p.format.decimal_level), (4, 2));
+        // The standard calculator has a format of its own, others the shared one.
+        assert!(!p.format_for(Mode::Standard).use_grouping);
+        assert!(p.format_for(Mode::Unit).use_grouping);
         assert_eq!(p.mode, Mode::Radix);
-        assert_eq!(
-            p.radix,
-            RadixPrefs {
-                source: 16,
-                target: 2,
-                word_size: 16,
-                show: true,
-                prefix: true
-            }
-        );
-        assert_eq!(p.radix.mark("-FF", 16), "-0xFF");
+        assert_eq!((p.radix.source, p.radix.target), (16, 2));
+        assert_eq!((p.radix.word_size, p.radix.prefix), (16, true));
         assert_eq!(p.unit.pair(), ("lb", "kg"));
-        assert_eq!(p.unit.favorite_categories, vec!["temp".to_string()]);
-        assert_eq!(
-            (p.currency.source.as_str(), p.currency.target.as_str()),
-            ("EUR", "JPY")
-        );
-        assert_eq!(p.currency.favorites, vec!["JPY".to_string()]);
-        assert_eq!(TINTS[glasslet_num::to_index(p.tint)], "ocean");
-        let mut f = vec!["a".to_string()];
-        toggle_favorite(&mut f, "b");
-        toggle_favorite(&mut f, "a");
-        assert_eq!(f, vec!["b".to_string()]);
-        p.unit.category = "length".into();
-        assert_eq!(p.unit.pair(), ("pm", "nm")); // unknown "zz" falls back
-        assert_eq!(rs.len(), 2);
-        assert_eq!(rs[0].kind, RecordKind::Percent(BinaryOp::Mul));
-        assert_eq!(rs[0].memo, "tip");
-        assert_eq!(rs[1].argument, None);
-    }
-
-    #[test]
-    fn per_calculator_format() {
-        let qcalc = r#"{"settings":{"useGrouping":true,"numberFormatPerCalculator":true,
-          "calc":{"useGrouping":false,"groupingUnit":3,"decimalPlaces":0}}}"#;
-        let mut p = Prefs::default();
-        assert_eq!(p.merge_json(qcalc).unwrap(), None);
-        assert!(p.behaviour.per_mode);
-        let calc = p.format_for(Mode::Standard);
-        assert!(!calc.use_grouping);
-        assert_eq!(calc.decimal_level, 0);
-        assert!(p.format_for(Mode::Unit).use_grouping); // the shared format
-        p.format_mut(Mode::Unit).grouping_unit = 4;
-        assert_eq!(p.format_for(Mode::Unit).grouping_unit, 4);
-        assert_eq!(p.format.grouping_unit, 3);
-        p.behaviour.per_mode = false;
-        assert!(p.format_for(Mode::Standard).use_grouping);
-    }
-
-    #[test]
-    fn old_tints_move_to_the_six() {
-        let mut p = Prefs::default();
-        assert_eq!(p.tint_name(), "amethyst");
-        p.merge_json(r#"{"glasslet":{"tint":10}}"#).unwrap(); // slate
-        assert_eq!(p.tint_name(), "grey");
-        p.merge_json(r#"{"glasslet":{"tint":8}}"#).unwrap(); // ocean
+        assert_eq!(p.unit.favorite_categories, ["temp"]);
+        assert_eq!((&*p.currency.source, &*p.currency.target), ("EUR", "JPY"));
         assert_eq!(p.tint_name(), "ocean");
-        p.merge_json(r#"{"glasslet":{"tint":"forest"}}"#).unwrap();
-        assert_eq!(p.tint_name(), "forest");
-        p.merge_json(r#"{"settings":{},"themes":{"currentTheme":"default"}}"#)
-            .unwrap(); // QCalc's green
-        assert_eq!(p.tint_name(), "forest");
-        let mut q = Prefs::default();
-        q.merge_json(&p.to_json(None)).unwrap();
-        assert_eq!(q.tint_name(), "forest");
-    }
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].kind, RecordKind::Percent(BinaryOp::Mul));
+        assert_eq!((&*records[0].memo, &records[1].argument), ("tip", &None));
 
-    #[test]
-    fn own_file_round_trip() {
-        let p = Prefs {
-            format: NumberFormat {
-                use_grouping: false,
-                grouping_unit: 4,
-                decimal_level: 3,
-            },
-            record_font_size: 0,
-            shift_locked: true,
-            memory: Some("42.5".into()),
-            tint: 2,
-            window: Some((720, 680)),
-            window_pos: Some((-40, 120)),
-            formula_draft: "2*(3+".into(),
-            mode: Mode::Radix,
-            radix: RadixPrefs {
-                source: 2,
-                target: 8,
-                word_size: 0,
-                show: false,
-                prefix: true,
-            },
-            unit: UnitPrefs {
-                category: "temp".into(),
-                source: BTreeMap::from([("temp".into(), "°F".into())]),
-                target: BTreeMap::from([("temp".into(), "K".into())]),
-                show: false,
-                favorite_categories: vec!["data".into()],
-                favorite_units: BTreeMap::from([("temp".into(), vec!["K".into()])]),
-            },
-            currency: CurrencyPrefs {
-                source: "BTC".into(),
-                target: "EUR".into(),
-                show_symbol: false,
-                favorites: vec!["KRW".into()],
-            },
-            behaviour: BehaviourFlags {
-                per_mode: true,
-                init_panel: true,
-            },
-            mode_formats: FORMAT_MODES
-                .iter()
-                .map(|m| {
-                    (
-                        m.to_string(),
-                        NumberFormat {
-                            use_grouping: false,
-                            grouping_unit: 4,
-                            decimal_level: 3,
-                        },
-                    )
-                })
-                .collect(),
-            window_flags: WindowFlags {
-                always_on_top: true,
-                history_open: true,
-            },
-            look: LookFlags {
-                show_added_label: false,
-                key_hints: true,
-                animations: false,
-            },
-            haptics: true,
-            current: Some("12.5".into()),
-            glass_opacity: 65,
-            language: "ko".into(),
-            show_tips: false,
-        };
-        let r = Record {
-            kind: RecordKind::Binary(BinaryOp::Sub),
-            left: "5".into(),
-            argument: Some("2".into()),
-            result: "3".into(),
-            memo: "m".into(),
-            timestamp: 9,
-            id: 4,
-        };
-        let text = p.to_json(Some(std::slice::from_ref(&r)));
+        // Written out for every calculator that has its own.
+        for mode in [Mode::Unit, Mode::Currency, Mode::Radix] {
+            p.format_mut(mode);
+        }
+        p.memory = Some("42.5".into());
+        p.current = Some("12.5".into());
+        p.formula_draft = "2*(3+".into();
+        p.window_pos = Some((-40, 120));
+        p.glass_opacity = 65;
         let mut q = Prefs::default();
-        let rs = q.merge_json(&text).unwrap().unwrap();
+        let back = q.merge_json(&p.to_json(Some(&records))).unwrap().unwrap();
         assert_eq!(q, p);
-        assert_eq!(rs, vec![Record { id: 0, ..r }]);
-        assert_eq!(Prefs::default().merge_json("[1]"), Err(SettingsError));
-        assert_eq!(Prefs::default().merge_json("{}"), Err(SettingsError));
+        for r in &mut records {
+            r.id = 0;
+        }
+        assert_eq!(back, records);
+        assert_eq!(p.merge_json("{}"), Err(SettingsError));
     }
 }

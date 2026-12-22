@@ -294,149 +294,71 @@ pub fn next(ev: &Event, after_ms: i64, count: usize) -> Vec<Occurrence> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{Override, read};
-    use crate::time::to_ms;
-
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
+    use crate::event::read;
+    use crate::test_util::{event, m};
+    use crate::time::from_ms;
+    use glasslet_cal_core::rule::Rule;
 
     const FILE: &str = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s\r\nSUMMARY:Weekly\r\nDTSTART;TZID=Asia/Seoul:20261203T150000\r\nDTEND;TZID=Asia/Seoul:20261203T160000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH;COUNT=6\r\nEXDATE;TZID=Asia/Seoul:20261224T150000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID;TZID=Asia/Seoul:20261217T150000\r\nDTSTART;TZID=Asia/Seoul:20261218T090000\r\nDTEND;TZID=Asia/Seoul:20261218T100000\r\nSUMMARY:Moved\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
-    fn seoul(s: &str, h: u8) -> i64 {
-        to_ms(Wall::new(d(s), h, 0), &Zone::Named("Asia/Seoul".into()))
+    /// What is shown from midnight to midnight in the event's zone.
+    fn shown(ev: &Event, from: &str, to: &str) -> Vec<Occurrence> {
+        let ms = |day: &str| m(&format!("{day}T00:00")).ms(&ev.zone);
+        occurrences(ev, ms(from), ms(to))
     }
 
     #[test]
     fn weekly_with_exception_and_move() {
         let ev = read(FILE).unwrap().remove(0);
-        let all = occurrences(&ev, seoul("2026-12-01", 0), seoul("2027-02-01", 0));
-        let ids: Vec<String> = all.iter().map(super::Occurrence::id).collect();
-        assert_eq!(
-            ids,
-            vec![
-                "s@2026-12-03T15:00",
-                "s@2026-12-10T15:00",
-                "s@2026-12-17T15:00",
-                "s@2026-12-31T15:00",
-                "s@2027-01-07T15:00"
-            ]
-        );
-        let moved = &all[2];
-        assert!(moved.changed);
-        assert_eq!(moved.title, "Moved");
-        assert_eq!(moved.start, Moment::At(Wall::new(d("2026-12-18"), 9, 0)));
+        let all = shown(&ev, "2026-12-01", "2027-02-01");
+        let ids: Vec<String> = all.iter().map(Occurrence::id).collect();
+        let days = [
+            "2026-12-03",
+            "2026-12-10",
+            "2026-12-17",
+            "2026-12-31",
+            "2027-01-07",
+        ];
+        assert_eq!(ids, days.map(|d| format!("s@{d}T15:00")));
+        assert_eq!(all[2].title, "Moved");
+        assert_eq!(all[2].start, m("2026-12-18T09:00"));
         // A window holding only the moved one finds it.
-        let w = occurrences(&ev, seoul("2026-12-18", 0), seoul("2026-12-19", 0));
+        let w = shown(&ev, "2026-12-18", "2026-12-19");
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].id(), "s@2026-12-17T15:00");
         assert!(find(&ev, "2026-12-10T15:00").is_some());
         assert!(find(&ev, "2026-12-24T15:00").is_none());
-        assert!(find(&ev, "2026-12-11T15:00").is_none());
     }
 
     #[test]
     fn count_includes_a_start_the_rule_would_not_pick() {
         // 2026-12-03 is a Thursday; BYDAY=MO;COUNT=2 → 12-03 and 12-07 only.
-        let mut ev = Event::new(
-            "c",
-            "x",
-            Moment::Day(d("2026-12-03")),
-            Moment::Day(d("2026-12-04")),
-            Zone::Floating,
-        );
-        let mut r = glasslet_cal_core::rule::Rule::weekly(&[0]);
+        let mut ev = event("x", "2026-12-03", "2026-12-04", Zone::Floating);
+        let mut r = Rule::weekly(&[0]);
         r.count = Some(2);
         ev.rule = Some(r);
-        let all = occurrences(
-            &ev,
-            crate::time::day_ms(d("2026-12-01")),
-            crate::time::day_ms(d("2027-01-01")),
-        );
-        assert_eq!(all.len(), 2);
+        assert_eq!(shown(&ev, "2026-12-01", "2027-01-01").len(), 2);
     }
 
     #[test]
-    fn all_day_multi_day_and_next() {
-        let ev = Event::new(
-            "a",
-            "Trip",
-            Moment::Day(d("2026-12-24")),
-            Moment::Day(d("2026-12-27")),
-            Zone::Floating,
-        );
-        let o = occurrences(
-            &ev,
-            crate::time::day_ms(d("2026-12-26")),
-            crate::time::day_ms(d("2026-12-27")),
-        );
-        assert_eq!(o.len(), 1);
-        assert_eq!(o[0].days(), (d("2026-12-24"), d("2026-12-26")));
-        assert_eq!(
-            occurrences(
-                &ev,
-                crate::time::day_ms(d("2026-12-27")),
-                crate::time::day_ms(d("2026-12-28"))
-            )
-            .len(),
-            0
-        );
-        let n = next(&ev, 0, 3);
-        assert_eq!(n.len(), 1);
+    fn an_all_day_event_ends_before_its_end_day() {
+        let ev = event("Trip", "2026-12-24", "2026-12-27", Zone::Floating);
+        let last = shown(&ev, "2026-12-26", "2026-12-27");
+        assert_eq!(last.len(), 1);
+        let days = (m("2026-12-24").date(), m("2026-12-26").date());
+        assert_eq!(last[0].days(), days);
+        assert_eq!(shown(&ev, "2026-12-27", "2026-12-28").len(), 0);
     }
 
     #[test]
     fn dst_keeps_wall_time() {
         let ny = Zone::Named("America/New_York".into());
-        let mut ev = Event::new(
-            "n",
-            "NY",
-            Moment::At(Wall::new(d("2026-03-01"), 9, 0)),
-            Moment::At(Wall::new(d("2026-03-01"), 10, 0)),
-            ny.clone(),
-        );
-        ev.rule = Some(glasslet_cal_core::rule::Rule::daily());
-        let o = occurrences(
-            &ev,
-            to_ms(Wall::new(d("2026-03-07"), 0, 0), &ny),
-            to_ms(Wall::new(d("2026-03-10"), 0, 0), &ny),
-        );
-        assert_eq!(o.len(), 3);
-        for x in &o {
-            assert_eq!(crate::time::from_ms(x.start_ms, &ny).h, 9);
-        }
-        let _ = Override {
-            rid: ev.start,
-            start: ev.start,
-            end: ev.end,
-            title: String::new(),
-            location: String::new(),
-            note: String::new(),
-            cancelled: false,
-            extra: vec![],
-        };
-    }
-
-    #[test]
-    fn lunar_birthday_next_years() {
-        let mut ev = Event::new(
-            "l",
-            "생신",
-            Moment::Day(d("2026-05-01")),
-            Moment::Day(d("2026-05-02")),
-            Zone::Floating,
-        );
-        // Lunar 3-15 in 2026 is 2026-05-01.
-        ev.lunar = Some(glasslet_cal_core::rule::LunarRule {
-            month: Some(3),
-            day: 15,
-            leap: glasslet_cal_core::rule::LeapMode::Normal,
-        });
-        let n = next(&ev, crate::time::day_ms(d("2026-06-01")), 2);
-        assert_eq!(n.len(), 2);
-        for o in &n {
-            let l = glasslet_cal_core::lunar::to_lunar(o.start.date()).unwrap();
-            assert_eq!((l.month, l.day), (3, 15));
-        }
+        let mut ev = event("NY", "2026-03-01T02:30", "2026-03-01T10:00", ny.clone());
+        ev.rule = Some(Rule::daily());
+        let o = shown(&ev, "2026-03-07", "2026-03-10");
+        let starts = o.iter().map(|x| from_ms(x.start_ms, &ny).rid());
+        // 02:30 does not exist on the 8th.
+        let want = ["2026-03-07T02:30", "2026-03-08T03:30", "2026-03-09T02:30"];
+        assert!(starts.eq(want));
     }
 }

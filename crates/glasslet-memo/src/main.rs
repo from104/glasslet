@@ -690,69 +690,15 @@ fn start() -> Result<(), slint::PlatformError> {
 }
 
 #[cfg(test)]
-mod tests {
-    /// Every Rust source of the app, folders included.
-    fn rust_sources(dir: &std::path::Path, out: &mut Vec<String>) {
-        for e in std::fs::read_dir(dir).expect("src") {
-            let p = e.expect("entry").path();
-            if p.is_dir() {
-                rust_sources(&p, out);
-            } else {
-                out.push(std::fs::read_to_string(&p).expect("source"));
-            }
-        }
-    }
+#[path = "../../glasslet-ui/word_tests.rs"]
+mod word_tests;
 
-    /// Every English text the windows or Rust show has its Korean.
+#[cfg(test)]
+mod tests {
     #[test]
     fn every_word_is_translated() {
         let tsv = include_str!("../../glasslet-memo-core/src/strings.tsv");
-        let keys: std::collections::HashSet<&str> = tsv
-            .lines()
-            .filter(|l| !l.starts_with("##"))
-            .filter_map(|l| l.split('\t').next())
-            .collect();
-        let mut rust = Vec::new();
-        rust_sources(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut rust,
-        );
-        assert!(rust.len() > 20);
-        let slint = [
-            include_str!("../ui/memo.slint"),
-            include_str!("../ui/list.slint"),
-            include_str!("../ui/board.slint"),
-            include_str!("../ui/parts.slint"),
-        ];
-        let mut missing = Vec::new();
-        for src in rust.iter().map(String::as_str).chain(slint) {
-            for marker in ["@tr(\"", " t(\"", "(t(\"", "tf(\""] {
-                for part in src.split(marker).skip(1) {
-                    let Some(end) = part.find('"') else { continue };
-                    let en = part[..end]
-                        .replace("\\u{201c}", "\u{201c}")
-                        .replace("\\u{201d}", "\u{201d}");
-                    if !en.is_empty() && !keys.contains(en.as_str()) {
-                        missing.push(en);
-                    }
-                }
-            }
-        }
-        // Labels handed to helpers: row("id", "Label" …), e("id", "Label").
-        for marker in ["row(\"", " e(\""] {
-            for part in rust.iter().flat_map(|s| s.split(marker).skip(1)) {
-                let mut q = part.split('"');
-                let (Some(_id), Some(_comma), Some(en)) = (q.next(), q.next(), q.next()) else {
-                    continue;
-                };
-                if !en.is_empty() && en != "Label" && !keys.contains(en) {
-                    missing.push(en.to_string());
-                }
-            }
-        }
-        assert!(keys.len() > 80);
-        missing.sort();
-        missing.dedup();
-        assert!(missing.is_empty(), "no Korean for: {missing:?}");
+        let shared = ["glass", "pages", "shell", "tips"];
+        crate::word_tests::check(tsv, &shared, &["row(\"", "e(\""], &[]);
     }
 }

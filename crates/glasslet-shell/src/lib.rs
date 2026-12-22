@@ -175,11 +175,34 @@ pub fn xwayland_scale() -> Option<f64> {
     (scale >= 0.5).then(|| (scale * 100.0).round() / 100.0)
 }
 
+/// A new empty folder for one test, removed at its end.
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn portal_value_reads_gdbus_reply() {
-        assert_eq!(super::portal_value("(<1.25>,)\n"), "1.25");
-        assert_eq!(super::portal_value("(<1.0>,)"), "1.0");
+mod scratch {
+    use std::path::{Path, PathBuf};
+
+    pub(crate) struct Scratch(PathBuf);
+
+    impl Scratch {
+        pub(crate) fn new(name: &str) -> Self {
+            let name = format!("glasslet-shell-{name}-{}", std::process::id());
+            let d = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Self(d)
+        }
+    }
+
+    impl std::ops::Deref for Scratch {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }

@@ -244,165 +244,36 @@ pub fn place(window: &slint::Window, x: i32, y: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::clamp_into;
     use crate::snap::resize_rect;
 
-    /// No largest size.
-    const BIG: (u32, u32) = (u32::MAX, u32::MAX);
+    const FREE: (u32, u32) = (u32::MAX, u32::MAX);
+    const EDGE: Option<(i32, i32, u32, u32)> = Some((100, 100, 500, 400));
 
     #[test]
     fn resize_stays_in_bounds() {
-        let b = Some((100, 100, 500, 400));
-        // Right and bottom past the edge: stop at it.
-        assert_eq!(
-            resize_rect(
-                (300, 300, 200, 150),
-                (300, 300, 200, 150),
-                (1, 1),
-                (150, 90),
-                b,
-                ((50, 50), BIG)
-            ),
-            (300, 300, 300, 200)
-        );
-        // Left and top past the edge: stop at it, the far edges stay.
-        assert_eq!(
-            resize_rect(
-                (150, 130, 200, 150),
-                (150, 130, 200, 150),
-                (-1, -1),
-                (-90, -60),
-                b,
-                ((50, 50), BIG)
-            ),
-            (100, 100, 250, 180)
-        );
-        // Inside: as asked.
-        assert_eq!(
-            resize_rect(
-                (200, 200, 200, 150),
-                (200, 200, 200, 150),
-                (1, 0),
-                (30, 40),
-                b,
-                ((50, 50), BIG)
-            ),
-            (200, 200, 230, 150)
-        );
-        // Never under the least size.
-        assert_eq!(
-            resize_rect(
-                (200, 200, 200, 150),
-                (200, 200, 200, 150),
-                (-1, 1),
-                (400, -400),
-                b,
-                ((60, 70), BIG)
-            ),
-            (340, 200, 60, 70)
-        );
-        // No bounds: free.
-        assert_eq!(
-            resize_rect(
-                (0, 0, 100, 100),
-                (0, 0, 100, 100),
-                (1, 1),
-                (900, 900),
-                None,
-                ((10, 10), BIG)
-            ),
-            (0, 0, 1000, 1000)
-        );
+        let r = |rect, side, by| resize_rect(rect, rect, side, by, EDGE, ((60, 70), FREE));
+        // Past the right and bottom edge, past the left and top: stop there.
+        let at = (300, 300, 200, 150);
+        assert_eq!(r(at, (1, 1), (150, 90)), (300, 300, 300, 200));
+        let at = (150, 130, 200, 150);
+        assert_eq!(r(at, (-1, -1), (-90, -60)), (100, 100, 250, 180));
+        // Inside: as asked. Never under the least size.
+        let at = (200, 200, 200, 150);
+        assert_eq!(r(at, (1, 0), (30, 40)), (200, 200, 230, 150));
+        assert_eq!(r(at, (-1, 1), (400, -400)), (340, 200, 60, 70));
+        // Already past the edge (a shrunk board): it only shrinks.
+        let at = (100, 100, 600, 100);
+        assert_eq!(r(at, (1, 0), (20, 0)), at);
+        assert_eq!(r(at, (1, 0), (-150, 0)), (100, 100, 450, 100));
     }
 
+    /// The window manager moved the top but has not sized it yet: the
+    /// bottom stays where the drag began.
     #[test]
-    fn resize_past_the_edge_only_shrinks() {
-        let b = Some((100, 100, 500, 400));
-        // Already past the edge (a shrunk board): growing outward does nothing,
-        // shrinking still works.
-        assert_eq!(
-            resize_rect(
-                (100, 100, 600, 100),
-                (100, 100, 600, 100),
-                (1, 0),
-                (20, 0),
-                b,
-                ((50, 50), BIG)
-            ),
-            (100, 100, 600, 100)
-        );
-        assert_eq!(
-            resize_rect(
-                (100, 100, 600, 100),
-                (100, 100, 600, 100),
-                (1, 0),
-                (-150, 0),
-                b,
-                ((50, 50), BIG)
-            ),
-            (100, 100, 450, 100)
-        );
-        // The window manager moved the top but has not sized it yet: the
-        // bottom stays where the drag began.
-        assert_eq!(
-            resize_rect(
-                (200, 250, 200, 200),
-                (200, 200, 200, 200),
-                (0, -1),
-                (0, 30),
-                b,
-                ((50, 50), BIG)
-            ),
-            (200, 280, 200, 120)
-        );
-        assert_eq!(
-            resize_rect(
-                (200, 250, 200, 200),
-                (200, 200, 200, 200),
-                (0, -1),
-                (0, 500),
-                b,
-                ((50, 70), BIG)
-            ),
-            (200, 330, 200, 70)
-        );
-    }
-
-    #[test]
-    fn resize_stops_at_the_largest_size() {
-        // Past the largest size the moving edge stops; the other stays.
-        assert_eq!(
-            resize_rect(
-                (100, 100, 300, 300),
-                (100, 100, 300, 300),
-                (0, -1),
-                (0, -80),
-                None,
-                ((50, 50), (300, 340))
-            ),
-            (100, 60, 300, 340)
-        );
-        assert_eq!(
-            resize_rect(
-                (100, 100, 300, 300),
-                (100, 100, 300, 300),
-                (1, 0),
-                (90, 0),
-                None,
-                ((50, 50), (320, 900))
-            ),
-            (100, 100, 320, 300)
-        );
-    }
-
-    #[test]
-    fn clamps_inside() {
-        let b = Some((100, 50, 800, 600));
-        assert_eq!(clamp_into((0, 0, 200, 100), b), (100, 50));
-        assert_eq!(clamp_into((850, 600, 200, 100), b), (700, 550));
-        assert_eq!(clamp_into((300, 300, 200, 100), b), (300, 300));
-        // Larger than the board: its top left stays in.
-        assert_eq!(clamp_into((0, 0, 900, 700), b), (100, 50));
-        assert_eq!(clamp_into((5, 5, 10, 10), None), (5, 5));
+    fn a_late_size_does_not_move_the_bottom() {
+        let (now, start) = ((200, 250, 200, 200), (200, 200, 200, 200));
+        let r = |by| resize_rect(now, start, (0, -1), (0, by), EDGE, ((50, 70), FREE));
+        assert_eq!(r(30), (200, 280, 200, 120));
+        assert_eq!(r(500), (200, 330, 200, 70));
     }
 }

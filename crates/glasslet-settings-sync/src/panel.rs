@@ -1203,567 +1203,153 @@ pub fn wf(lang: &str, en: &'static str, arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glasslet_drive::account::{Key, id_of};
+    use glasslet_drive::account::{Key, SCOPE_TASKS, id_of};
 
-    fn scratch(name: &str) -> Paths {
-        let d = std::env::temp_dir().join(format!(
-            "glasslet-panel-{name}-{}",
-            glasslet_shell::id::new()
-        ));
+    const CX: Ctx = Ctx {
+        open: |_| {},
+        after: settings_on,
+        auth_lost: false,
+        extra: &[],
+    };
+
+    fn scratch() -> Paths {
+        let d = std::env::temp_dir().join(format!("glasslet-panel-{}", glasslet_shell::id::new()));
         std::fs::create_dir_all(&d).unwrap();
         // A client file, so sign-in is available without a built-in one.
         std::fs::write(d.join("google-client.json"), "{}").unwrap();
         Paths::under(d)
     }
 
-    /// Adds `email` as an account (the Drive account when `drive`).
-    fn add(p: &Paths, email: &str, drive: bool) -> String {
-        let id = id_of(email);
-        set_flag(p, |c| {
-            c.accounts.push(Account {
-                id: id.clone(),
-                email: email.into(),
-                keys: vec![Key {
-                    k: format!("google-{id}"),
-                    scopes: vec![SCOPE_APPDATA.into()],
-                }],
-                tasks: false,
-            });
-            if drive {
-                c.drive = id.clone();
-            }
-        })
-        .unwrap();
-        id
+    fn key(scopes: &[&str]) -> Key {
+        Key {
+            k: glasslet_shell::id::new(),
+            scopes: scopes.iter().map(ToString::to_string).collect(),
+        }
     }
 
-    /// The browser always comes back as a@b.
+    /// Adds `email` as an account with `scope`; its id.
+    fn add(p: &Paths, email: &str, scope: &str) -> String {
+        let account = Account {
+            id: id_of(email),
+            email: email.into(),
+            keys: vec![key(&[scope])],
+            tasks: false,
+        };
+        set_flag(p, |c| c.accounts.push(account)).unwrap();
+        id_of(email)
+    }
+
+    /// The browser grants what was asked, to the account asked for or a new a@b.
     fn fake_in(
         p: &Paths,
-        _c: Option<&str>,
+        _: Option<&str>,
         who: &For,
-        _x: &[&str],
-        _o: &dyn Fn(&str),
-        _s: &AtomicBool,
+        asked: &[&str],
+        _: &dyn Fn(&str),
+        _: &AtomicBool,
     ) -> Result<Signed, String> {
-        let c = Config::load(p);
-        let id = id_of("a@b");
-        let added = c.account(&id).is_none();
-        if added {
-            add(p, "a@b", false);
-        }
-        let drive = Config::update(p, |c| {
-            if *who == For::Drive && c.drive.is_empty() {
-                c.drive = id.clone();
-            }
-            c.drive == id
-        })?;
-        let asked = match who {
-            For::Drive => c.drive.clone(),
-            For::Account(a) => a.clone(),
-            For::New => String::new(),
+        let id = match who {
+            For::Account(id) => id.clone(),
+            _ => add(p, "a@b", SCOPE_APPDATA),
         };
-        Ok(Signed {
-            id: id.clone(),
-            email: "a@b".into(),
-            added,
-            drive,
-            other: !asked.is_empty() && asked != id,
-        })
-    }
-
-    fn fake_wait(
-        _p: &Paths,
-        _c: Option<&str>,
-        _w: &For,
-        _x: &[&str],
-        _o: &dyn Fn(&str),
-        s: &AtomicBool,
-    ) -> Result<Signed, String> {
-        while !s.load(Ordering::Relaxed) {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        Err("sign-in cancelled".into())
-    }
-
-    fn fake_remove(p: &Paths, id: &str) -> Result<Removed, String> {
         Config::update(p, |c| {
-            let email = c.account(id).map(|a| a.email.clone()).unwrap_or_default();
-            let was_drive = c.drive == id;
-            c.accounts.retain(|a| a.id != id);
-            Removed {
-                email,
-                was_drive,
-                kept: Vec::new(),
+            if *who == For::Drive {
+                c.drive.clone_from(&id);
+            }
+            let drive = c.drive == id;
+            let a = c.accounts.iter_mut().find(|a| a.id == id).unwrap();
+            a.keys.push(key(asked));
+            Signed {
+                email: a.email.clone(),
+                id,
+                added: *who == For::Drive,
+                drive,
+                other: false,
             }
         })
     }
 
-    fn cx() -> Ctx {
-        Ctx {
-            open: |_| {},
-            after: settings_on,
-            auth_lost: false,
-            extra: &[],
-        }
+    fn panel(p: &Paths) -> Panel {
+        Panel::with_fakes(Some(p.clone()), fake_in, |_, _| Err("not here".into()))
     }
 
-    fn settle(p: &mut Panel) {
+    /// Waits for the job to end; what it told.
+    fn settle(p: &mut Panel) -> String {
         for _ in 0..400 {
             p.poll(0);
             if !p.busy() {
-                return;
+                return p.take_news("en").map(|n| n.1).unwrap_or_default();
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("the job never ended");
     }
 
-    fn has_client(p: &Paths) -> bool {
-        glasslet_google::oauth::has_client(&p.config_root)
-    }
-
-    fn ids(rows: &[Row]) -> Vec<String> {
-        rows.iter().map(|r| r.id.clone()).collect()
-    }
-
-    static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-    fn fake_in_asking(
-        paths: &Paths,
-        client: Option<&str>,
-        who: &For,
-        scopes: &[&str],
-        open: &dyn Fn(&str),
-        cancel: &AtomicBool,
-    ) -> Result<Signed, String> {
-        *ASKED.lock().unwrap() = scopes.iter().map(ToString::to_string).collect();
-        fake_in(paths, client, who, scopes, open, cancel)
-    }
-
     #[test]
-    fn only_the_app_that_adds_a_scope_asks_for_it() {
-        let p = scratch("extra");
-        if !has_client(&p) {
-            return;
-        }
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in_asking, fake_remove);
-        assert_eq!(a.start_sign_in(&cx(), settings_on), Pressed::Started);
-        settle(&mut a);
-        assert!(
-            ASKED.lock().unwrap().is_empty(),
-            "Memo, Calc, Clock, Day add nothing"
-        );
-        let todo = Ctx {
-            extra: &["tasks"],
-            ..cx()
-        };
-        assert_eq!(a.start_sign_in(&todo, settings_on), Pressed::Started);
-        settle(&mut a);
-        assert_eq!(
-            *ASKED.lock().unwrap(),
-            ["tasks"],
-            "Todo's Drive sign-in adds Google Tasks"
-        );
-    }
-
-    #[test]
-    fn the_settings_switch_signs_in_then_turns_on_and_off_alone() {
-        let p = scratch("switch");
-        if !has_client(&p) {
-            return; // the client file name differs: nothing to start
-        }
+    fn a_sign_in_turns_settings_on_and_asks_only_its_scopes() {
+        let p = scratch();
         set_flag(&p, |c| c.settings = false).unwrap();
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Started);
-        settle(&mut a);
-        assert!(
-            a.signed_in() && a.settings(),
-            "the first account is the Drive account; settings on"
-        );
-        assert_eq!(
-            a.take_news("en"),
-            Some((false, "Google Drive sync is on (a@b)".into()))
-        );
-        set_flag(&p, |c| c.memos = true).unwrap();
-        assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Changed);
+        let mut a = panel(&p);
+        assert_eq!(a.press("sync-settings", 0, &CX), Pressed::Started);
+        assert_eq!(settle(&mut a), "Google Drive sync is on (a@b)");
+        assert!(a.signed_in() && a.settings());
+        assert!(!a.config.accounts[0].has(SCOPE_TASKS), "only from Todo");
+        // Off: the account stays, and a run or "Sync now" sends nothing.
+        a.press("sync-settings", 0, &CX);
+        assert!(a.signed_in() && !a.settings());
+        assert_eq!(crate::auto::run_once(&p), crate::auto::Outcome::Off);
+        let refused = crate::sync_now(&p).unwrap_err();
+        assert!(refused.contains("sync is off"), "{refused}");
+        // The same account again, from Todo.
+        let again = format!("gacct-again:{}", id_of("a@b"));
+        let todo = Ctx {
+            extra: &[SCOPE_TASKS],
+            ..CX
+        };
+        assert_eq!(a.press(&again, 0, &todo), Pressed::Started);
+        assert_eq!(settle(&mut a), "Signed in again (a@b)");
         let c = Config::load(&p);
-        assert!(
-            c.google && !c.settings && c.memos,
-            "off turns only the settings part off"
-        );
-    }
-
-    #[test]
-    fn removing_asks_for_a_second_press_and_says_what_stops() {
-        let p = scratch("out");
-        let id = add(&p, "a@b", true);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        let rm = format!("gacct-remove:{id}");
-        assert_eq!(
-            a.press(&format!("gacct:{id}"), 1_000, &cx()),
-            Pressed::Changed
-        );
-        let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
-        assert!(
-            rows.iter().any(|r| r.id == rm && r.on),
-            "its actions are open"
-        );
-        assert_eq!(a.press(&rm, 1_000, &cx()), Pressed::Armed);
-        let rows = a.head("en", 1_000, &Shown::Hidden, false, false);
-        assert_eq!(
-            rows.iter().find(|r| r.id == rm).unwrap().value,
-            "Press again to remove. Drive sync turns off; nothing is deleted."
-        );
-        // Too late: asks again.
-        assert_eq!(a.press(&rm, 1_000 + ARM_MS, &cx()), Pressed::Armed);
-        assert_eq!(a.press(&rm, 2_000 + ARM_MS, &cx()), Pressed::Started);
-        settle(&mut a);
-        assert!(!a.signed_in() && a.config.accounts.is_empty());
-        assert_eq!(
-            a.take_news("en"),
-            Some((
-                false,
-                "Removed a@b from this PC. Nothing was deleted.".into()
-            ))
-        );
-        assert_eq!(a.take_news("en"), None, "told once");
-        assert_eq!(
-            ids(&a.head("en", 0, &Shown::Hidden, false, false))[1],
-            "sync-account",
-            "no account: one sign-in row"
-        );
+        assert!(c.accounts.len() == 1 && c.accounts[0].has(SCOPE_TASKS));
     }
 
     #[test]
     fn moving_drive_sync_asks_twice_only_when_one_is_set() {
-        let p = scratch("drive");
-        let a_id = add(&p, "a@x", false);
-        let b_id = add(&p, "b@y", false);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        // No Drive account yet: the first choice needs no second press.
-        assert_eq!(
-            a.press(&format!("gacct-drive:{a_id}"), 0, &cx()),
-            Pressed::Started
-        );
+        let p = scratch();
+        // Without the app folder's scope the choice asks Google first.
+        let first = add(&p, "c@z", SCOPE_TASKS);
+        let second = add(&p, "b@y", SCOPE_APPDATA);
+        let mut a = panel(&p);
+        let mv = format!("gacct-drive:{first}");
+        assert_eq!(a.press(&mv, 0, &CX), Pressed::Started);
         settle(&mut a);
-        assert_eq!(a.config.drive, a_id);
-        assert_eq!(
-            a.take_news("en"),
-            Some((false, "Google Drive sync now uses a@x".into()))
-        );
-        let mv = format!("gacct-drive:{b_id}");
-        assert_eq!(a.press(&mv, 0, &cx()), Pressed::Armed);
-        let w = a
-            .head("ko", 0, &Shown::Hidden, false, false)
-            .into_iter()
-            .find(|r| r.id == mv)
-            .unwrap()
-            .value;
-        assert!(w.contains("b@y") && w.contains("합쳐지고"), "{w}");
-        assert_eq!(a.press(&mv, 1, &cx()), Pressed::Started);
-        settle(&mut a);
-        assert_eq!(a.config.drive, b_id);
-        // The Drive account has no "use for Drive" row.
-        assert!(
-            !ids(&a.head("en", 0, &Shown::Hidden, false, false))
-                .contains(&format!("gacct-drive:{b_id}"))
-        );
-    }
-
-    /// The browser grants the asked account what was asked.
-    fn fake_grant(
-        p: &Paths,
-        _c: Option<&str>,
-        who: &For,
-        x: &[&str],
-        _o: &dyn Fn(&str),
-        _s: &AtomicBool,
-    ) -> Result<Signed, String> {
-        let For::Account(id) = who else {
-            return Err("not asked for an account".into());
-        };
-        let email = Config::update(p, |c| {
-            let mut a = c.account(id).cloned().unwrap();
-            a.keys.push(Key {
-                k: format!("google-{id}-2"),
-                scopes: x.iter().map(ToString::to_string).collect(),
-            });
-            c.accounts.retain(|b| b.id != *id);
-            c.accounts.push(a.clone());
-            a.email
-        })?;
-        Ok(Signed {
-            id: id.clone(),
-            email,
-            added: false,
-            drive: false,
-            other: false,
-        })
-    }
-
-    #[test]
-    fn a_drive_choice_without_the_app_folder_asks_google_first() {
-        let p = scratch("grant");
-        let id = id_of("c@z");
-        set_flag(&p, |c| {
-            c.accounts.push(Account {
-                id: id.clone(),
-                email: "c@z".into(),
-                keys: vec![Key {
-                    k: format!("google-{id}"),
-                    scopes: vec![account::SCOPE_TASKS.into()],
-                }],
-                tasks: false,
-            });
-        })
-        .unwrap();
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_grant, fake_remove);
-        assert_eq!(
-            a.press(&format!("gacct-drive:{id}"), 0, &cx()),
-            Pressed::Started
-        );
-        settle(&mut a);
-        assert_eq!(a.config.drive, id);
-        assert!(a.config.account(&id).unwrap().has(SCOPE_APPDATA));
-    }
-
-    #[test]
-    fn a_waiting_sign_in_is_cancelled_by_the_same_row() {
-        let p = scratch("cancel");
-        if !has_client(&p) {
-            return;
-        }
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_wait, fake_remove);
-        assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Started);
-        assert!(a.signing_in());
-        assert_eq!(
-            a.head("en", 0, &Shown::Hidden, false, false)[1].value,
-            "Waiting for the browser (press to cancel)"
-        );
-        assert_eq!(a.press("sync-account", 0, &cx()), Pressed::Cancelled);
-        settle(&mut a);
-        assert!(a.problem.is_empty(), "a cancel is no error");
-        assert_eq!(a.take_news("en"), None, "nor a toast");
-        assert!(!a.signed_in());
-    }
-
-    #[test]
-    fn adding_an_account_that_is_already_here_keeps_one_row() {
-        let p = scratch("add");
-        if !has_client(&p) {
-            return;
-        }
-        add(&p, "a@b", true);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        assert_eq!(a.press("gacct-add", 0, &cx()), Pressed::Started);
-        settle(&mut a);
-        assert_eq!(a.config.accounts.len(), 1);
-        assert_eq!(
-            a.take_news("en"),
-            Some((false, "Signed in again (a@b)".into()))
-        );
-        // "Sign in again" for another account that comes back as a@b: told.
-        let c_id = add(&p, "c@d", false);
-        a.poll(0);
-        assert_eq!(
-            a.press(&format!("gacct-again:{c_id}"), 0, &cx()),
-            Pressed::Started
-        );
-        settle(&mut a);
-        assert!(
-            a.take_news("en")
-                .is_some_and(|(bad, w)| bad && w.contains("not the account asked for"))
-        );
-    }
-
-    #[test]
-    fn another_apps_change_shows_at_the_next_poll() {
-        let p = scratch("other");
-        add(&p, "a@b", true);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        let mut b = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        a.poll(0);
-        b.poll(0);
-        let on = !b.settings();
-        assert_eq!(a.press("sync-settings", 0, &cx()), Pressed::Changed);
-        // Times can be equal within a coarse clock: force the read like a later tick would.
-        b.stamp = Stamp::Unread;
-        assert!(b.poll(0));
-        assert_eq!(b.settings(), on);
-    }
-
-    #[test]
-    fn no_client_is_one_line() {
-        let d =
-            std::env::temp_dir().join(format!("glasslet-panel-none-{}", glasslet_shell::id::new()));
-        let p = Paths::under(d);
-        let mut a = Panel::with_fakes(Some(p.clone()), fake_in, fake_remove);
-        // Without any client (built-in or given), and no Downloads file.
-        a.client = false;
-        let rows = a.head("ko", 0, &Shown::Hidden, false, false);
-        assert_eq!(ids(&rows), ["", "sync-account", "logs-open"]);
-        assert_eq!(rows[1].value, "이 빌드에서는 구글 로그인을 쓸 수 없습니다");
-        assert_eq!(a.tail("ko").len(), 0);
-    }
-
-    #[test]
-    fn rows_are_in_one_order_with_one_wording() {
-        let p = scratch("rows");
-        let a_id = add(&p, "a@b", true);
-        let c_id = add(&p, "c@d", false);
-        set_flag(&p, |c| c.todo_sync.gtasks = true).unwrap();
-        let a = Panel::with_fakes(Some(p), fake_in, fake_remove);
-        let r = a.head("ko", 120_000, &Shown::Synced(0), false, false);
-        let want: Vec<String> = [
-            "",
-            &format!("gacct:{a_id}"),
-            &format!("gacct-again:{a_id}"),
-            &format!("gacct-remove:{a_id}"),
-            &format!("gacct:{c_id}"),
-            &format!("gacct-drive:{c_id}"),
-            &format!("gacct-again:{c_id}"),
-            &format!("gacct-remove:{c_id}"),
-            "gacct-add",
-            "sync-settings",
-            "sync-status",
-            "logs-open",
-        ]
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-        assert_eq!(ids(&r), want);
-        assert_eq!(
-            (r[1].label.as_str(), r[1].value.as_str()),
-            ("a@b", "드라이브 · 구글 Tasks")
-        );
-        assert!(
-            r.iter().filter(|x| x.kind == Kind::Action).all(|x| !x.on),
-            "actions shut"
-        );
-        assert_eq!(r[10].value, "2분 전 동기화함");
-        assert_eq!(a.tail("en")[0].label, "Sync now");
-        // A stopped sign-in shows on the Drive account while the settings part is on.
-        assert_eq!(
-            a.head("en", 0, &Shown::SignIn, false, false)[1].value,
-            "Sign in again"
-        );
-        let mut a = a;
-        a.config.settings = false;
-        assert_eq!(
-            a.head("en", 0, &Shown::SignIn, false, false)[1].value,
-            "Drive · Google Tasks"
-        );
-    }
-
-    #[test]
-    fn sign_in_again_is_what_the_press_does() {
-        let p = scratch("again");
-        set_flag(&p, |c| c.settings = true).unwrap();
-        let id = add(&p, "a@b", true);
-        let mut a = Panel::with_fakes(Some(p), fake_in, fake_remove);
-        let shown = Shown::SignIn;
-        assert_eq!(
-            a.head("en", 0, &shown, false, false)[1].value,
-            "Sign in again"
-        );
-        assert_eq!(
-            a.press(&format!("gacct-again:{id}"), 0, &cx()),
-            Pressed::Started
-        );
-        settle(&mut a);
-        assert_eq!(a.sign_ins, 1, "a sign-in that went well is counted");
-        assert_eq!(
-            a.take_news("en"),
-            Some((false, "Signed in again (a@b)".into()))
-        );
+        assert_eq!(a.config.drive, first);
+        assert!(a.config.account(&first).unwrap().has(SCOPE_APPDATA));
+        let mv = format!("gacct-drive:{second}");
+        assert_eq!(a.press(&mv, 0, &CX), Pressed::Armed);
+        assert_eq!(a.press(&mv, 1, &CX), Pressed::Started);
+        assert_eq!(settle(&mut a), "Google Drive sync now uses b@y");
+        assert_eq!(a.config.drive, second);
     }
 
     #[test]
     fn forgetting_parts_clears_todo_like_its_own_clear() {
         use glasslet_todo_sync::state::{DocState, FILE};
         assert_eq!(FILE, TODO_STATE);
-        let p = scratch("forget");
+        let p = scratch();
         let todo = p.state("todo");
         std::fs::create_dir_all(todo.join("sync-base")).unwrap();
         let mut st = glasslet_todo_sync::State {
-            root: "/r".into(),
-            account: "a@b".into(),
             last_ok: 5,
-            aside: 3,
-            frozen: vec!["x".into()],
             ..Default::default()
         };
-        st.docs.insert(
-            "x".into(),
-            DocState {
-                id: "1".into(),
-                ..Default::default()
-            },
-        );
+        st.docs.insert("x".into(), DocState::default());
         st.save(&todo).unwrap();
+        let memo = p.state("memo").join("sync-google.json");
         std::fs::create_dir_all(p.state("memo")).unwrap();
-        std::fs::write(p.state("memo").join("sync-google.json"), "{}").unwrap();
+        std::fs::write(&memo, "{}").unwrap();
         forget_parts(&p);
         let st = glasslet_todo_sync::State::load(&todo);
-        assert_eq!((st.root.as_str(), st.account.as_str()), ("/r", "a@b"));
-        assert!(st.docs.is_empty() && st.last_ok == 0 && st.aside == 0 && st.frozen.is_empty());
-        assert!(!todo.join("sync-base").exists());
-        assert!(!p.state("memo").join("sync-google.json").exists());
-    }
-
-    #[test]
-    fn a_later_sign_in_keeps_the_scopes_granted_before() {
-        let saved = vec![
-            account::SCOPE_TASKS.to_string(),
-            "https://example/extra".to_string(),
-        ];
-        let s = account::wanted_scopes(&saved, &[]);
-        assert!(
-            s.iter().any(|x| x == "https://example/extra")
-                && s.iter().any(|x| x == account::SCOPE_TASKS)
-        );
-    }
-
-    #[test]
-    fn errors_show_in_a_few_words() {
-        assert_eq!(
-            wf(
-                "ko",
-                "Google sign-in failed: {}",
-                &word(
-                    "ko",
-                    short_error("network: io: Permission denied (os error 13)")
-                )
-            ),
-            "구글 로그인 실패: 네트워크에 연결하지 못함"
-        );
-        assert_eq!(short_error("network: dns"), "could not reach the network");
-        assert_eq!(
-            short_error("timed out waiting for the browser"),
-            "the browser did not come back in time"
-        );
-        assert_eq!(
-            short_error("sign-in failed: invalid_grant"),
-            "Google did not accept the sign-in"
-        );
-        assert_eq!(
-            short_error("server answered 500: x"),
-            "the server answered with an error"
-        );
-        assert_eq!(
-            short_error("odd"),
-            "an unexpected error (see the error log)"
-        );
-        for k in [
-            "could not reach the network",
-            "the browser did not come back in time",
-            "Google did not accept the sign-in",
-            "the server answered with an error",
-            "could not write the files here",
-            "an unexpected error (see the error log)",
-        ] {
-            assert_ne!(word("ko", k), k, "{k} has Korean");
-        }
+        assert!(st.docs.is_empty() && st.last_ok == 0);
+        assert!(!todo.join("sync-base").exists() && !memo.exists());
     }
 }

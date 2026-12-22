@@ -205,60 +205,23 @@ impl Now for FixedNow {
 mod tests {
     use super::*;
 
-    fn d(s: &str) -> Date {
-        Date::parse(s).unwrap()
-    }
-
     #[test]
-    fn dues_read_and_write() {
-        assert_eq!(Due::parse("2026-12-24"), Some(Due::day(d("2026-12-24"))));
-        assert_eq!(
-            Due::parse("2026-12-24T14:00"),
-            Some(Due::at(d("2026-12-24"), 14, 0))
-        );
-        assert_eq!(
-            Due::parse("2026-12-24T14:00:00"),
-            Some(Due::at(d("2026-12-24"), 14, 0))
-        );
-        assert_eq!(Due::parse("2026-12-24T24:00"), None);
-        assert_eq!(Due::parse("2026-12-24 14:00"), None);
-        assert_eq!(Due::at(d("2026-12-24"), 9, 5).text(), "2026-12-24T09:05");
-        // The occurrence id splits back (CONTRACT §2).
-        for due in [Due::day(d("2026-12-24")), Due::at(d("2026-12-24"), 14, 0)] {
-            let s = format!("01JFQ3K8ZC4T9V6S2N1M7P0XYZ@{due}");
-            let (id, occ) = glasslet_shell::id::split(&s);
-            assert_eq!(id, "01JFQ3K8ZC4T9V6S2N1M7P0XYZ");
-            assert_eq!(occ.and_then(Due::parse), Some(due));
+    fn dues_read_and_write_and_follow_the_zone() {
+        for bad in ["2026-12-24T24:00", "2026-12-24 14:00", "next week"] {
+            assert_eq!(Due::parse(bad), None);
         }
-    }
-
-    #[test]
-    fn json_and_zones() {
         let seoul = Zone::named("Asia/Seoul").unwrap();
-        let due = Due::at(d("2026-12-24"), 14, 0);
-        assert_eq!(due.json(&seoul), json!("2026-12-24T14:00:00+09:00"));
-        assert_eq!(Due::day(d("2026-12-24")).json(&seoul), json!("2026-12-24"));
+        let ny = Zone::named("America/New_York").unwrap();
+        let due = Due::parse("2026-12-24T09:05:00").unwrap();
+        assert_eq!(due.text(), "2026-12-24T09:05");
+        assert_eq!(due.json(&seoul), json!("2026-12-24T09:05:00+09:00"));
         // The same floating due is another instant in another zone.
-        let ny = Zone::named("America/New_York").unwrap();
         assert_eq!(due.start_ms(&ny) - due.start_ms(&seoul), 14 * 3_600_000);
-        assert_eq!(end_exclusive(d("2026-12-31")), d("2027-01-01"));
-    }
-
-    #[test]
-    fn dst_gap_and_overlap() {
-        let ny = Zone::named("America/New_York").unwrap();
-        // 2026-03-08 02:30 does not exist: forward to 03:30 EDT.
-        let gap = Due::at(d("2026-03-08"), 2, 30).start_ms(&ny);
-        assert_eq!(
-            ny.civil(gap),
-            Civil {
-                date: d("2026-03-08"),
-                h: 3,
-                m: 30
-            }
-        );
-        // 2026-11-01 01:30 happens twice: the earlier (EDT, -04:00).
-        let twice = Due::at(d("2026-11-01"), 1, 30).start_ms(&ny);
+        // 2026-03-08 02:30 does not exist there: forward to 03:30 EDT.
+        let gap = Due::parse("2026-03-08T02:30").unwrap().start_ms(&ny);
+        assert_eq!(ny.rfc3339(gap), "2026-03-08T03:30:00-04:00");
+        // 2026-11-01 01:30 happens twice there: the earlier (EDT, -04:00).
+        let twice = Due::parse("2026-11-01T01:30").unwrap().start_ms(&ny);
         assert_eq!(ny.rfc3339(twice), "2026-11-01T01:30:00-04:00");
     }
 }

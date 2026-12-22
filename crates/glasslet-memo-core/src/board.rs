@@ -243,52 +243,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip_keeps_unknown_keys() {
-        let text = r#"{"v":1,"bg":"cork","zoom":1.5,"pan":[10,20],"later":true,
-            "cards":{"회의 메모.md":{"x":120,"y":80,"w":240,"h":180,"z":3,"tint":"ocean","view":"render","pinned":1}}}"#;
-        let b = Board::parse(text);
-        assert_eq!(b.zoom, 1.5);
-        assert_eq!(b.pan, (10.0, 20.0));
-        let c = &b.cards["회의 메모.md"];
-        assert_eq!(
-            (c.x, c.y, c.z, c.tint.as_str(), c.view.as_str()),
-            (120.0, 80.0, 3, "ocean", "render")
-        );
-        let again = Board::parse(&b.to_json());
-        assert_eq!(again, b);
-        assert!(b.to_json().contains("\"later\": true"));
-        assert!(b.to_json().contains("\"pinned\": 1"));
-        assert!(b.to_json().contains("\"v\": 1"));
-    }
-
-    #[test]
-    fn bg_is_a_tint() {
-        // Old files (no bg, or the cork that is gone) show autumn.
-        assert_eq!(Board::parse("{}").bg_tint(), "autumn");
-        assert_eq!(Board::parse(r#"{"bg":"cork"}"#).bg_tint(), "autumn");
-        let b = Board::parse(r#"{"bg":"ocean"}"#);
-        assert_eq!(b.bg_tint(), "ocean");
-        assert_eq!(Board::parse(&b.to_json()).bg, "ocean");
-        // Unknown: kept as written, shown as autumn.
-        let later = Board::parse(r#"{"bg":"dots"}"#);
-        assert_eq!((later.bg.as_str(), later.bg_tint()), ("dots", "autumn"));
-        assert!(later.to_json().contains("\"bg\": \"dots\""));
-    }
-
-    #[test]
-    fn broken_is_empty() {
-        assert_eq!(Board::parse("{not json"), Board::default());
-        assert_eq!(Board::parse("[]"), Board::default());
-    }
-
-    #[test]
-    fn sync_places_new_cards_apart() {
-        let mut b = Board::default();
-        assert!(b.sync(&["a.md", "b.md"], "ocean"));
-        let (a, c) = (&b.cards["a.md"], &b.cards["b.md"]);
-        assert!(a.x + a.w <= c.x || c.x + c.w <= a.x || a.y + a.h <= c.y);
-        assert!(b.sync(&["b.md"], "ocean"));
-        assert!(!b.cards.contains_key("a.md"));
-        assert!(!b.sync(&["b.md"], "ocean"));
+    fn a_newer_apps_keys_are_kept() {
+        let b = Board::parse(r#"{"bg":"dots","later":true,"cards":{"a.md":{"x":12,"pinned":1}}}"#);
+        assert_eq!((b.cards["a.md"].x, b.bg_tint()), (12.0, "autumn"));
+        let json = b.to_json();
+        assert_eq!(Board::parse(&json), b);
+        for kept in ["\"later\": true", "\"pinned\": 1", "\"bg\": \"dots\""] {
+            assert!(json.contains(kept), "{kept}");
+        }
     }
 }

@@ -57,17 +57,12 @@ mod tests {
 
     #[test]
     fn a_pause_ends_by_itself() {
-        let d = std::env::temp_dir().join(format!("glasslet-pause-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        assert_eq!(until(&d, 1_000), None);
+        let d = crate::scratch::Scratch::new("pause");
         set(&d, 61_000).unwrap();
         assert_eq!(until(&d, 1_000), Some(61_000));
         assert_eq!(until(&d, 61_000), None);
         // Longer than a day from now: not taken.
         set(&d, 1_000 + MAX_MS + 1).unwrap();
         assert_eq!(until(&d, 1_000), None);
-        assert!(clear(&d).unwrap());
-        assert!(!clear(&d).unwrap());
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

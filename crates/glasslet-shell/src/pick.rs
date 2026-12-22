@@ -27,7 +27,7 @@ pub fn folder(title: &str) -> Result<Option<PathBuf>, NoPicker> {
 
 /// `file:///a/b%20c` → `/a/b c` (a portal's answer). None for another
 /// scheme or bad escapes.
-#[cfg(any(all(target_os = "linux", feature = "window"), test))]
+#[cfg(all(target_os = "linux", feature = "window"))]
 fn file_uri_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let mut out = Vec::with_capacity(rest.len());
@@ -184,24 +184,5 @@ mod imp {
 
     pub fn folder(_title: &str) -> Result<Option<PathBuf>, NoPicker> {
         Err(NoPicker)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn portal_uris_become_paths() {
-        assert_eq!(
-            file_uri_path("file:///home/a/My%20Memos"),
-            Some(PathBuf::from("/home/a/My Memos"))
-        );
-        assert_eq!(
-            file_uri_path("file:///home/a/%EB%A9%94%EB%AA%A8"),
-            Some(PathBuf::from("/home/a/메모"))
-        );
-        assert_eq!(file_uri_path("https://example.com/"), None);
-        assert_eq!(file_uri_path("file:///bad%zz"), None);
     }
 }

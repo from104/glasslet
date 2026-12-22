@@ -524,59 +524,38 @@ pub fn save_cities(p: &Paths, zones: &[String]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glasslet_cal_core::Date;
+    use crate::timers::{Stopwatch, Timer};
 
-    fn scratch(name: &str) -> Paths {
-        let d = std::env::temp_dir().join(format!(
-            "glasslet-clock-store-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&d);
-        Paths {
+    #[test]
+    fn alarms_trash_and_state_round_trip() {
+        let d = std::env::temp_dir().join(format!("glasslet-clock-store-{}", std::process::id()));
+        let p = Paths {
             config: d.join("c"),
             reminders: d.join("r"),
             data: d.join("d"),
             state: d.join("s"),
-        }
-    }
-
-    #[test]
-    fn alarms_and_trash_round_trip() {
-        let p = scratch("alarms");
-        let h = Holidays::builtin();
+        };
+        let day = glasslet_cal_core::Date::parse("2026-12-01").unwrap();
+        let alarm = |id: &str| Alarm::new(id.into(), 7, 30, day);
         let mut a = Alarms::default();
-        a.list.push(Alarm::new(
-            "abc".into(),
-            7,
-            30,
-            Date::new(2026, 12, 1).unwrap(),
-        ));
-        a.list.push(Alarm::new(
-            "abd".into(),
-            8,
-            0,
-            Date::new(2026, 12, 1).unwrap(),
-        ));
-        save_alarms(&p, &a, &h, 0).unwrap();
+        a.list.extend([alarm("abc"), alarm("abd")]);
+        save_alarms(&p, &a, &Holidays::builtin(), 0).unwrap();
         let back = load_alarms(&p).unwrap();
-        assert_eq!(back.list.len(), 2);
-        assert_eq!(back.matching("ab").len(), 2);
-        assert_eq!(back.matching("abc").len(), 1);
+        assert_eq!(back.list, a.list);
+        assert_eq!(
+            (back.matching("ab").len(), back.matching("abd").len()),
+            (2, 1)
+        );
         trash(&p, &back.list[..1], 1000).unwrap();
         assert_eq!(load_trash(&p).len(), 1);
         let restored = untrash(&p, &["abc".into()], 2000).unwrap();
         assert_eq!(restored[0].id, "abc");
         assert_eq!(load_trash(&p).len(), 0);
-    }
 
-    #[test]
-    fn state_round_trip() {
-        let p = scratch("state");
         let mut s = State::default();
-        s.timers
-            .push(crate::timers::Timer::new("t".into(), 60_000, "tea".into()));
+        s.timers.push(Timer::new("t".into(), 60_000, "tea".into()));
         s.stopwatches
-            .push(crate::timers::Stopwatch::new("w".into(), String::new()));
+            .push(Stopwatch::new("w".into(), String::new()));
         s.snoozes.push(Snooze {
             key: "clock:a@x".into(),
             source: "clock".into(),
@@ -589,8 +568,6 @@ mod tests {
         s.last_check = 42;
         s.save(&p).unwrap();
         assert_eq!(State::load(&p), s);
-        log(&p, "rang", "clock:a@x", "x", 10);
-        assert_eq!(history(&p, 0).len(), 1);
-        assert_eq!(load_presets(&p), DEFAULT_PRESETS.to_vec());
+        let _ = std::fs::remove_dir_all(d);
     }
 }

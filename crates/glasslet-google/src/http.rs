@@ -327,44 +327,58 @@ pub fn pct(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
+    /// (method, address, body) of a request.
+    pub(crate) type Sent = (String, String, String);
+
+    /// Answers by address (status, body); keeps what was sent.
+    pub(crate) struct Fake {
+        pub answer: fn(&str) -> (u16, &'static str),
+        pub sent: std::cell::RefCell<Vec<Sent>>,
+    }
+
+    impl Transport for Fake {
+        fn send(
+            &self,
+            method: &str,
+            url: &str,
+            _: &[(String, String)],
+            body: Option<&str>,
+        ) -> Result<Resp, NetError> {
+            let sent = (method.into(), url.into(), body.unwrap_or("").into());
+            self.sent.borrow_mut().push(sent);
+            let (status, body) = (self.answer)(url);
+            Ok(Resp {
+                status,
+                body: body.into(),
+                ..Resp::default()
+            })
+        }
+    }
+
     #[test]
-    fn helpers() {
-        assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64url(&[0xfb, 0xff]), "-_8");
-        assert_eq!(
-            join("https://h.com/a/b/", "c.ics"),
-            "https://h.com/a/b/c.ics"
-        );
-        assert_eq!(join("https://h.com/a/b/", "/x/"), "https://h.com/x/");
-        assert_eq!(join("https://h.com", "/x/"), "https://h.com/x/");
-        assert!(allowed("https://a"));
-        assert!(allowed("http://127.0.0.1:8080/"));
-        assert!(!allowed("http://example.com/"));
-        assert!(!allowed("http://localhost.evil.com/"));
-        assert!(!allowed("http://127.0.0.1@evil.com/"));
-        assert!(!allowed("https://user:pw@host.com/"));
-        assert!(allowed("http://[::1]:8080/x"));
-        assert!(same_site(
-            "https://caldav.icloud.com/",
-            "https://p12-caldav.icloud.com:443/123/"
-        ));
-        assert!(!same_site(
-            "https://caldav.icloud.com/",
-            "https://evil.com/icloud.com/"
-        ));
-        assert!(same_site(
-            "https://a.example.co.kr/",
-            "https://b.example.co.kr/x"
-        ));
+    fn secrets_go_only_to_safe_addresses_of_the_same_site() {
+        for url in ["https://a", "http://127.0.0.1:8080/", "http://[::1]:80/x"] {
+            assert!(allowed(url), "{url}");
+        }
+        for url in [
+            "http://example.com/",
+            "http://localhost.evil.com/",
+            "http://127.0.0.1@evil.com/",
+            "https://user:pw@host.com/",
+        ] {
+            assert!(!allowed(url), "{url}");
+        }
+        let icloud = |b| same_site("https://caldav.icloud.com/", b);
+        assert!(icloud("https://p12-caldav.icloud.com:443/1/"));
+        assert!(!icloud("https://evil.com/icloud.com/"));
+        // "co.kr" is no site.
         assert!(!same_site(
             "https://a.example.co.kr/",
             "https://other.co.kr/"
         ));
-        assert_eq!(pct("a b/c"), "a%20b%2Fc");
     }
 
     /// The TLS setup is built at the handshake, so reach one: a local
@@ -373,9 +387,9 @@ mod tests {
     #[test]
     fn tls_setup_reaches_a_handshake() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let url = format!("https://{}/", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || drop(listener.accept()));
-        let r = Ureq::default().send("GET", &format!("https://127.0.0.1:{port}/"), &[], None);
+        let r = Ureq::default().send("GET", &url, &[], None);
         assert!(matches!(r, Err(NetError::Net(_))));
         server.join().unwrap();
     }

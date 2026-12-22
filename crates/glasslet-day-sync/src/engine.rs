@@ -675,457 +675,53 @@ pub fn sync_account(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote::{Changes, RemoteCal, RemoteItem};
-    use glasslet_day_core::store::Roots;
+    use crate::account::{Accounts, Kind};
+    use crate::remote::{RemoteCal, RemoteItem};
+    use crate::test_util::{Here, account, all_day};
     use std::collections::BTreeMap;
 
-    /// An in-memory server: href → (etag, ics); a counter for etags and tokens.
+    const X: &str = "x@google.com";
+    const HREF: &str = "/cal/x.ics";
+
+    /// One server calendar: href → (etag, ics), and when each changed.
     #[derive(Default)]
-    struct Fake {
+    struct Cal {
         items: BTreeMap<String, (String, String)>,
-        n: u32,
-        log: Vec<String>,
-        since: BTreeMap<String, u32>,
         changed: BTreeMap<String, u32>,
         deleted: BTreeMap<String, u32>,
+        n: u32,
+    }
+
+    impl Cal {
+        fn put(&mut self, href: &str, ics: &str) -> String {
+            self.n += 1;
+            let etag = format!("\"{}\"", self.n);
+            self.items.insert(href.into(), (etag.clone(), ics.into()));
+            self.changed.insert(href.into(), self.n);
+            self.deleted.remove(href);
+            etag
+        }
+        fn delete(&mut self, href: &str) {
+            self.n += 1;
+            self.items.remove(href);
+            self.deleted.insert(href.into(), self.n);
+        }
+    }
+
+    /// An in-memory server with Google's rule of one event per iCalUID: a new
+    /// event with an iCalUID another calendar has is refused (403); a move
+    /// works, or fails with `move_error`.
+    #[derive(Default)]
+    struct Fake {
+        cals: BTreeMap<String, Cal>,
+        move_error: Option<RemoteError>,
+        log: Vec<String>,
     }
 
     impl Fake {
-        fn bump(&mut self) -> u32 {
-            self.n += 1;
-            self.n
+        fn cal(&mut self, id: &str) -> &mut Cal {
+            self.cals.entry(id.into()).or_default()
         }
-        fn server_put(&mut self, href: &str, ics: &str) {
-            let n = self.bump();
-            self.items
-                .insert(href.into(), (format!("\"{n}\""), ics.into()));
-            self.changed.insert(href.into(), n);
-        }
-        fn server_delete(&mut self, href: &str) {
-            let n = self.bump();
-            self.items.remove(href);
-            self.deleted.insert(href.into(), n);
-        }
-    }
-
-    fn uid_of(ics: &str) -> String {
-        ics.lines()
-            .find_map(|l| l.trim_end_matches('\r').strip_prefix("UID:"))
-            .unwrap_or("")
-            .to_string()
-    }
-
-    impl Remote for Fake {
-        fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
-            Ok(vec![RemoteCal {
-                id: "cal".into(),
-                name: "Work".into(),
-                color: Some("#3c8ce0".into()),
-                read_only: false,
-            }])
-        }
-        fn changes(&mut self, _cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
-            let tok = self.n;
-            let _ = &self.since;
-            match token.and_then(|t| t.parse::<u32>().ok()) {
-                None => Ok(Changes {
-                    items: self
-                        .items
-                        .iter()
-                        .map(|(h, (e, i))| RemoteItem {
-                            href: h.clone(),
-                            etag: e.clone(),
-                            uid: uid_of(i),
-                            ics: i.clone(),
-                        })
-                        .collect(),
-                    deleted: vec![],
-                    token: Some(tok.to_string()),
-                    full: true,
-                }),
-                Some(t) => Ok(Changes {
-                    items: self
-                        .changed
-                        .iter()
-                        .filter(|(_, n)| **n > t)
-                        .filter_map(|(h, _)| {
-                            self.items.get(h).map(|(e, i)| RemoteItem {
-                                href: h.clone(),
-                                etag: e.clone(),
-                                uid: uid_of(i),
-                                ics: i.clone(),
-                            })
-                        })
-                        .collect(),
-                    deleted: self
-                        .deleted
-                        .iter()
-                        .filter(|(_, n)| **n > t)
-                        .map(|(h, _)| h.clone())
-                        .collect(),
-                    token: Some(tok.to_string()),
-                    full: false,
-                }),
-            }
-        }
-        fn put(
-            &mut self,
-            _cal: &str,
-            href: Option<&str>,
-            etag: Option<&str>,
-            uid: &str,
-            ics: &str,
-        ) -> Result<(String, String), RemoteError> {
-            let href = href.map_or_else(|| format!("/cal/{uid}.ics"), str::to_string);
-            if let (Some(e), Some((cur, _))) = (etag, self.items.get(&href))
-                && e != cur
-            {
-                return Err(RemoteError::Conflict);
-            }
-            self.log.push(format!("put {href}"));
-            self.server_put(&href, ics);
-            Ok((href.clone(), self.items[&href].0.clone()))
-        }
-        fn delete(
-            &mut self,
-            _cal: &str,
-            href: &str,
-            _etag: Option<&str>,
-        ) -> Result<(), RemoteError> {
-            self.log.push(format!("delete {href}"));
-            self.server_delete(href);
-            Ok(())
-        }
-    }
-
-    fn ics(uid: &str, title: &str) -> String {
-        format!(
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART;VALUE=DATE:20261210\r\nDTEND;VALUE=DATE:20261211\r\nX-SERVER-ONLY:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-        )
-    }
-
-    #[test]
-    fn both_ways_and_conflicts() {
-        let base =
-            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
-        let mut store = Store::load(Roots::under(&base));
-        let mut acc = Account {
-            id: "a".into(),
-            kind: crate::account::Kind::CalDav,
-            name: "t".into(),
-            url: String::new(),
-            user: String::new(),
-            calendars: vec![],
-            on: true,
-            ignored: vec![],
-            email: String::new(),
-            suite: String::new(),
-        };
-        let mut state = State::default();
-        let mut srv = Fake::default();
-        srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
-        // 1. First sync: the calendar is linked and the event comes down as it is.
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.new_calendars, r.pulled, r.errors.len()), (1, 1, 0));
-        assert_eq!(store.text_of("s1").unwrap(), ics("s1", "From server"));
-        assert_eq!(store.cal(&acc.calendars[0].local).unwrap().tint, "ocean");
-        // 2. A local event goes up; a local edit goes up with the server's etag.
-        let local = acc.calendars[0].local.clone();
-        let uid = store
-            .create(
-                &local,
-                glasslet_day_core::Event::new(
-                    "",
-                    "Mine",
-                    glasslet_day_core::Moment::Day(glasslet_cal_core::Date {
-                        y: 2026,
-                        m: 12,
-                        d: 11,
-                    }),
-                    glasslet_day_core::Moment::Day(glasslet_cal_core::Date {
-                        y: 2026,
-                        m: 12,
-                        d: 12,
-                    }),
-                    glasslet_day_core::Zone::Floating,
-                ),
-                0,
-            )
-            .unwrap();
-        store
-            .modify("s1", 0, |e| e.title = "Edited here".into())
-            .unwrap();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pushed, r.errors.len()), (2, 0));
-        assert!(srv.items["/cal/s1.ics"].1.contains("Edited here"));
-        assert!(srv.items["/cal/s1.ics"].1.contains("X-SERVER-ONLY:keep me"));
-        assert!(srv.items.contains_key(&format!("/cal/{uid}.ics")));
-        // 3. Nothing changed: nothing sent.
-        srv.log.clear();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pulled, r.pushed), (0, 0));
-        assert_eq!(srv.log, [] as [std::string::String; 0]);
-        // 4. Both sides change one event: the server's in place, ours kept as a conflict copy.
-        srv.server_put("/cal/s1.ics", &ics("s1", "Server again"));
-        store
-            .modify("s1", 0, |e| e.title = "Here again".into())
-            .unwrap();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!(r.conflicts, 1);
-        assert!(store.conflicts.iter().any(|c| c.uid == "s1"));
-        assert!(
-            store.text_of("s1").unwrap().contains("Server again"),
-            "the server's copy is the one shown"
-        );
-        // ... and the next sync sends nothing back.
-        srv.log.clear();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pushed, r.pulled), (0, 0));
-        assert!(srv.log.is_empty(), "{:?}", srv.log);
-        // 5. Deleted on the server → to the trash here; deleted here → deleted there.
-        srv.server_delete(&format!("/cal/{uid}.ics"));
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!(r.removed_here, 1);
-        assert!(store.item(&uid).is_none());
-        let _ = std::fs::remove_dir_all(base);
-    }
-
-    /// The same server calendar linked by two accounts: each gets its own
-    /// copy, and neither deletes anything there.
-    #[test]
-    fn linked_twice_deletes_nothing() {
-        let base =
-            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
-        let mut store = Store::load(Roots::under(&base));
-        let mk = |id: &str| Account {
-            id: id.into(),
-            kind: crate::account::Kind::CalDav,
-            name: id.into(),
-            url: String::new(),
-            user: String::new(),
-            calendars: vec![],
-            on: true,
-            ignored: vec![],
-            email: String::new(),
-            suite: String::new(),
-        };
-        let (mut a1, mut a2) = (mk("a1"), mk("a2"));
-        let (mut s1, mut s2) = (State::default(), State::default());
-        let mut srv = Fake::default();
-        srv.server_put("/cal/s1.ics", &ics("s1", "From server"));
-        sync_account(&mut store, &mut a1, &mut srv, &mut s1, 0);
-        let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert_eq!((r.pulled, r.errors.len()), (1, 0), "{:?}", r.errors);
-        assert_eq!(
-            store.items.iter().filter(|i| i.event.uid == "s1").count(),
-            2
-        );
-        sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert!(
-            !srv.log.iter().any(|l| l.starts_with("delete")),
-            "{:?}",
-            srv.log
-        );
-        assert!(srv.items.contains_key("/cal/s1.ics"));
-        // A calendar removed here is not made again, and nothing goes from the server.
-        let local = a2.calendars[0].local.clone();
-        store.cal_remove(&local, 0).unwrap();
-        srv.log.clear();
-        let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert_eq!(r.new_calendars, 0);
-        assert!(a2.calendars.is_empty() && a2.ignored == vec!["cal".to_string()]);
-        let r = sync_account(&mut store, &mut a2, &mut srv, &mut s2, 0);
-        assert_eq!(r.new_calendars, 0);
-        assert_eq!(srv.log, [] as [std::string::String; 0]);
-        let _ = std::fs::remove_dir_all(base);
-    }
-
-    /// Several server calendars, each a [`Fake`].
-    #[derive(Default)]
-    struct Multi {
-        cals: BTreeMap<String, Fake>,
-    }
-
-    impl Remote for Multi {
-        fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
-            Ok(self
-                .cals
-                .keys()
-                .map(|id| RemoteCal {
-                    id: id.clone(),
-                    name: id.clone(),
-                    color: None,
-                    read_only: false,
-                })
-                .collect())
-        }
-        fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
-            self.cals
-                .get_mut(cal)
-                .ok_or(RemoteError::Gone)?
-                .changes(cal, token)
-        }
-        fn put(
-            &mut self,
-            cal: &str,
-            href: Option<&str>,
-            etag: Option<&str>,
-            uid: &str,
-            ics: &str,
-        ) -> Result<(String, String), RemoteError> {
-            self.cals
-                .get_mut(cal)
-                .ok_or(RemoteError::Gone)?
-                .put(cal, href, etag, uid, ics)
-        }
-        fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
-            self.cals
-                .get_mut(cal)
-                .ok_or(RemoteError::Gone)?
-                .delete(cal, href, etag)
-        }
-    }
-
-    fn account(id: &str) -> Account {
-        Account {
-            id: id.into(),
-            kind: crate::account::Kind::CalDav,
-            name: id.into(),
-            url: String::new(),
-            user: String::new(),
-            calendars: vec![],
-            on: true,
-            ignored: vec![],
-            email: String::new(),
-            suite: String::new(),
-        }
-    }
-
-    /// One account, the same event (one iCalUID) in two of its calendars,
-    /// as Google does for an invitation: both come down with no error, and
-    /// a change or deletion of one copy leaves the other alone.
-    fn local_of(acc: &Account, remote: &str) -> String {
-        acc.calendars
-            .iter()
-            .find(|l| l.remote == remote)
-            .unwrap()
-            .local
-            .clone()
-    }
-
-    #[test]
-    fn same_uid_in_two_calendars() {
-        let base =
-            std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
-        let mut store = Store::load(Roots::under(&base));
-        let mut acc = account("a");
-        let mut state = State::default();
-        let mut srv = Multi::default();
-        for (c, t) in [("home", "Party (home)"), ("work", "Party (work)")] {
-            let mut f = Fake::default();
-            f.server_put("/cal/x.ics", &ics("x@google.com", t));
-            srv.cals.insert(c.into(), f);
-        }
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.new_calendars, r.pulled), (2, 2));
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(state.last_error, "");
-        let local = local_of;
-        let (home, work) = (local(&acc, "home"), local(&acc, "work"));
-        assert_eq!(
-            store.conflicts,
-            [] as [glasslet_day_core::store::Conflict; 0]
-        );
-        let text = |s: &Store, c: &str| s.text_of(&key(c, "x@google.com")).unwrap();
-        assert!(text(&store, &home).contains("Party (home)"));
-        assert!(text(&store, &work).contains("Party (work)"));
-        // A bare UID names no single copy for a change.
-        assert!(matches!(
-            store.edit(
-                "x@google.com",
-                Scope::All,
-                &glasslet_day_core::store::Change::default(),
-                0
-            ),
-            Err(glasslet_day_core::store::WriteError::Ambiguous(_))
-        ));
-        // Nothing changed: nothing sent, still no error.
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pulled, r.pushed, r.errors.len()), (0, 0, 0));
-        // An edit here of the work copy goes to work only.
-        let home_file =
-            std::fs::read(&store.item(&key(&home, "x@google.com")).unwrap().file).unwrap();
-        store
-            .modify(&key(&work, "x@google.com"), 0, |e| {
-                e.title = "Edited".into();
-            })
-            .unwrap();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pushed, r.errors.len()), (1, 0), "{:?}", r.errors);
-        assert!(srv.cals["work"].items["/cal/x.ics"].1.contains("Edited"));
-        assert!(
-            srv.cals["home"].items["/cal/x.ics"]
-                .1
-                .contains("Party (home)")
-        );
-        assert_eq!(
-            std::fs::read(&store.item(&key(&home, "x@google.com")).unwrap().file).unwrap(),
-            home_file,
-            "the home copy's file is untouched"
-        );
-        // A server change to home comes to home only.
-        srv.cals
-            .get_mut("home")
-            .unwrap()
-            .server_put("/cal/x.ics", &ics("x@google.com", "Moved (home)"));
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.pulled, r.errors.len()), (1, 0));
-        assert!(text(&store, &home).contains("Moved (home)"));
-        assert!(text(&store, &work).contains("Edited"));
-        // Deleted on the server's home: only the home copy goes to the trash.
-        srv.cals
-            .get_mut("home")
-            .unwrap()
-            .server_delete("/cal/x.ics");
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.removed_here, r.errors.len()), (1, 0));
-        assert!(store.item(&key(&home, "x@google.com")).is_none());
-        assert!(text(&store, &work).contains("Edited"));
-        // Deleted here from work: deleted on the server's work only.
-        srv.cals
-            .get_mut("home")
-            .unwrap()
-            .server_put("/cal/x.ics", &ics("x@google.com", "Back"));
-        sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        store
-            .remove(&key(&work, "x@google.com"), Scope::All, 0)
-            .unwrap();
-        let r = sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        assert_eq!((r.removed_there, r.errors.len()), (1, 0), "{:?}", r.errors);
-        assert!(!srv.cals["work"].items.contains_key("/cal/x.ics"));
-        assert!(srv.cals["home"].items.contains_key("/cal/x.ics"));
-        assert!(text(&store, &home).contains("Back"));
-        // Moving a copy into a calendar that holds that UID is refused.
-        let mut f = Fake::default();
-        f.server_put("/cal/x.ics", &ics("x@google.com", "Third"));
-        srv.cals.insert("other".into(), f);
-        sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-        let other = local(&acc, "other");
-        assert!(matches!(
-            store.move_to_cal(&key(&other, "x@google.com"), &home, 0),
-            Err(glasslet_day_core::store::WriteError::Usage(_))
-        ));
-        let _ = std::fs::remove_dir_all(base);
-    }
-
-    /// Google's rule over [`Multi`]: one event per iCalUID, so a new event
-    /// with an iCalUID another calendar has is refused (403); a move works,
-    /// or fails with `move_error`.
-    #[derive(Default)]
-    struct OneUid {
-        srv: Multi,
-        move_error: Option<RemoteError>,
-        log: Vec<String>,
     }
 
     fn refused() -> RemoteError {
@@ -1135,12 +731,44 @@ mod tests {
         ))
     }
 
-    impl Remote for OneUid {
+    fn uid_of(ics: &str) -> String {
+        let uid = ics.lines().find_map(|l| l.strip_prefix("UID:"));
+        uid.unwrap_or_default().to_string()
+    }
+
+    impl Remote for Fake {
         fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError> {
-            self.srv.calendars()
+            let cal = |id: &String| RemoteCal {
+                id: id.clone(),
+                name: id.clone(),
+                color: Some("#e05c9a".into()),
+                read_only: false,
+            };
+            Ok(self.cals.keys().map(cal).collect())
         }
         fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError> {
-            self.srv.changes(cal, token)
+            let c = self.cal(cal);
+            let since: u32 = token.map_or(0, |t| t.parse().unwrap());
+            let new = |m: &BTreeMap<String, u32>| -> Vec<String> {
+                let hrefs = m.iter().filter(|(_, n)| **n > since);
+                hrefs.map(|(h, _)| h.clone()).collect()
+            };
+            let item = |href: String| {
+                let (etag, ics) = c.items.get(&href)?.clone();
+                let uid = uid_of(&ics);
+                Some(RemoteItem {
+                    href,
+                    etag,
+                    uid,
+                    ics,
+                })
+            };
+            Ok(Changes {
+                items: new(&c.changed).into_iter().filter_map(item).collect(),
+                deleted: token.map_or_else(Vec::new, |_| new(&c.deleted)),
+                token: Some(c.n.to_string()),
+                full: token.is_none(),
+            })
         }
         fn put(
             &mut self,
@@ -1151,19 +779,24 @@ mod tests {
             ics: &str,
         ) -> Result<(String, String), RemoteError> {
             self.log.push(format!("put {cal}"));
-            let elsewhere = self
-                .srv
-                .cals
-                .iter()
-                .any(|(c, f)| c != cal && f.items.values().any(|(_, i)| uid_of(i) == uid));
-            if href.is_none() && elsewhere {
+            let has = |c: &Cal| c.items.values().any(|(_, i)| uid_of(i) == uid);
+            if href.is_none() && self.cals.iter().any(|(id, c)| id != cal && has(c)) {
                 return Err(refused());
             }
-            self.srv.put(cal, href, etag, uid, ics)
+            let href = href.map_or_else(|| format!("/cal/{uid}.ics"), str::to_string);
+            let c = self.cal(cal);
+            if let (Some(e), Some((now, _))) = (etag, c.items.get(&href))
+                && e != now
+            {
+                return Err(RemoteError::Conflict);
+            }
+            let etag = c.put(&href, ics);
+            Ok((href, etag))
         }
-        fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError> {
+        fn delete(&mut self, cal: &str, href: &str, _: Option<&str>) -> Result<(), RemoteError> {
             self.log.push(format!("delete {cal}"));
-            self.srv.delete(cal, href, etag)
+            self.cal(cal).delete(href);
+            Ok(())
         }
         fn move_to(
             &mut self,
@@ -1177,107 +810,190 @@ mod tests {
             if let Some(e) = &self.move_error {
                 return Err(e.clone());
             }
-            let f = self.srv.cals.get_mut(from).ok_or(RemoteError::Gone)?;
-            let (tag, ics) = f.items.get(href).cloned().ok_or(RemoteError::Gone)?;
-            f.server_delete(href);
-            let t = self.srv.cals.get_mut(to).ok_or(RemoteError::Gone)?;
-            t.server_put(href, &ics);
-            let now = if tag == etag {
-                t.items[href].0.clone()
-            } else {
-                String::new()
-            };
+            let item = self.cal(from).items.get(href).cloned();
+            let (was, ics) = item.ok_or(RemoteError::Gone)?;
+            self.cal(from).delete(href);
+            let now = self.cal(to).put(href, &ics);
+            let now = if was == etag { now } else { String::new() };
             Ok(Some((href.to_string(), now)))
         }
     }
 
-    /// Two calendars, "room" with one event and "team", synced once.
-    struct Two {
-        base: std::path::PathBuf,
-        store: Store,
-        acc: Account,
-        state: State,
-        srv: OneUid,
-        room: String,
-        team: String,
+    fn ics(uid: &str, title: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:{title}\r\nDTSTART;VALUE=DATE:20261210\r\nDTEND;VALUE=DATE:20261211\r\nX-SERVER-ONLY:keep me\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
     }
 
-    const X: &str = "x@google.com";
-    const HREF: &str = "/cal/x.ics";
+    /// Two calendars, "room" with one event and "team", synced once.
+    struct Two {
+        h: Here,
+        srv: Fake,
+    }
 
     impl Two {
         fn new() -> Two {
-            let base =
-                std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
-            let mut store = Store::load(Roots::under(&base));
-            let mut acc = account("a");
-            let mut state = State::default();
-            let mut srv = OneUid::default();
-            let mut room = Fake::default();
-            room.server_put(HREF, &ics(X, "Project"));
-            srv.srv.cals.insert("room".into(), room);
-            srv.srv.cals.insert("team".into(), Fake::default());
-            sync_account(&mut store, &mut acc, &mut srv, &mut state, 0);
-            let local = |c: &str| {
-                let l = acc.calendars.iter().find(|l| l.remote == c).unwrap();
-                l.local.clone()
+            let mut t = Two {
+                h: Here::new(Kind::CalDav),
+                srv: Fake::default(),
             };
-            let (room, team) = (local("room"), local("team"));
-            Two {
-                base,
-                store,
-                acc,
-                state,
-                srv,
-                room,
-                team,
-            }
+            t.server_edit("room", "Project");
+            t.srv.cal("team");
+            let r = t.ok();
+            assert_eq!((r.new_calendars, r.pulled), (2, 1));
+            t
         }
 
         /// Moves the event from room to team here.
         fn moved() -> Two {
             let mut t = Two::new();
-            t.store.move_to_cal(&key(&t.room, X), &t.team, 0).unwrap();
+            let team = t.h.local("team");
+            t.h.store.move_to_cal(&t.key("room"), &team, 0).unwrap();
             t
         }
 
         fn sync(&mut self) -> Report {
             self.srv.log.clear();
-            sync_account(
-                &mut self.store,
-                &mut self.acc,
-                &mut self.srv,
-                &mut self.state,
-                0,
-            )
+            self.h.sync(&mut self.srv)
         }
 
-        fn server_edit(&mut self, cal: &str, title: &str) {
-            let c = self.srv.srv.cals.get_mut(cal).unwrap();
-            c.server_put(HREF, &ics(X, title));
-        }
-
-        fn there(&self, cal: &str) -> Option<&str> {
-            let c = &self.srv.srv.cals[cal];
-            c.items.get(HREF).map(|(_, t)| t.as_str())
-        }
-
-        fn here(&self, cal: &str) -> Option<String> {
-            self.store.text_of(&key(cal, X))
-        }
-
-        fn settled(&mut self) {
+        /// A sync with no error.
+        fn ok(&mut self) -> Report {
             let r = self.sync();
             assert!(r.errors.is_empty(), "{:?}", r.errors);
+            r
+        }
+
+        /// Nothing is left to do: nothing sent, nothing written.
+        fn settled(&mut self) {
+            let r = self.ok();
             assert_eq!((r.pulled, r.pushed, r.conflicts), (0, 0, 0));
             assert!(self.srv.log.is_empty(), "{:?}", self.srv.log);
         }
+
+        fn key(&self, cal: &str) -> String {
+            key(&self.h.local(cal), X)
+        }
+
+        fn server_edit(&mut self, cal: &str, title: &str) {
+            self.srv.cal(cal).put(HREF, &ics(X, title));
+        }
+
+        fn edit(&mut self, cal: &str, title: &str) {
+            let k = self.key(cal);
+            let set = |e: &mut glasslet_day_core::Event| e.title = title.into();
+            self.h.store.modify(&k, 0, set).unwrap();
+        }
+
+        fn there(&self, cal: &str) -> Option<&str> {
+            let item = self.srv.cals[cal].items.get(HREF);
+            item.map(|(_, t)| t.as_str())
+        }
+
+        fn here(&self, cal: &str) -> Option<String> {
+            self.h.store.text_of(&self.key(cal))
+        }
+
+        /// The event's title in room and in team, here.
+        fn titles(&self) -> [Option<String>; 2] {
+            ["room", "team"].map(|c| Some(self.h.store.item(&self.key(c))?.event.title.clone()))
+        }
     }
 
-    impl Drop for Two {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.base);
+    #[test]
+    fn both_ways_and_conflicts() {
+        let mut t = Two::new();
+        let room = t.h.local("room");
+        assert_eq!(t.here("room").unwrap(), ics(X, "Project"));
+        assert_eq!(t.h.store.cal(&room).unwrap().tint, "azalea");
+        // A new event and an edit go up; a line Day does not know stays.
+        let new = all_day("Mine", "2026-12-11");
+        let uid = t.h.store.create(&room, new, 0).unwrap();
+        t.edit("room", "Edited here");
+        assert_eq!(t.ok().pushed, 2);
+        let there = t.there("room").unwrap();
+        assert!(there.contains("Edited here") && there.contains("X-SERVER-ONLY:keep me"));
+        let mine = format!("/cal/{uid}.ics");
+        assert!(t.srv.cals["room"].items.contains_key(&mine));
+        t.settled();
+        // Both sides change one event: the server's in place, ours kept as a
+        // conflict copy, and nothing goes back.
+        t.server_edit("room", "Server again");
+        t.edit("room", "Here again");
+        assert_eq!(t.sync().conflicts, 1);
+        assert!(t.h.store.conflicts.iter().any(|c| c.uid == X));
+        assert!(t.here("room").unwrap().contains("Server again"));
+        t.settled();
+        // Deleted on the server: to the trash here.
+        t.srv.cal("room").delete(&mine);
+        assert_eq!(t.sync().removed_here, 1);
+        assert!(t.h.store.item(&uid).is_none());
+    }
+
+    /// The same server calendar linked by two accounts: each gets its own
+    /// copy, and neither deletes anything there.
+    #[test]
+    fn linked_twice_deletes_nothing() {
+        let mut t = Two::new();
+        t.h.acc = account("a2", Kind::CalDav);
+        t.h.state = State::default();
+        assert_eq!(t.ok().pulled, 1);
+        assert!(t.srv.log.is_empty(), "{:?}", t.srv.log);
+        let copies = t.h.store.items.iter().filter(|i| i.event.uid == X);
+        assert_eq!(copies.count(), 2);
+        t.settled();
+        // A calendar removed here is not made again, and nothing goes from the server.
+        let local = t.h.local("room");
+        t.h.store.cal_remove(&local, 0).unwrap();
+        for _ in 0..2 {
+            assert_eq!(t.ok().new_calendars, 0);
+            assert!(t.srv.log.is_empty(), "{:?}", t.srv.log);
         }
+        assert_eq!(t.h.acc.ignored, ["room"]);
+        assert!(t.h.acc.calendars.iter().all(|l| l.remote == "team"));
+        assert!(t.there("room").is_some());
+        // Kept in the file: lost, they would be linked once more.
+        let list = vec![t.h.acc.clone()];
+        let saved = Accounts { list };
+        saved.save(&t.h.base).unwrap();
+        assert_eq!(Accounts::load(&t.h.base), saved);
+    }
+
+    /// The same event (one iCalUID) in two calendars of an account, as Google
+    /// does for an invitation: both come down with no error, and a change or
+    /// deletion of one copy leaves the other alone.
+    #[test]
+    fn same_uid_in_two_calendars() {
+        let some = |t: &str| Some(t.to_string());
+        let mut t = Two::new();
+        t.server_edit("team", "Party");
+        assert_eq!(t.ok().pulled, 1);
+        assert_eq!(t.titles(), [some("Project"), some("Party")]);
+        assert_eq!(t.h.store.conflicts.len(), 0);
+        t.settled();
+        // An edit here of the team copy goes to team only.
+        let room_file = t.h.store.item(&t.key("room")).unwrap().file.clone();
+        let before = std::fs::read(&room_file).unwrap();
+        t.edit("team", "Edited");
+        assert_eq!(t.ok().pushed, 1);
+        assert!(t.there("team").unwrap().contains("Edited"));
+        assert!(t.there("room").unwrap().contains("Project"));
+        assert_eq!(std::fs::read(&room_file).unwrap(), before);
+        // A server change to room comes to room only.
+        t.server_edit("room", "Moved");
+        assert_eq!(t.ok().pulled, 1);
+        assert_eq!(t.titles(), [some("Moved"), some("Edited")]);
+        // Deleted in the server's room: only the room copy goes to the trash.
+        t.srv.cal("room").delete(HREF);
+        assert_eq!(t.ok().removed_here, 1);
+        assert_eq!(t.titles(), [None, some("Edited")]);
+        // Deleted here from team: deleted in the server's team only.
+        t.server_edit("room", "Back");
+        t.ok();
+        t.h.store.remove(&t.key("team"), Scope::All, 0).unwrap();
+        assert_eq!(t.ok().removed_there, 1);
+        assert!(t.there("team").is_none() && t.there("room").is_some());
+        assert_eq!(t.titles(), [some("Back"), None]);
     }
 
     /// An event moved here to another calendar of the account goes as one
@@ -1286,12 +1002,11 @@ mod tests {
     #[test]
     fn moved_to_another_calendar_is_one_move() {
         let mut t = Two::moved();
-        let r = t.sync();
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        t.ok();
         assert_eq!(t.srv.log, ["move room team"]);
         assert!(t.there("room").is_none() && t.there("team").is_some());
         t.settled();
-        assert!(t.here(&t.room).is_none() && t.here(&t.team).is_some());
+        assert!(t.here("room").is_none() && t.here("team").is_some());
     }
 
     /// A move the server will never do is undone here, said once, and the
@@ -1302,7 +1017,7 @@ mod tests {
         for read_only in [None, Some("room"), Some("team")] {
             let mut t = Two::moved();
             t.srv.move_error = Some(refused());
-            for l in &mut t.acc.calendars {
+            for l in &mut t.h.acc.calendars {
                 l.read_only = Some(l.remote.as_str()) == read_only;
             }
             let r = t.sync();
@@ -1310,7 +1025,7 @@ mod tests {
             assert_eq!(r.kind, Some(ErrorKind::PutBack));
             assert!(t.srv.log.iter().all(|l| l == "move room team"));
             assert!(t.there("room").is_some() && t.there("team").is_none());
-            assert!(t.here(&t.room).is_some() && t.here(&t.team).is_none());
+            assert!(t.here("room").is_some() && t.here("team").is_none());
             t.settled();
         }
     }
@@ -1319,32 +1034,25 @@ mod tests {
     /// made there meanwhile does not bring a second copy. It goes later.
     #[test]
     fn a_failed_move_is_held_and_goes_later() {
-        let reason = |r: &str| {
-            NetError::Status(
-                403,
-                format!(r#"{{"error":{{"errors":[{{"reason":"{r}"}}]}}}}"#),
-            )
-        };
-        for e in [
-            reason("rateLimitExceeded"),
-            reason("insufficientPermissions"),
-            NetError::Status(403, "null".into()),
-            NetError::Status(503, String::new()),
+        let reason = |r: &str| format!(r#"{{"error":{{"errors":[{{"reason":"{r}"}}]}}}}"#);
+        for (status, body) in [
+            (403, reason("rateLimitExceeded")),
+            (403, reason("insufficientPermissions")),
+            (403, "null".into()),
+            (503, String::new()),
         ] {
             let mut t = Two::moved();
-            t.srv.move_error = Some(RemoteError::Net(e));
+            t.srv.move_error = Some(RemoteError::Net(NetError::Status(status, body)));
             for title in ["Changed there", "Changed again"] {
                 t.server_edit("room", title);
                 let r = t.sync();
                 assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
                 assert_eq!(t.srv.log, ["move room team"]);
-                assert!(t.here(&t.room).is_none() && t.here(&t.team).is_some());
+                assert!(t.here("room").is_none() && t.here("team").is_some());
             }
             t.srv.move_error = None;
-            let r = t.sync();
-            assert!(r.errors.is_empty(), "{:?}", r.errors);
-            assert_eq!(r.conflicts, 0);
-            assert!(t.here(&t.team).unwrap().contains("Changed again"));
+            assert_eq!(t.ok().conflicts, 0);
+            assert!(t.here("team").unwrap().contains("Changed again"));
             t.settled();
         }
     }
@@ -1356,16 +1064,14 @@ mod tests {
         for edited in [false, true] {
             let mut t = Two::moved();
             if edited {
-                let mine = t.here(&t.team).unwrap().replace("Project", "Mine");
-                t.store.write_raw(&t.team, &mine, 0).unwrap();
+                t.edit("team", "Mine");
             }
             t.server_edit("room", "Changed there");
-            let r = t.sync();
-            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            let r = t.ok();
             assert_eq!(t.srv.log, ["move room team"]);
             assert_eq!(r.conflicts, usize::from(edited));
             assert!(t.there("team").unwrap().contains("Changed there"));
-            assert!(t.here(&t.team).unwrap().contains("Changed there"));
+            assert!(t.here("team").unwrap().contains("Changed there"));
         }
     }
 
@@ -1373,12 +1079,9 @@ mod tests {
     #[test]
     fn moved_and_edited_here_makes_no_copy() {
         let mut t = Two::moved();
-        let mine = t.here(&t.team).unwrap().replace("Project", "Mine");
-        t.store.write_raw(&t.team, &mine, 0).unwrap();
-        let r = t.sync();
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        t.edit("team", "Mine");
+        assert_eq!(t.ok().conflicts, 0);
         assert_eq!(t.srv.log, ["move room team", "put team"]);
-        assert_eq!(r.conflicts, 0);
         assert!(t.there("team").unwrap().contains("Mine"));
         t.settled();
     }
@@ -1387,35 +1090,27 @@ mod tests {
     #[test]
     fn moved_here_and_deleted_there_is_sent_as_new() {
         let mut t = Two::moved();
-        t.srv.srv.cals.get_mut("room").unwrap().server_delete(HREF);
-        let r = t.sync();
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        t.srv.cal("room").delete(HREF);
+        t.ok();
         assert_eq!(t.srv.log, ["move room team", "put team"]);
-        assert!(t.here(&t.team).is_some());
+        assert!(t.here("team").is_some());
         t.settled();
     }
 
     /// A state written before v2 skipped such events while its token moved
-    /// on: it lists everything once, so they come down.
+    /// on: it lists everything once, so they come down. Later the token stays.
     #[test]
     fn old_state_lists_everything_once() {
-        let dir = std::env::temp_dir().join(format!("glasslet-sync-{}", glasslet_shell::id::new()));
-        std::fs::create_dir_all(dir.join("sync")).unwrap();
-        std::fs::write(
-            State::file(&dir, "a"),
-            r#"{"v":1,"cals":{"c":{"token":"9","items":{}}},"last_ok":0,"last_error":"x"}"#,
-        )
-        .unwrap();
-        let st = State::load(&dir, "a");
-        assert_eq!(st.cals["c"].token, None);
-        st.save(&dir, "a").unwrap();
-        let mut st = State::load(&dir, "a");
-        st.cals.get_mut("c").unwrap().token = Some("10".into());
-        st.save(&dir, "a").unwrap();
-        assert_eq!(
-            State::load(&dir, "a").cals["c"].token.as_deref(),
-            Some("10")
-        );
-        let _ = std::fs::remove_dir_all(dir);
+        let h = Here::new(Kind::CalDav);
+        std::fs::create_dir_all(h.base.join("sync")).unwrap();
+        let old = r#"{"v":1,"cals":{"c":{"token":"9","items":{"u":{"href":"h","etag":"e","hash":"ff"}}}},"last_ok":0,"last_error":"x"}"#;
+        std::fs::write(State::file(&h.base, "a"), old).unwrap();
+        let mut st = State::load(&h.base, "a");
+        let c = st.cals.get_mut("c").unwrap();
+        assert_eq!(c.token, None);
+        assert_eq!(c.items["u"].hash, 0xff);
+        c.token = Some("10".into());
+        st.save(&h.base, "a").unwrap();
+        assert_eq!(State::load(&h.base, "a"), st);
     }
 }

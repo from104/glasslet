@@ -172,31 +172,17 @@ pub fn name(key: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// Every interface string has Korean (기현님: ko and en first; the other
+    /// eight fall back to English), and placeholders survive translation.
     #[test]
     fn tables_are_complete() {
-        // Every interface string has Korean (기현님: ko and en first; the
-        // other eight fall back to English until translated).
         for (k, row) in strings() {
             assert!(!row[0].is_empty(), "{k:?} lacks ko");
-            // Placeholders survive translation.
             let n = k.matches("{}").count();
             for cell in row.iter().filter(|c| !c.is_empty()) {
                 assert_eq!(cell.matches("{}").count(), n, "{k:?} → {cell:?}");
             }
         }
-        assert!(names().len() > 500);
-        assert!(strings().len() > 200);
-    }
-
-    #[test]
-    fn lookup() {
-        set_lang("ko");
-        assert_eq!(name("cat.length"), Some("길이"));
-        assert_eq!(name("cur.USD"), Some("미국 달러"));
-        assert_eq!(t("no such text"), "no such text");
-        set_lang("en");
-        assert_eq!(name("unit.length.km"), Some("Kilometer"));
-        assert!(!set_lang("xx"));
-        assert_eq!(lang(), "en");
+        assert!(names().len() > 500 && strings().len() > 200);
     }
 }

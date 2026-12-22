@@ -1,21 +1,24 @@
-//! An in-memory Google Tasks server for tests: pages, the `show*` rules,
-//! a new etag on every write, server `updated` stamps, failures at the
-//! k-th request, and "the user in Google's app" helpers that cost no
-//! request. Cloning shares the server (two PCs, one account).
+//! An in-memory Google Tasks server for tests: pages, a new etag and
+//! `updated` on every write, failures at the k-th request, and the user in
+//! Google's app at no request. Cloning shares the server (two PCs).
 //!
-//! Subtasks and order follow the reference: one level, `previous` left out
-//! means first, a task with subtasks cannot become one. Every insert or
-//! move numbers the new siblings again *without* stamping them (the worst
-//! case: a listing with `updatedMin` does not show their new positions).
+//! Subtasks and order follow the reference: one level, no `previous` means
+//! first, a task with subtasks cannot become one. Every insert or move
+//! numbers the new siblings again *without* stamping them (the worst case:
+//! a listing with `updatedMin` does not show their new positions).
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::time::Duration;
 
-use super::api::{Fields, GList, GTask, Origin, Page, Spot, TErr, TasksApi};
+use glasslet_shell::paths::DirLock;
+use glasslet_todo_core::{Zone, model::ms_of};
+
+use super::api::{Fields, GList, GTask, NOTES_MAX, Page, Spot, TErr, TITLE_MAX, TasksApi};
 
 /// How the k-th request fails.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Fail {
     /// Answers this error without doing anything.
     Before(TErr),
@@ -23,23 +26,16 @@ pub enum Fail {
     After,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct FTask {
-    pub t: GTask,
-    pub list: String,
-}
-
 #[derive(Default)]
 pub struct Server {
     pub lists: Vec<GList>,
-    /// Every task ever made, by id (deleted ones stay, `deleted: true`).
-    pub tasks: BTreeMap<String, FTask>,
+    /// Every task ever made, by id, with its list (deleted ones stay, `deleted: true`).
+    pub tasks: BTreeMap<String, (String, GTask)>,
     /// Server clock, ms; every write moves it on by one second.
-    pub clock: i64,
+    clock: i64,
     next: u64,
     /// Requests made, counted from 1.
     pub requests: usize,
-    /// Write requests (insert, patch, delete, move, `insert_tasklist`, `delete_tasklist`).
     pub writes: usize,
     pub log: Vec<String>,
     pub fail: BTreeMap<usize, Fail>,
@@ -47,73 +43,231 @@ pub struct Server {
     pub fail_from: Option<(usize, TErr)>,
     /// Page size `tasks.list` uses (Google's own is up to 100).
     pub page_size: usize,
-    /// `tasks.get` of a deleted task answers 404 instead of `deleted: true`.
-    pub get_deleted_404: bool,
-    /// Called inside every request (a test takes Todo's lock here).
+    /// Todo's state folder: its lock must be free at every request.
+    pub lock: Option<std::path::PathBuf>,
+    /// Called inside every request.
     pub probe: Option<Box<dyn FnMut()>>,
     /// Items whose moves are refused (400), as Google refuses some.
-    pub refuse_place: std::collections::BTreeSet<String>,
+    pub refuse_place: BTreeSet<String>,
+}
+
+fn bad(m: &str) -> TErr {
+    TErr::Bad(400, m.into())
+}
+
+fn apply(t: &mut GTask, f: &Fields) {
+    if let Some(x) = &f.title {
+        t.title = x.chars().take(TITLE_MAX).collect();
+    }
+    if let Some(x) = &f.notes {
+        t.notes = x.chars().take(NOTES_MAX).collect();
+    }
+    if let Some(d) = &f.due {
+        t.due.clone_from(d);
+    }
+    if let Some(c) = f.completed {
+        t.completed = c;
+        t.hidden &= c;
+    }
+}
+
+impl Server {
+    fn id(&mut self, prefix: &str) -> String {
+        self.next += 1;
+        format!("{prefix}{:06}", self.next)
+    }
+
+    fn known(&self, list: &str) -> Result<(), TErr> {
+        let found = self.lists.iter().any(|l| l.id == list);
+        found.then_some(()).ok_or(TErr::NotFound)
+    }
+
+    fn find(&self, list: &str, id: &str) -> Result<GTask, TErr> {
+        match self.tasks.get(id) {
+            Some((l, t)) if l == list => Ok(t.clone()),
+            _ => Err(TErr::NotFound),
+        }
+    }
+
+    pub fn live(&self, list: &str) -> Vec<GTask> {
+        let all = self.tasks.values();
+        let live = all.filter(|(l, t)| l == list && !t.deleted);
+        live.map(|(_, t)| t.clone()).collect()
+    }
+
+    /// Changes a task: a new etag and `updated`.
+    pub fn edit(&mut self, id: &str, f: impl FnOnce(&mut GTask)) -> GTask {
+        self.clock += 1000;
+        self.next += 1;
+        let t = &mut self.tasks.get_mut(id).unwrap().1;
+        f(t);
+        t.etag = format!("\"e{}\"", self.next);
+        let now = Zone::utc().rfc3339(self.clock);
+        t.updated = now.replace("+00:00", "Z");
+        t.clone()
+    }
+
+    /// Puts a task at `at` in its list and numbers its new siblings again.
+    fn put(&mut self, id: &str, at: &Spot) -> Result<(), TErr> {
+        let mut live = self.live(&self.tasks[id].0);
+        if let Some(p) = &at.parent {
+            let parent = live.iter().find(|t| t.id == *p);
+            let parent = parent.ok_or_else(|| bad("parent not found"))?;
+            let has_kids = live.iter().any(|t| t.parent.as_deref() == Some(id));
+            let taken = parent.parent.is_some() || (parent.completed && parent.hidden);
+            if has_kids || taken || p == id {
+                return Err(bad("one level of subtasks only"));
+            }
+        }
+        live.retain(|t| t.id != id && t.parent == at.parent);
+        live.sort_by(|a, b| (&a.position, &a.id).cmp(&(&b.position, &b.id)));
+        let mut order: Vec<String> = live.into_iter().map(|t| t.id).collect();
+        let after = |p: &String| order.iter().position(|x| x == p).map(|i| i + 1);
+        let i = at.previous.as_ref().map_or(Some(0), after);
+        order.insert(i.ok_or_else(|| bad("previous not found"))?, id.into());
+        for (n, x) in order.iter().enumerate() {
+            self.tasks.get_mut(x).unwrap().1.position = format!("{n:020}");
+        }
+        let t = &mut self.tasks.get_mut(id).unwrap().1;
+        t.parent.clone_from(&at.parent);
+        Ok(())
+    }
+
+    fn add(&mut self, list: &str, at: &Spot, f: impl FnOnce(&mut GTask)) -> Result<GTask, TErr> {
+        let id = self.id("g");
+        let t = GTask {
+            id: id.clone(),
+            ..GTask::default()
+        };
+        self.tasks.insert(id.clone(), (list.into(), t));
+        self.edit(&id, f);
+        if let Err(e) = self.put(&id, at) {
+            self.tasks.remove(&id);
+            return Err(e);
+        }
+        self.find(list, &id)
+    }
+
+    pub fn add_list(&mut self, title: &str) -> GList {
+        let l = GList {
+            id: self.id("L"),
+            title: title.into(),
+        };
+        self.lists.push(l.clone());
+        l
+    }
+
+    pub fn drop_list(&mut self, list: &str) {
+        self.lists.retain(|l| l.id != list);
+        self.tasks.retain(|_, (l, _)| l != list);
+    }
+
+    fn kids(&self, id: &str) -> Vec<String> {
+        let all = self.tasks.values().map(|(_, t)| t);
+        all.filter(|t| t.parent.as_deref() == Some(id) && !t.deleted)
+            .map(|t| t.id.clone())
+            .collect()
+    }
+
+    /// Deletes a task and its subtasks (as Google does).
+    pub fn delete(&mut self, id: &str) {
+        for k in self.kids(id).iter().map(String::as_str).chain([id]) {
+            self.edit(k, |t| t.deleted = true);
+        }
+    }
+
+    /// Moves a task to the top of another list; its subtasks go along.
+    pub fn move_to(&mut self, id: &str, dest: &str) -> Result<GTask, TErr> {
+        self.edit(id, |_| {});
+        for k in self.kids(id).iter().map(String::as_str).chain([id]) {
+            self.tasks.get_mut(k).unwrap().0 = dest.into();
+        }
+        self.put(id, &Spot::default())?;
+        self.find(dest, id)
+    }
+
+    /// The user in Google's app adds a task at the top.
+    pub fn user_add(&mut self, list: &str, title: &str) -> String {
+        let made = self.add(list, &Spot::default(), |t| t.title = title.into());
+        made.unwrap().id
+    }
+
+    /// The user drags a task under `parent`, after `previous` (`None`: first).
+    pub fn user_place(&mut self, id: &str, parent: Option<&str>, previous: Option<&str>) {
+        let (parent, previous) = (parent.map(String::from), previous.map(String::from));
+        self.edit(id, |_| {});
+        self.put(id, &Spot { parent, previous }).unwrap();
+    }
+
+    /// Titles of a list's live items, sorted (a twin shows twice).
+    pub fn titles(&self, list: &str) -> Vec<String> {
+        let mut v: Vec<String> = self.live(list).into_iter().map(|t| t.title).collect();
+        v.sort();
+        v
+    }
+
+    /// Live open tasks of a list in Google's order: titles, subtasks as `"  title"`.
+    pub fn outline(&self, list: &str) -> Vec<String> {
+        let mut live = self.live(list);
+        live.retain(|t| !t.completed);
+        live.sort_by(|a, b| (&a.position, &a.id).cmp(&(&b.position, &b.id)));
+        let mut out = Vec::new();
+        for p in live.iter().filter(|t| t.parent.is_none()) {
+            out.push(p.title.clone());
+            let kids = live.iter().filter(|t| t.parent.as_ref() == Some(&p.id));
+            out.extend(kids.map(|t| format!("  {}", t.title)));
+        }
+        out
+    }
+
+    /// Ids of the lists with this name (any case, spaces around left out).
+    pub fn lists_named(&self, title: &str) -> Vec<String> {
+        let same = |l: &&GList| l.title.trim().eq_ignore_ascii_case(title);
+        let found = self.lists.iter().filter(same);
+        found.map(|l| l.id.clone()).collect()
+    }
+
+    /// Every request fails with `e`, from the n-th next one on.
+    pub fn fail_after(&mut self, n: usize, e: TErr) {
+        self.fail_from = Some((self.requests + n, e));
+    }
 }
 
 #[derive(Clone)]
 pub struct FakeTasks(pub Rc<RefCell<Server>>);
 
-impl Default for FakeTasks {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-fn rfc(ms: i64) -> String {
-    glasslet_todo_core::time::Zone::utc()
-        .rfc3339(ms)
-        .replace("+00:00", "Z")
-}
-
 impl FakeTasks {
-    #[must_use]
-    pub fn new() -> FakeTasks {
+    /// An account's server; its ids start at `n` (Google's ids are unique).
+    pub fn numbered_from(n: u64) -> FakeTasks {
         FakeTasks(Rc::new(RefCell::new(Server {
             clock: 1_796_000_000_000,
             page_size: 100,
+            next: n,
             ..Server::default()
         })))
     }
 
-    /// Another account's server: its ids start at `n`, so two fakes never
-    /// share one (Google's ids are unique).
-    #[must_use]
-    pub fn numbered_from(self, n: u64) -> FakeTasks {
-        self.0.borrow_mut().next = n;
-        self
-    }
-
-    fn id(s: &mut Server, p: &str) -> String {
-        s.next += 1;
-        format!("{p}{:06}", s.next)
-    }
-
-    fn stamp(s: &mut Server, t: &mut GTask) {
-        s.clock += 1000;
-        s.next += 1;
-        t.etag = format!("\"e{}\"", s.next);
-        t.updated = rfc(s.clock);
-    }
-
-    /// Counts a request and applies the failure plan. `Ok(true)`: answer lost after doing it.
-    fn begin(&self, what: String, write: bool) -> Result<bool, TErr> {
+    /// One request: counts it, applies the failure plan, does `act`.
+    fn call<T>(
+        &self,
+        what: String,
+        write: bool,
+        act: impl FnOnce(&mut Server) -> Result<T, TErr>,
+    ) -> Result<T, TErr> {
         let mut probe = self.0.borrow_mut().probe.take();
         if let Some(p) = probe.as_mut() {
             p();
         }
         let mut s = self.0.borrow_mut();
         s.probe = probe;
-        s.requests += 1;
-        if write {
-            s.writes += 1;
+        if let Some(dir) = &s.lock {
+            let lock = DirLock::try_acquire_for(dir, Duration::ZERO);
+            assert!(matches!(lock, Ok(Some(_))), "Todo's lock held: {what}");
         }
-        let n = s.requests;
+        s.requests += 1;
+        s.writes += usize::from(write);
         s.log.push(what);
+        let n = s.requests;
         if let Some((from, e)) = &s.fail_from
             && n >= *from
         {
@@ -121,494 +275,97 @@ impl FakeTasks {
         }
         match s.fail.remove(&n) {
             Some(Fail::Before(e)) => Err(e),
-            Some(Fail::After) => Ok(true),
-            None => Ok(false),
-        }
-    }
-
-    fn end<T>(dropped: bool, v: T) -> Result<T, TErr> {
-        if dropped {
-            Err(TErr::Net("connection lost".into()))
-        } else {
-            Ok(v)
-        }
-    }
-
-    fn bad(m: &str) -> TErr {
-        TErr::Bad(400, m.into())
-    }
-
-    /// Puts `id` (already in `list`) at `at` and numbers its new siblings again.
-    fn put(s: &mut Server, list: &str, id: &str, at: &Spot) -> Result<(), TErr> {
-        let live = |s: &Server, x: &str| {
-            s.tasks
-                .get(x)
-                .filter(|f| f.list == list && !f.t.deleted)
-                .map(|f| f.t.clone())
-        };
-        if let Some(p) = &at.parent {
-            let Some(pt) = live(s, p) else {
-                return Err(Self::bad("parent not found"));
-            };
-            if pt.parent.is_some() || p == id || (pt.completed && pt.hidden) {
-                return Err(Self::bad("that task cannot be a parent"));
+            Some(Fail::After) => {
+                act(&mut s)?;
+                Err(TErr::Net("lost".into()))
             }
-            if s.tasks
-                .values()
-                .any(|f| f.list == list && !f.t.deleted && f.t.parent.as_deref() == Some(id))
-            {
-                return Err(Self::bad("a task with subtasks cannot become a subtask"));
-            }
+            None => act(&mut s),
         }
-        let mut sib: Vec<(String, String)> = s
-            .tasks
-            .values()
-            .filter(|f| f.list == list && !f.t.deleted && f.t.id != id && f.t.parent == at.parent)
-            .map(|f| (f.t.position.clone(), f.t.id.clone()))
-            .collect();
-        sib.sort();
-        let i = match &at.previous {
-            Some(p) => {
-                sib.iter()
-                    .position(|x| x.1 == *p)
-                    .ok_or_else(|| Self::bad("previous not found"))?
-                    + 1
-            }
-            None => 0,
-        };
-        sib.insert(i, (String::new(), id.to_string()));
-        for (n, (_, x)) in sib.iter().enumerate() {
-            if let Some(f) = s.tasks.get_mut(x) {
-                f.t.position = format!("{n:020}");
-            }
-        }
-        if let Some(f) = s.tasks.get_mut(id) {
-            f.t.parent.clone_from(&at.parent);
-        }
-        Ok(())
-    }
-
-    /// Deletes a task and its subtasks (as Google does).
-    fn delete_with_kids(s: &mut Server, id: &str) {
-        let kids: Vec<String> = s
-            .tasks
-            .values()
-            .filter(|f| f.t.parent.as_deref() == Some(id) && !f.t.deleted)
-            .map(|f| f.t.id.clone())
-            .collect();
-        for k in kids.iter().map(String::as_str).chain([id]) {
-            let mut t = s.tasks[k].t.clone();
-            t.deleted = true;
-            Self::stamp(s, &mut t);
-            s.tasks.get_mut(k).unwrap().t = t;
-        }
-    }
-
-    fn apply(t: &mut GTask, f: &Fields) {
-        if let Some(x) = &f.title {
-            t.title = x.chars().take(super::api::TITLE_MAX).collect();
-        }
-        if let Some(x) = &f.notes {
-            t.notes = x.chars().take(super::api::NOTES_MAX).collect();
-        }
-        if let Some(d) = &f.due {
-            t.due.clone_from(d);
-        }
-        if let Some(c) = f.completed {
-            t.completed = c;
-            if !c {
-                t.hidden = false;
-            }
-        }
-    }
-
-    // ---------------------------------------------- the user in Google's app
-
-    #[must_use]
-    pub fn user_list(&self, title: &str) -> String {
-        let mut s = self.0.borrow_mut();
-        let id = Self::id(&mut s, "L");
-        s.lists.push(GList {
-            id: id.clone(),
-            title: title.into(),
-        });
-        id
-    }
-
-    /// Adds a task, as the user would.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the fake server refuses the placement (a test setup error).
-    pub fn user_add(&self, list: &str, title: &str, due: Option<&str>) -> String {
-        let mut s = self.0.borrow_mut();
-        let id = Self::id(&mut s, "g");
-        let mut t = GTask {
-            id: id.clone(),
-            title: title.into(),
-            due: due.map(str::to_string),
-            ..GTask::default()
-        };
-        Self::stamp(&mut s, &mut t);
-        s.tasks.insert(
-            id.clone(),
-            FTask {
-                t,
-                list: list.into(),
-            },
-        );
-        Self::put(&mut s, list, &id, &Spot::default()).unwrap();
-        id
-    }
-
-    /// Adds a subtask at the end of `parent`'s subtasks.
-    #[must_use]
-    pub fn user_add_under(&self, list: &str, parent: &str, title: &str) -> String {
-        let prev = self
-            .live(list)
-            .into_iter()
-            .filter(|t| t.parent.as_deref() == Some(parent))
-            .max_by(|a, b| a.position.cmp(&b.position))
-            .map(|t| t.id);
-        let id = self.user_add(list, title, None);
-        self.user_place(&id, Some(parent), prev.as_deref());
-        id
-    }
-
-    /// Drags a task under `parent` (`None`: top level), after `previous` (`None`: first).
-    ///
-    /// # Panics
-    ///
-    /// Panics when the place is refused (a test setup error).
-    pub fn user_place(&self, id: &str, parent: Option<&str>, previous: Option<&str>) {
-        self.user_edit(id, |_| {});
-        let mut s = self.0.borrow_mut();
-        let list = s.tasks[id].list.clone();
-        Self::put(
-            &mut s,
-            &list,
-            id,
-            &Spot {
-                parent: parent.map(str::to_string),
-                previous: previous.map(str::to_string),
-            },
-        )
-        .unwrap();
-    }
-
-    /// Edits a task, as the user would.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the task does not exist.
-    pub fn user_edit(&self, id: &str, f: impl FnOnce(&mut GTask)) {
-        let mut s = self.0.borrow_mut();
-        let mut t = s.tasks[id].t.clone();
-        f(&mut t);
-        Self::stamp(&mut s, &mut t);
-        s.tasks.get_mut(id).unwrap().t = t;
-    }
-
-    pub fn user_delete(&self, id: &str) {
-        Self::delete_with_kids(&mut self.0.borrow_mut(), id);
-    }
-
-    /// Moves a task to another list, as the user would.
-    ///
-    /// # Panics
-    ///
-    /// Panics when the task does not exist or the place is refused.
-    pub fn user_move(&self, id: &str, dest: &str) {
-        self.user_edit(id, |_| {});
-        let mut s = self.0.borrow_mut();
-        s.tasks.get_mut(id).unwrap().list = dest.into();
-        Self::put(&mut s, dest, id, &Spot::default()).unwrap();
-    }
-
-    /// "Clear completed": finished tasks become hidden.
-    pub fn user_clear_completed(&self, list: &str) {
-        let ids: Vec<String> = self
-            .0
-            .borrow()
-            .tasks
-            .values()
-            .filter(|f| f.list == list && f.t.completed && !f.t.deleted)
-            .map(|f| f.t.id.clone())
-            .collect();
-        for id in ids {
-            self.user_edit(&id, |t| t.hidden = true);
-        }
-    }
-
-    pub fn user_delete_list(&self, list: &str) {
-        let mut s = self.0.borrow_mut();
-        s.lists.retain(|l| l.id != list);
-        s.tasks.retain(|_, f| f.list != list);
-    }
-
-    /// Forgets a deleted task (Google no longer shows it at all).
-    pub fn forget(&self, id: &str) {
-        self.0.borrow_mut().tasks.remove(id);
-    }
-
-    // ---------------------------------------------------------- looking
-
-    /// Live (not deleted) tasks of a list: (id, title).
-    #[must_use]
-    pub fn live(&self, list: &str) -> Vec<GTask> {
-        self.0
-            .borrow()
-            .tasks
-            .values()
-            .filter(|f| f.list == list && !f.t.deleted)
-            .map(|f| f.t.clone())
-            .collect()
-    }
-
-    /// Live open tasks of a list in Google's order: titles, subtasks as `"  title"`.
-    #[must_use]
-    pub fn outline(&self, list: &str) -> Vec<String> {
-        let mut live: Vec<GTask> = self
-            .live(list)
-            .into_iter()
-            .filter(|t| !t.completed)
-            .collect();
-        live.sort_by(|a, b| a.position.cmp(&b.position).then(a.id.cmp(&b.id)));
-        let mut out = Vec::new();
-        for p in live.iter().filter(|t| t.parent.is_none()) {
-            out.push(p.title.clone());
-            out.extend(
-                live.iter()
-                    .filter(|t| t.parent.as_deref() == Some(&p.id))
-                    .map(|t| format!("  {}", t.title)),
-            );
-        }
-        out
-    }
-
-    #[must_use]
-    pub fn task(&self, id: &str) -> GTask {
-        self.0.borrow().tasks[id].t.clone()
-    }
-
-    #[must_use]
-    pub fn list_of(&self, id: &str) -> String {
-        self.0.borrow().tasks[id].list.clone()
-    }
-
-    #[must_use]
-    pub fn list_named(&self, title: &str) -> Option<String> {
-        self.0
-            .borrow()
-            .lists
-            .iter()
-            .find(|l| l.title == title)
-            .map(|l| l.id.clone())
-    }
-
-    #[must_use]
-    pub fn writes(&self) -> usize {
-        self.0.borrow().writes
-    }
-
-    #[must_use]
-    pub fn requests(&self) -> usize {
-        self.0.borrow().requests
-    }
-
-    pub fn fail_at(&self, n: usize, f: Fail) {
-        self.0.borrow_mut().fail.insert(n, f);
     }
 }
 
 impl TasksApi for FakeTasks {
     fn tasklists(&mut self) -> Result<Vec<GList>, TErr> {
-        let dropped = self.begin("tasklists".into(), false)?;
-        let v = self.0.borrow().lists.clone();
-        Self::end(dropped, v)
+        self.call("tasklists".into(), false, |s| Ok(s.lists.clone()))
     }
 
     fn insert_tasklist(&mut self, title: &str) -> Result<GList, TErr> {
-        let dropped = self.begin(format!("insert_tasklist {title}"), true)?;
-        let mut s = self.0.borrow_mut();
-        let id = Self::id(&mut s, "L");
-        let l = GList {
-            id,
-            title: title.into(),
-        };
-        s.lists.push(l.clone());
-        Self::end(dropped, l)
+        self.call(format!("insert_tasklist {title}"), true, |s| {
+            Ok(s.add_list(title))
+        })
     }
 
     fn delete_tasklist(&mut self, list: &str) -> Result<(), TErr> {
-        let dropped = self.begin(format!("delete_tasklist {list}"), true)?;
-        let mut s = self.0.borrow_mut();
-        if !s.lists.iter().any(|l| l.id == list) {
-            return Err(TErr::NotFound);
-        }
-        s.lists.retain(|l| l.id != list);
-        s.tasks.retain(|_, f| f.list != list);
-        Self::end(dropped, ())
+        self.call(format!("delete_tasklist {list}"), true, |s| {
+            s.known(list)?;
+            s.drop_list(list);
+            Ok(())
+        })
     }
 
-    fn list(
-        &mut self,
-        list: &str,
-        updated_min: Option<&str>,
-        page: Option<&str>,
-    ) -> Result<Page, TErr> {
-        let dropped = self.begin(format!("list {list} {}", updated_min.unwrap_or("-")), false)?;
-        let s = self.0.borrow();
-        if !s.lists.iter().any(|l| l.id == list) {
-            return Err(TErr::NotFound);
-        }
-        let min = updated_min.and_then(|m| glasslet_todo_core::model::ms_of(Some(m)));
-        // The mirror always asks with showCompleted, showHidden and showDeleted.
-        let all: Vec<GTask> = s
-            .tasks
-            .values()
-            .filter(|f| f.list == list && f.t.origin == Origin::Own)
-            .filter(|f| {
-                min.is_none_or(|m| {
-                    glasslet_todo_core::model::ms_of(Some(&f.t.updated)).unwrap_or(0) >= m
-                })
-            })
-            .map(|f| f.t.clone())
-            .collect();
-        let start: usize = page.and_then(|p| p.parse().ok()).unwrap_or(0);
-        let end = (start + s.page_size).min(all.len());
-        let next = (end < all.len()).then(|| end.to_string());
-        Self::end(
-            dropped,
-            Page {
-                items: all[start.min(all.len())..end].to_vec(),
-                next,
-            },
-        )
+    fn list(&mut self, list: &str, min: Option<&str>, page: Option<&str>) -> Result<Page, TErr> {
+        self.call(format!("list {list} {}", min.unwrap_or("-")), false, |s| {
+            s.known(list)?;
+            let min = ms_of(min);
+            // The mirror always asks with showCompleted, showHidden and showDeleted.
+            let all = s.tasks.values().filter(|(l, _)| l == list).map(|(_, t)| t);
+            let fresh = |t: &&GTask| min.is_none() || ms_of(Some(&t.updated)) >= min;
+            let start = page.map_or(0, |p| p.parse().unwrap());
+            let rest = all.filter(fresh).skip(start).cloned();
+            let mut items: Vec<GTask> = rest.take(s.page_size + 1).collect();
+            let next = (items.len() > s.page_size).then(|| (start + s.page_size).to_string());
+            items.truncate(s.page_size);
+            Ok(Page { items, next })
+        })
     }
 
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr> {
-        let dropped = self.begin(format!("get {id}"), false)?;
-        let s = self.0.borrow();
-        match s.tasks.get(id) {
-            Some(f) if f.list == list && !(f.t.deleted && s.get_deleted_404) => {
-                Self::end(dropped, f.t.clone())
-            }
-            _ => Err(TErr::NotFound),
-        }
+        self.call(format!("get {id}"), false, |s| s.find(list, id))
     }
 
     fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr> {
-        let dropped = self.begin(format!("insert {}", f.title.as_deref().unwrap_or("")), true)?;
-        let mut s = self.0.borrow_mut();
-        if !s.lists.iter().any(|l| l.id == list) {
-            return Err(TErr::NotFound);
-        }
-        let id = Self::id(&mut s, "g");
-        let mut t = GTask {
-            id: id.clone(),
-            ..GTask::default()
-        };
-        Self::apply(&mut t, f);
-        Self::stamp(&mut s, &mut t);
-        s.tasks.insert(
-            id.clone(),
-            FTask {
-                t,
-                list: list.into(),
-            },
-        );
-        if let Err(e) = Self::put(&mut s, list, &id, at) {
-            s.tasks.remove(&id);
-            return Err(e);
-        }
-        let t = s.tasks[&id].t.clone();
-        Self::end(dropped, t)
+        let what = format!("insert {}", f.title.as_deref().unwrap_or(""));
+        self.call(what, true, |s| {
+            s.known(list)?;
+            s.add(list, at, |t| apply(t, f))
+        })
     }
 
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr> {
-        let dropped = self.begin(format!("patch {id} {f:?}"), true)?;
-        let mut s = self.0.borrow_mut();
-        let Some(mut t) = s
-            .tasks
-            .get(id)
-            .filter(|x| x.list == list)
-            .map(|x| x.t.clone())
-        else {
-            return Err(TErr::NotFound);
-        };
-        Self::apply(&mut t, f);
-        Self::stamp(&mut s, &mut t);
-        s.tasks.get_mut(id).unwrap().t = t.clone();
-        Self::end(dropped, t)
+        self.call(format!("patch {id} {f:?}"), true, |s| {
+            s.find(list, id)?;
+            Ok(s.edit(id, |t| apply(t, f)))
+        })
     }
 
     fn delete(&mut self, list: &str, id: &str) -> Result<(), TErr> {
-        let dropped = self.begin(format!("delete {id}"), true)?;
-        let mut s = self.0.borrow_mut();
-        if s.tasks.get(id).is_none_or(|x| x.list != list) {
-            return Self::end(dropped, ());
-        }
-        Self::delete_with_kids(&mut s, id);
-        Self::end(dropped, ())
+        self.call(format!("delete {id}"), true, |s| {
+            if s.find(list, id).is_ok() {
+                s.delete(id);
+            }
+            Ok(())
+        })
     }
 
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr> {
-        let dropped = self.begin(format!("move {id} {dest}"), true)?;
-        let mut s = self.0.borrow_mut();
-        if !s.lists.iter().any(|l| l.id == dest) {
-            return Err(TErr::NotFound);
-        }
-        let Some(mut t) = s
-            .tasks
-            .get(id)
-            .filter(|x| x.list == list)
-            .map(|x| x.t.clone())
-        else {
-            return Err(TErr::NotFound);
-        };
-        Self::stamp(&mut s, &mut t);
-        let f = s.tasks.get_mut(id).unwrap();
-        f.t = t;
-        f.list = dest.into();
-        // Its subtasks go along.
-        let kids: Vec<String> = s
-            .tasks
-            .values()
-            .filter(|f| f.t.parent.as_deref() == Some(id))
-            .map(|f| f.t.id.clone())
-            .collect();
-        for k in kids {
-            s.tasks.get_mut(&k).unwrap().list = dest.into();
-        }
-        let top = Spot::default();
-        Self::put(&mut s, dest, id, &top)?;
-        let t = s.tasks[id].t.clone();
-        Self::end(dropped, t)
+        self.call(format!("move {id} {dest}"), true, |s| {
+            s.known(dest)?;
+            s.find(list, id)?;
+            s.move_to(id, dest)
+        })
     }
 
     fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr> {
-        let dropped = self.begin(
-            format!("place {id} {:?} {:?}", at.parent, at.previous),
-            true,
-        )?;
-        let mut s = self.0.borrow_mut();
-        let Some(mut t) = s
-            .tasks
-            .get(id)
-            .filter(|x| x.list == list && !x.t.deleted)
-            .map(|x| x.t.clone())
-        else {
-            return Err(TErr::NotFound);
-        };
-        if s.refuse_place.contains(id) {
-            return Err(Self::bad("refused"));
-        }
-        Self::put(&mut s, list, id, at)?;
-        t.parent.clone_from(&s.tasks[id].t.parent);
-        t.position.clone_from(&s.tasks[id].t.position);
-        Self::stamp(&mut s, &mut t);
-        s.tasks.get_mut(id).unwrap().t = t.clone();
-        Self::end(dropped, t)
+        let what = format!("place {id} {:?} {:?}", at.parent, at.previous);
+        self.call(what, true, |s| {
+            if s.find(list, id)?.deleted {
+                return Err(TErr::NotFound);
+            }
+            if s.refuse_place.contains(id) {
+                return Err(bad("refused"));
+            }
+            s.put(id, at)?;
+            Ok(s.edit(id, |_| {}))
+        })
     }
 }

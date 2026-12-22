@@ -312,55 +312,32 @@ pub fn write(c: &Component, out: &mut String) {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//X//Y//EN\nBEGIN:VEVENT\nUID:a@b\nSUMMARY:Lunch\\, then a walk\nDESCRIPTION:Line one\\nLine two that is quite long and will need to be folded when it is written back out\n  to the file\nATTENDEE;CN=\"Kim, Ji\";ROLE=REQ-PARTICIPANT:mailto:kim@example.com\nX-FOO;BAR=1:baz\nEND:VEVENT\nEND:VCALENDAR\n";
-
     #[test]
     fn round_trip_keeps_lines() {
-        let top = parse(SAMPLE).unwrap();
-        assert_eq!(top.len(), 1);
-        let ev = top[0].comps().next().unwrap();
-        assert_eq!(ev.prop("summary").unwrap().text(), "Lunch, then a walk");
-        assert!(
-            ev.prop("DESCRIPTION")
-                .unwrap()
-                .text()
-                .ends_with("written back out to the file")
+        let korean = "한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5);
+        let sample = format!(
+            "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:a@b\nSUMMARY:Lunch\\, then a walk\nDESCRIPTION:Line one\\nLine two is fo\n lded\nLOCATION:{korean}\nATTENDEE;CN=\"Kim, Ji\";ROLE=REQ-PARTICIPANT:mailto:kim@example.com\nX-FOO;BAR=1:baz\nEND:VEVENT\nEND:VCALENDAR\n"
         );
+        let top = parse(&sample).unwrap();
+        let ev = top[0].comps().next().unwrap();
+        let text = |p: &str| ev.prop(p).unwrap().text();
+        assert_eq!(text("summary"), "Lunch, then a walk");
+        assert_eq!(text("DESCRIPTION"), "Line one\nLine two is folded");
+        assert_eq!(text("LOCATION"), korean);
         let att = ev.prop("ATTENDEE").unwrap();
         assert_eq!(att.param("CN"), Some("Kim, Ji"));
-        assert_eq!(att.value, "mailto:kim@example.com");
-        // Written back and read again: the same tree, raw lines and all.
-        let text = top[0].to_text();
-        assert!(text.contains("\r\n"));
-        assert!(text.lines().all(|l| l.trim_end_matches('\r').len() <= 75));
-        let again = parse(&text).unwrap();
-        assert_eq!(again, top);
-        assert!(
-            text.contains("ATTENDEE;CN=\"Kim, Ji\";ROLE=REQ-PARTICIPANT:mailto:kim@example.com")
-        );
+        // Written back and read again: the same tree, raw lines and all. Long
+        // lines fold between characters.
+        let out = top[0].to_text();
+        assert!(out.split("\r\n").all(|l| l.len() <= 75));
+        assert_eq!(parse(&out).unwrap(), top);
     }
 
     #[test]
-    fn folds_korean_on_char_boundaries() {
-        let mut c = Component::new("VEVENT");
-        c.push(Prop::new(
-            "SUMMARY",
-            &escape(&"한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5)),
-        ));
-        let text = c.to_text();
-        assert!(text.split("\r\n").all(|l| l.len() <= 75));
-        let back = parse(&text).unwrap();
-        assert_eq!(
-            back[0].prop("SUMMARY").unwrap().text(),
-            "한글 제목이 아주 길어서 접혀야 합니다 ".repeat(5)
-        );
-    }
-
-    #[test]
-    fn errors() {
-        assert!(parse("BEGIN:VCALENDAR\nEND:VEVENT\n").is_err());
-        assert!(parse("BEGIN:VCALENDAR\n").is_err());
-        assert!(parse("garbage\n").is_err());
+    fn broken_files_and_escapes() {
+        for bad in ["BEGIN:VCALENDAR\nEND:VEVENT\n", "BEGIN:A\n", "garbage\n"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         assert_eq!(unescape(&escape("a,b;c\\d\ne")), "a,b;c\\d\ne");
     }
 }

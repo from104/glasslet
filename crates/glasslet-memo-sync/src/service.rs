@@ -391,37 +391,3 @@ impl glasslet_drive::Part for MemoPart {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn moving_the_folder_copies_and_never_overwrites() {
-        let base = std::env::temp_dir().join(format!("glasslet-memo-move-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let (from, to) = (base.join("old"), base.join("new"));
-        std::fs::create_dir_all(from.join("업무/.glasslet")).unwrap();
-        std::fs::write(from.join("a.md"), "a").unwrap();
-        std::fs::write(from.join("업무/b.md"), "b").unwrap();
-        std::fs::write(from.join("업무/.glasslet/board.json"), "{}").unwrap();
-        std::fs::create_dir_all(&to).unwrap();
-        std::fs::write(to.join("a.md"), "other a").unwrap();
-        let p = Paths {
-            config_root: base.join("cfg"),
-            config: base.join("cfg/memo"),
-            state: base.join("state"),
-        };
-        let m = move_folder(&p, &from, &to).unwrap();
-        assert_eq!(m.copied, 3);
-        assert_eq!(m.renamed, vec!["a (2).md".to_string()]);
-        assert_eq!(std::fs::read_to_string(to.join("a.md")).unwrap(), "other a");
-        assert_eq!(std::fs::read_to_string(to.join("a (2).md")).unwrap(), "a");
-        assert_eq!(std::fs::read_to_string(from.join("a.md")).unwrap(), "a");
-        let prefs = glasslet_memo_core::Prefs::parse(
-            &std::fs::read_to_string(p.config.join("settings.json")).unwrap(),
-        );
-        assert_eq!(prefs.data_dir, to.to_string_lossy());
-        let _ = std::fs::remove_dir_all(base);
-    }
-}

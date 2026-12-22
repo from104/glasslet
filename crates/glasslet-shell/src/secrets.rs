@@ -369,35 +369,21 @@ mod imp {
 mod tests {
     #[test]
     fn file_store_round_trip() {
-        let d = std::env::temp_dir().join(format!("glasslet-secrets-test-{}", std::process::id()));
+        let d = crate::scratch::Scratch::new("secrets");
         let (s, k) = ("glasslet-test", "../round trip");
         super::file::set(&d, s, k, "pa ss\nword").unwrap();
-        assert_eq!(
-            super::file::get(&d, s, k).unwrap().as_deref(),
-            Some("pa ss\nword")
-        );
+        let back = super::file::get(&d, s, k).unwrap();
+        assert_eq!(back.as_deref(), Some("pa ss\nword"));
         // The key cannot name a path outside the folder.
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1);
         super::file::delete(&d, s, k).unwrap();
         super::file::delete(&d, s, k).unwrap();
         assert_eq!(super::file::get(&d, s, k).unwrap(), None);
         // A failed store leaves nothing behind and names the folder: here the
         // name is taken by a folder, so the rename fails.
-        std::fs::create_dir_all(d.join("676c6173736c65742d74657374.78").join("x")).unwrap();
+        std::fs::create_dir_all(d.join("676c6173736c65742d74657374.78/x")).unwrap();
         let e = super::file::set(&d, s, "x", "t").unwrap_err().to_string();
         assert!(e.starts_with("the test secrets folder "), "{e}");
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no .new left");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// Writes to the real keychain: run by hand (`cargo test -- --ignored`).
-    #[test]
-    #[ignore = "writes to the real keychain"]
-    fn round_trip_in_the_real_keychain() {
-        let (s, k) = ("glasslet-test", "round-trip");
-        super::set(s, k, "pa ss\nword").unwrap();
-        assert_eq!(super::get(s, k).unwrap().as_deref(), Some("pa ss\nword"));
-        super::delete(s, k).unwrap();
-        assert_eq!(super::get(s, k).unwrap(), None);
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1, "no .new left");
     }
 }

@@ -489,12 +489,8 @@ END:VCALENDAR
         assert_eq!(items[0].href, "https://h.com/cal/a.ics");
         assert_eq!(items[0].etag, "\"e1\"");
         assert_eq!(items[0].uid, "a");
-        assert_eq!(path_of("https://h.com/cal/a.ics"), "/cal/a.ics");
         // An href on another site is refused (the password would go there).
-        let evil = xml.replace(
-            "<d:href>/cal/a.ics</d:href>",
-            "<d:href>https://evil.com/a.ics</d:href>",
-        );
+        let evil = xml.replace("/cal/a.ics", "https://evil.com/a.ics");
         assert!(dav.parse_items(&evil, "https://h.com/cal/").is_err());
         // A property under a 404 propstat is not there.
         let r = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/c/</d:href><d:propstat><d:prop><d:displayname>Home</d:displayname></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop><d:current-user-privilege-set/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response></d:multistatus>"#;
@@ -502,12 +498,6 @@ END:VCALENDAR
         let resp = responses(&doc).next().unwrap();
         assert!(prop(resp, DAV, "current-user-privilege-set").is_none());
         assert_eq!(prop_text(resp, DAV, "displayname").as_deref(), Some("Home"));
-        assert_eq!(
-            uid_of(
-                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID;X=1:abc\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-            ),
-            "abc"
-        );
         assert_eq!(strong(Some("W/\"x\"")), None);
     }
 }

@@ -2044,24 +2044,23 @@ mod tests {
 
     #[test]
     fn a_later_write_never_covers_an_outside_change_and_is_waited_for() {
-        let dir = temp();
-        let mut s = Store::open(&dir).unwrap();
-        let p = s.create("", "one", "Memo", None).unwrap();
+        let t = Tmp::new();
+        let mut s = t.open();
+        let p = memo(&mut s, "", "one");
         s.write_later(&p, "two").unwrap();
         // The store shows it at once; what touches the files waits for it.
         assert_eq!(s.get(&p).unwrap().text, "two");
         s.write(&p, "three").unwrap();
         assert!(!s.saving() && matches!(s.saved(), Some((_, Ok(true)))));
-        assert_eq!(std::fs::read_to_string(s.abs(&p)).unwrap(), "three");
+        assert_eq!(fs::read_to_string(s.abs(&p)).unwrap(), "three");
         assert!(s.scan().is_empty(), "no change from outside");
-        std::fs::write(s.abs(&p), "from the CLI").unwrap();
+        fs::write(s.abs(&p), "from the CLI").unwrap();
         s.write_later(&p, "four").unwrap();
         s.settle();
         assert!(matches!(s.saved(), Some((_, Ok(false)))));
         assert_eq!(s.get(&p).unwrap().text, "three");
         assert_eq!(s.scan(), vec![Change::Changed(p.clone())]);
         assert_eq!(s.get(&p).unwrap().text, "from the CLI");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -1701,7 +1701,12 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
     let i = app.borrow().win(id);
     let Some(i) = i else { return false };
     let ui = app.borrow().wins[i].ui.clone_strong();
-    if ui.get_read_only() && !matches!(cmd, "delete" | "find" | "help" | "sync" | "settings" | "look") {
+    if ui.get_read_only()
+        && !matches!(
+            cmd,
+            "delete" | "find" | "help" | "sync" | "settings" | "look"
+        )
+    {
         return false;
     }
     let src = ui.get_source().to_string();

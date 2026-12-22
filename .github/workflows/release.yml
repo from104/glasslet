@@ -2,21 +2,59 @@ name: release
 
 # A tag `v*` builds every package and attaches them to a GitHub release.
 # Run it by hand (workflow_dispatch) for a test build: packages stay as
-# workflow artifacts.
+# workflow artifacts. A tag on the commit of a finished test build publishes
+# those tested packages and builds nothing.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  find:
+    name: Finished runs of this commit
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      packages: ${{ steps.find.outputs.packages }}
+      tested: ${{ steps.find.outputs.tested }}
+    steps:
+      - id: find
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          green() { gh run list --workflow "$1" --commit "$GITHUB_SHA" --status success "${@:2}" --limit 1 --json databaseId -q '.[].databaseId'; }
+          packages=$(green release.yml --event workflow_dispatch)
+          # Artifacts expire after 90 days.
+          if [ -n "$packages" ]; then
+            kept=$(gh api "repos/$GH_REPO/actions/runs/$packages/artifacts" \
+              -q '[.artifacts[] | select(.expired | not) | .name] | map(select(. == "linux" or . == "flatpak" or . == "windows")) | length')
+            [ "$kept" = 3 ] || packages=
+          fi
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "tested=$(green ci.yml)" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: find
+    if: startsWith(github.ref, 'refs/tags/') && needs.find.outputs.tested == ''
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/ci.yml
+
   linux:
     name: Linux (deb, rpm)
+    needs: find
+    if: needs.find.outputs.packages == ''
     # The oldest Ubuntu we build on sets the glibc the packages need.
     runs-on: ubuntu-22.04
     steps:
@@ -35,14 +73,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6 rpm
-      - name: Test
-        run: cargo test --locked
-      # The test build and the release build of five apps do not both fit
-      # on the runner's disk (0.4.0's first run died with "No space left").
-      - name: Drop the test build
-        run: rm -rf target/debug
+          opts="-o Acquire::Retries=5 -o Acquire::http::Timeout=20"
+          sudo apt-get $opts update
+          sudo apt-get $opts install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6 rpm
       - name: Packages
         run: packaging/build.sh deb rpm
       - uses: actions/upload-artifact@v4
@@ -56,6 +89,8 @@ jobs:
 
   flatpak:
     name: Flatpak
+    needs: find
+    if: needs.find.outputs.packages == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -83,9 +118,16 @@ jobs:
           name: flatpak
           path: dist/*.flatpak
 
-  windows:
-    name: Windows (MSI)
+  # Whole-program LTO of six programs takes most of the time, so two runners
+  # share them. `--workspace` keeps the features of a build of everything.
+  windows-exe:
+    name: Windows (${{ matrix.apps }})
+    needs: find
+    if: needs.find.outputs.packages == ''
     runs-on: windows-latest
+    strategy:
+      matrix:
+        apps: [calc memo cli, clock day todo]
     steps:
       - uses: actions/checkout@v4
       # The Suite's own Google OAuth client (docs/GOOGLE-SIGN-IN.md), from
@@ -100,8 +142,31 @@ jobs:
           mkdir -p .secrets && printf '%s' "$CLIENT" > .secrets/google-client.json
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.apps }}
       - name: Build
-        run: cargo build --release --locked
+        shell: bash
+        run: |
+          bins=()
+          for app in ${{ matrix.apps }}; do bins+=(--bin "glasslet-$app"); done
+          cargo build --release --locked --workspace "${bins[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe ${{ matrix.apps }}
+          path: target/release/glasslet-*.exe
+          retention-days: 1
+
+  windows:
+    name: Windows (MSI)
+    needs: windows-exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: exe *
+          merge-multiple: true
+          path: target/release
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -118,14 +183,20 @@ jobs:
 
   publish:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, flatpak, windows]
+    # Runs also when a job above was skipped, never when one failed.
+    if: startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled()
+    needs: [find, test, linux, flatpak, windows-exe, windows]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          run-id: ${{ needs.find.outputs.packages || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Checksums
         run: |
           mkdir -p dist

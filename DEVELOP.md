@@ -189,10 +189,10 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 2. **버전.** 루트와 `mobile/{calc,memo,clock,day,todo}/rust`의 `Cargo.toml` `version`과 각 `Cargo.lock`(`cargo update -w --offline`), 같은 다섯 앱 `android/app/build.gradle`의 `versionName`과 `versionCode`(1 올림), 모든 `packaging/*.metainfo.xml`에 `<release>`, `glasslet-suite.wxs`·`release-apks.sh` 주석의 예. `tools/licenses/gen.sh`로 `THIRD-PARTY-LICENSES.txt`를 다시 만든다.
 3. **문서.** 두 changelog의 `[Unreleased]`를 `## [X.Y.Z] 날짜` 아래로 옮기고 확인 환경과 미확인을 적는다. 릴리스 노트는 `CHANGELOG.md`의 그 절에서 나온다. README의 패키지 파일 이름, ROADMAP. 날짜가 밀리면 changelog와 metainfo 날짜를 함께 고친다.
 4. **비밀.** 저장소 시크릿 `GLASSLET_GOOGLE_CLIENT_JSON`(`gh secret list`). 없으면 release.yml이 멈춘다. APK를 만드는 기기에는 `.secrets/google-client.json`(또는 `GLASSLET_GOOGLE_CLIENT`)이 있어야 한다. 없으면 APK가 구글 클라이언트 없이 조용히 빌드된다([GOOGLE-SIGN-IN.md](docs/GOOGLE-SIGN-IN.md)).
-5. **시험 빌드.** release.yml을 손으로 실행(`gh workflow run release.yml --ref devel`). 패키지는 그 실행의 artifact로만 남고 릴리스는 생기지 않는다. APK는 릴리스 키가 있는 기기에서 `sh mobile/<앱>/build.sh`.
+5. **시험 빌드.** release.yml을 손으로 실행(`gh workflow run release.yml --ref devel`). 패키지는 그 실행의 artifact로만 남고 릴리스는 생기지 않는다. 8의 태그가 같은 커밋을 가리키면 이 패키지가 그대로 릴리스에 실린다. APK는 릴리스 키가 있는 기기에서 `sh mobile/<앱>/build.sh`.
 6. **설치 시험.** 5의 패키지를 받아 형식마다 설치하고 [E2E-TEST.md](docs/E2E-TEST.md) 절차로 다섯 앱을 움직인다: deb(Ubuntu), rpm(Fedora), Flatpak, MSI(Windows VM), APK 다섯 개(에뮬레이터). 패키지마다 버전, 내장 구글 클라이언트(바이너리 안의 `client_id`), 창 크기(deb와 비교), 자료 폴더를 본다. CI 초록만으로 넘기지 않는다.
 7. **구글 로그인.** 설치한 패키지에서 실제 계정으로 로그인과 동기화 한 번. 계정 주인이 직접 한다. 시험 세션은 로그인과 동기화를 누르지 않는다.
-8. **태그와 게시.** 승인을 받은 뒤 `vX.Y.Z` 태그를 push한다. release.yml이 패키지를 빌드해 릴리스 초안을 만든다. 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z`(6에서 시험한 APK면 `--no-build`): 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시. 게시 뒤 릴리스 자산 목록과 `SHA256SUMS`를 확인한다.
+8. **태그와 게시.** 승인을 받은 뒤 `vX.Y.Z` 태그를 push한다. release.yml이 같은 커밋의 시험 빌드(5) 패키지로 릴리스 초안을 만들고, 그런 실행이 없으면 새로 빌드한다. 릴리스 키가 있는 기기에서 `packaging/android/release-apks.sh vX.Y.Z`(6에서 시험한 APK면 `--no-build`): 키·버전 확인, APK와 `SHA256SUMS` 줄 추가, 릴리스 게시. 게시 뒤 릴리스 자산 목록과 `SHA256SUMS`를 확인한다.
 9. **한 줄 설치.** `tools/install/install.sh`·`install.ps1`은 최신 릴리스를 스스로 찾으므로 고칠 것이 없다. 깨끗한 컨테이너에서 `curl -fsSL https://glasslet.atit.app/install.sh | sh`로 새 판이 깔리는지 본다. 스킬이 바뀌었으면 `tools/install/pin-skill.sh vX.Y.Z`로 `skill.sh`·`skill.ps1`의 핀과 해시를 갈고 커밋한다. 네 스크립트를 glasslet.atit.app 사이트의 `public/`에 복사해 배포한다(`npx wrangler deploy`).
 
 ## 파일과 호환성

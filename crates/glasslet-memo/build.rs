@@ -3,7 +3,9 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_library_paths([("glasslet-ui".to_string(), glasslet_ui::ui_dir())].into())
         .with_default_translation_context(slint_build::DefaultTranslationContext::None)
-        .with_bundled_translations(translations());
+        .with_bundled_translations(glasslet_ui::translations(
+            "../glasslet-memo-core/src/strings.tsv".as_ref(),
+        ));
     slint_build::compile_with_config("ui/app.slint", config).expect("slint compile");
     // Windows: put the app icon and version info into glasslet-memo.exe.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
@@ -13,33 +15,4 @@ fn main() {
         res.set("FileDescription", "Glasslet Memo");
         res.compile().expect("windows resource");
     }
-}
-
-/// The Slint side's Korean, made from memo-core's strings.tsv (one table
-/// for Rust and Slint): `<out>/lang/ko/LC_MESSAGES/glasslet-memo.po`.
-fn translations() -> std::path::PathBuf {
-    let tsv = std::path::Path::new("../glasslet-memo-core/src/strings.tsv");
-    println!("cargo::rerun-if-changed={}", tsv.display());
-    let text = std::fs::read_to_string(tsv).expect("strings.tsv");
-    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let mut po =
-        String::from("msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n");
-    for line in text
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with("##"))
-    {
-        let mut c = line.split('\t');
-        if let (Some(en), Some(ko)) = (c.next(), c.next())
-            && !ko.is_empty()
-        {
-            for part in ["msgid \"", &esc(en), "\"\nmsgstr \"", &esc(ko), "\"\n\n"] {
-                po.push_str(part);
-            }
-        }
-    }
-    let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");
-    let dir = root.join("ko").join("LC_MESSAGES");
-    std::fs::create_dir_all(&dir).expect("lang dir");
-    std::fs::write(dir.join("glasslet-memo.po"), po).expect("po");
-    root
 }

@@ -11,6 +11,7 @@ use glasslet_num::to_int;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::UNIX_EPOCH;
 
 /// The app's own folder in each board (hidden from boards and memos).
@@ -113,6 +114,9 @@ pub struct Store {
     /// When the store last changed files itself: a listing begun before
     /// that is out of date (it could see our own rename as someone else's).
     touched: std::time::Instant,
+    /// A write on the writing thread, and what came of the last one.
+    saving: Option<Saving>,
+    saved: Option<(String, io::Result<bool>)>,
 }
 
 /// "a/b/c.md" → "a/b"; "c.md" → "".
@@ -239,6 +243,27 @@ fn walk(
     }
 }
 
+/// A write on its way: the memo as it was, and the file's new time and size
+/// (`None`: someone else changed it, nothing written).
+#[derive(Debug)]
+struct Saving {
+    old: Memo,
+    done: Receiver<io::Result<Option<(u64, u64)>>>,
+}
+
+/// Writes `text` over the memo `was`, unless the file is another one by now:
+/// its time and size, then its bytes.
+fn write_over(root: &Path, abs: &Path, was: &Memo, text: &str) -> io::Result<Option<(u64, u64)>> {
+    let _lock = crate::write_lock(root)?;
+    let same = file_stamp(abs) == (was.modified, was.len)
+        && std::fs::read(abs).is_ok_and(|b| b == was.text.as_bytes());
+    if !same {
+        return Ok(None);
+    }
+    crate::write_atomic(abs, text)?;
+    Ok(Some(file_stamp(abs)))
+}
+
 impl Store {
     /// Open (and create) the data folder.
     ///
@@ -256,6 +281,8 @@ impl Store {
             layout_stamps: HashMap::new(),
             vault: lock::Vault::default(),
             touched: std::time::Instant::now(),
+            saving: None,
+            saved: None,
         };
         s.scan();
         Ok(s)
@@ -294,9 +321,16 @@ impl Store {
 
     /// A rename under the data folder's write lock (a sync never moves or
     /// writes the same file at that moment).
-    fn locked_rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let _lock = crate::write_lock(&self.root)?;
+    fn locked_rename(&mut self, from: &Path, to: &Path) -> io::Result<()> {
+        let _lock = self.write_lock()?;
         rename(from, to)
+    }
+
+    /// The data folder's write lock; a [`Store::write_later`] still running
+    /// is taken in first.
+    fn write_lock(&mut self) -> io::Result<glasslet_shell::paths::DirLock> {
+        self.settle();
+        crate::write_lock(&self.root)
     }
 
     /// When the store last changed a file itself (a save, a move, the
@@ -347,7 +381,7 @@ impl Store {
     /// A [`list`] begun at `started` on another thread: dropped when the
     /// store changed files since (the next one sees them), else applied.
     pub fn apply_if_fresh(&mut self, started: std::time::Instant, listing: Listing) -> Vec<Change> {
-        if started <= self.touched {
+        if started <= self.touched || self.saving() {
             return Vec::new();
         }
         self.apply(listing)
@@ -356,6 +390,7 @@ impl Store {
     /// [`Store::scan`] with a [`list`] made elsewhere: only the files whose
     /// time or size changed are read here.
     pub fn apply(&mut self, listing: Listing) -> Vec<Change> {
+        self.settle();
         let Listing { files, boards } = listing;
         self.boards = boards;
         let known: HashMap<String, usize> = self
@@ -543,7 +578,7 @@ impl Store {
     }
 
     fn write_file(&mut self, path: &str, text: &str) -> io::Result<()> {
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         self.write_file_locked(path, text)
     }
 
@@ -589,6 +624,7 @@ impl Store {
 
     /// Read one memo again from disk (after someone else changed it).
     pub fn reload(&mut self, path: &str) -> Option<&Memo> {
+        self.settle();
         let m = self.read(path)?;
         match self.index(path) {
             Some(i) => self.memos[i] = m,
@@ -719,7 +755,7 @@ impl Store {
         let plain = self
             .plain(path)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         if self.changed_on_disk(path) {
             return Err(io::Error::other("changed on disk; try again"));
         }
@@ -736,7 +772,7 @@ impl Store {
     /// When the memo is locked and its key is not open, or the file cannot be written.
     pub fn write_checked(&mut self, path: &str, text: &str) -> io::Result<bool> {
         let text = &self.sealed(path, text)?;
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         // Time and size, then the bytes themselves (a change within one
         // clock tick and of the same length is still a change).
         if self.changed_on_disk(path) {
@@ -750,6 +786,79 @@ impl Store {
         }
         self.write_file_locked(path, text)?;
         Ok(true)
+    }
+
+    /// [`Store::write_checked`] on the writing thread. The store has the new
+    /// text at once, and the old one again if it could not be written;
+    /// [`Store::saved`] tells. One at a time: another waits for it.
+    ///
+    /// # Errors
+    ///
+    /// When the memo is locked and its key is not open, or was not UTF-8.
+    pub fn write_later(&mut self, path: &str, text: &str) -> io::Result<()> {
+        self.settle();
+        let text = self.sealed(path, text)?;
+        let Some(i) = self.index(path) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        let m = &mut self.memos[i];
+        let old = m.clone();
+        m.locked = lock::is_locked(&text);
+        m.text.clone_from(&text);
+        self.touched = std::time::Instant::now();
+        let (root, abs, was) = (self.root.clone(), self.abs(path), old.clone());
+        let (tell, done) = channel();
+        self.saving = Some(Saving { old, done });
+        glasslet_shell::later::run(&abs.clone(), move || {
+            let _ = tell.send(write_over(&root, &abs, &was, &text));
+        });
+        Ok(())
+    }
+
+    /// A [`Store::write_later`] is on its way to the disk.
+    #[must_use]
+    pub fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// Wait for the [`Store::write_later`] still running.
+    pub fn settle(&mut self) {
+        if let Some(s) = self.saving.take() {
+            let r = s.done.recv();
+            self.wrote(s.old, r.unwrap_or_else(|e| Err(io::Error::other(e))));
+        }
+    }
+
+    /// The memo a [`Store::write_later`] wrote, once it ended, and what
+    /// [`Store::write_checked`] would have said.
+    pub fn saved(&mut self) -> Option<(String, io::Result<bool>)> {
+        if let Some(s) = self.saving.take() {
+            match s.done.try_recv() {
+                Err(TryRecvError::Empty) => self.saving = Some(s),
+                r => self.wrote(s.old, r.unwrap_or_else(|e| Err(io::Error::other(e)))),
+            }
+        }
+        self.saved.take()
+    }
+
+    fn wrote(&mut self, old: Memo, r: io::Result<Option<(u64, u64)>>) {
+        self.touched = std::time::Instant::now();
+        let path = old.path.clone();
+        if let Some(i) = self.index(&path) {
+            match r {
+                Ok(Some((modified, len))) => {
+                    self.memos[i].modified = modified;
+                    self.memos[i].len = len;
+                }
+                _ => self.memos[i] = old,
+            }
+        }
+        self.memos.sort_by(|a, b| {
+            b.modified
+                .cmp(&a.modified)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        self.saved = Some((path, r.map(|w| w.is_some())));
     }
 
     /// "Save as": a copy of the memo as `<name>.md` in `dir` (a free name
@@ -1218,7 +1327,7 @@ impl Store {
         if self.vault.decrypt(&sealed).map_err(refuse)? != plain {
             return Err(refuse(lock::LockError::Damaged));
         }
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         if self.changed_on_disk(path) {
             return Err(io::Error::other("changed on disk; try again"));
         }
@@ -1255,7 +1364,7 @@ impl Store {
         if self.vault.decrypt(&sealed).ok().as_deref() != Some(plain.as_str()) {
             return Err(denied(lock::LockError::Damaged));
         }
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         if self.changed_on_disk(path) || std::fs::read(self.abs(path))? != old.as_bytes() {
             return Err(io::Error::other("changed on disk"));
         }
@@ -1354,7 +1463,7 @@ impl Store {
             })
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))
             .and_then(|s| {
-                let _lock = crate::write_lock(&self.root)?;
+                let _lock = self.write_lock()?;
                 // Purged, restored or changed meanwhile: left alone.
                 let f = root.join(&it.path);
                 if std::fs::read(&f)? != it.text.as_bytes() {
@@ -1833,7 +1942,7 @@ impl Store {
     ///
     /// When the write lock cannot be taken or the layout cannot be written.
     pub fn save_board(&mut self, folder: &str) -> io::Result<()> {
-        let _lock = crate::write_lock(&self.root)?;
+        let _lock = self.write_lock()?;
         self.touched = std::time::Instant::now();
         // What is in memory now (board_mut would read the disk again and
         // drop the change just made).
@@ -1910,6 +2019,28 @@ mod tests {
 
     fn disk(s: &Store, p: &str) -> String {
         std::fs::read_to_string(s.abs(p)).unwrap()
+    }
+
+    #[test]
+    fn a_later_write_never_covers_an_outside_change_and_is_waited_for() {
+        let dir = temp();
+        let mut s = Store::open(&dir).unwrap();
+        let p = s.create("", "one", "Memo", None).unwrap();
+        s.write_later(&p, "two").unwrap();
+        // The store shows it at once; what touches the files waits for it.
+        assert_eq!(s.get(&p).unwrap().text, "two");
+        s.write(&p, "three").unwrap();
+        assert!(!s.saving() && matches!(s.saved(), Some((_, Ok(true)))));
+        assert_eq!(std::fs::read_to_string(s.abs(&p)).unwrap(), "three");
+        assert!(s.scan().is_empty(), "no change from outside");
+        std::fs::write(s.abs(&p), "from the CLI").unwrap();
+        s.write_later(&p, "four").unwrap();
+        s.settle();
+        assert!(matches!(s.saved(), Some((_, Ok(false)))));
+        assert_eq!(s.get(&p).unwrap().text, "three");
+        assert_eq!(s.scan(), vec![Change::Changed(p.clone())]);
+        assert_eq!(s.get(&p).unwrap().text, "from the CLI");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -32,7 +32,7 @@ use crate::lock::{hide_locked_asked, lock_if_idle, screen_lock_check};
 use crate::look::{look_into, set_language, tint_names, ui_words};
 use crate::memo::create::take_in;
 use crate::memo::ops::{close_win, quit_if_nothing_shown};
-use crate::memo::save::{RESTART, remember_geometry, save_all, save_win};
+use crate::memo::save::{RESTART, autosave, remember_geometry, save_all};
 use crate::memo::window::{open_from_outside, open_memo};
 use crate::pages::settings::apply_synced_prefs;
 use crate::pages::tips::tips_start;
@@ -208,13 +208,7 @@ fn make_list(prefs: &Prefs) -> Result<ListWindow, slint::PlatformError> {
 }
 
 /// The list window dressed from the prefs, and the app's state around it.
-fn make_app(
-    list: ListWindow,
-    store: Store,
-    prefs: Prefs,
-    prefs_file: Option<PathBuf>,
-    config_dir: Option<PathBuf>,
-) -> Shared {
+fn make_app(list: ListWindow, store: Store, prefs: Prefs, config_dir: Option<PathBuf>) -> Shared {
     let tints: Vec<Tint> = list.global::<Tints>().get_all().iter().collect();
     let memo_tints: Vec<Tint> = glasslet_memo_core::TINTS
         .iter()
@@ -239,16 +233,16 @@ fn make_app(
             .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
 
-    let prefs_mtime = prefs_file
-        .as_ref()
-        .and_then(|f| glasslet_shell::paths::mtime(f));
     let scratch = std::env::var_os("GLASSLET_CONFIG_DIR").is_some()
         || std::env::var_os("GLASSLET_MEMO_DIR").is_some();
     let app: Shared = Rc::new(RefCell::new(App {
         store,
         prefs,
         tips: glasslet_shell::tips::Tips::default(),
-        prefs_file,
+        prefs_file: config_dir
+            .as_deref()
+            .map(glasslet_settings_sync::local::SettingsFile::new),
+        saving: String::new(),
         config_dir,
         tints,
         memo_tints: ModelRc::new(VecModel::from(memo_tints)),
@@ -303,7 +297,6 @@ fn make_app(
         list_board: None,
         sync: sync::Sync::load(),
         settings_sync: glasslet_settings_sync::auto::Auto::new("memo"),
-        prefs_mtime,
     }));
     {
         let a = app.borrow();
@@ -396,9 +389,7 @@ fn tick(app: &Shared) {
             .map(|(i, _)| i)
             .collect()
     };
-    for i in due {
-        save_win(app, i);
-    }
+    autosave(app, &due);
     screen_lock_check(app);
     lock_if_idle(app);
     let gone: Vec<i32> = app
@@ -481,7 +472,10 @@ fn watch_folder(app: &Shared) -> Receiver<(Instant, Listing)> {
 /// The folder, window places, and a second start asking for the list (every
 /// 500 ms; `ticks` counts them).
 fn poll(app: &Shared, ticks: u32, walks: &Receiver<(Instant, Listing)>) {
-    if let Some((started, listing)) = walks.try_iter().last() {
+    // The app's own write is no change from outside; the next look sees all.
+    if let Some((started, listing)) = walks.try_iter().last()
+        && !app.borrow().store.saving()
+    {
         apply_scan(app, started, listing);
     }
     if ticks.is_multiple_of(2) {
@@ -620,7 +614,7 @@ fn start() -> Result<(), slint::PlatformError> {
     if let Some(st) = glasslet_shell::paths::state_root() {
         store.pin_recovery(&st.join("memo"));
     }
-    let app = make_app(list, store, prefs, prefs_file, config_dir);
+    let app = make_app(list, store, prefs, config_dir);
     // A phone may kill the app once it leaves the screen: save every memo then.
     #[cfg(target_os = "android")]
     glasslet_mobile_shell::on_leave({

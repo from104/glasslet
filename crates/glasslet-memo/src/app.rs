@@ -11,6 +11,7 @@ use glasslet_memo_core::i18n::tf;
 use glasslet_memo_core::search::Prepared;
 use glasslet_memo_core::store::{Trashed, TrashedBoard};
 use glasslet_memo_core::{Prefs, Store};
+use glasslet_settings_sync::local::SettingsFile;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -90,7 +91,10 @@ pub struct App {
     pub prefs: Prefs,
     /// The short tips dialog in the list window (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
-    pub prefs_file: Option<PathBuf>,
+    /// settings.json as this app last wrote or read it.
+    pub prefs_file: Option<SettingsFile>,
+    /// The window's text the autosave has on its way to the disk.
+    pub saving: String,
     /// Its folder of settings and inbox (`<config>/memo`).
     pub config_dir: Option<PathBuf>,
     /// Every glass tint (glasslet-ui Tints) and the seven a memo can take.
@@ -162,8 +166,6 @@ pub struct App {
     /// Screen locks seen so far (MEMO-LOCK-DESIGN §9.4).
     pub screen_locks: u32,
     pub bio: Bio,
-    /// settings.json as this app last wrote or read it.
-    pub prefs_mtime: Option<std::time::SystemTime>,
     /// Google Drive sync (MEMO-SYNC-DESIGN).
     pub sync: sync::Sync,
     /// Every app's settings and histories (SUITE-SYNC-DESIGN §6).
@@ -189,24 +191,8 @@ pub fn data_root(prefs: &Prefs) -> PathBuf {
 
 impl App {
     pub fn save_prefs(&mut self) {
-        // The sync writes this file under the same lock (for a moment only).
-        let _lock = self
-            .prefs_file
-            .as_ref()
-            .and_then(|f| f.parent())
-            .and_then(|d| {
-                glasslet_shell::paths::DirLock::try_acquire_for(d, Duration::from_secs(1))
-                    .ok()
-                    .flatten()
-            });
-        // Settings synced from another PC since our last write: take them in
-        // first, so this write does not undo them (SUITE-SYNC-DESIGN §6).
-        if self.absorb_prefs() {
-            self.stale.prefs = true;
-        }
-        if let Some(f) = &self.prefs_file {
-            let _ = glasslet_memo_core::write_atomic(f, &self.prefs.to_json());
-            self.prefs_mtime = glasslet_shell::paths::mtime(f);
+        if let Some(f) = &mut self.prefs_file {
+            f.save(self.prefs.to_json());
         }
     }
 
@@ -239,17 +225,10 @@ impl App {
     /// the list's tint) from settings.json when another program changed it.
     /// True when one changed.
     pub fn absorb_prefs(&mut self) -> bool {
-        let Some(f) = self.prefs_file.clone() else {
+        let Some(text) = self.prefs_file.as_mut().and_then(SettingsFile::changed) else {
             return false;
         };
-        let m = glasslet_shell::paths::mtime(&f);
-        if m == self.prefs_mtime {
-            return false;
-        }
-        self.prefs_mtime = m;
-        let Some(disk) = std::fs::read_to_string(&f).ok().map(|t| Prefs::parse(&t)) else {
-            return false;
-        };
+        let disk = Prefs::parse(&text);
         let p = &mut self.prefs;
         let changed = p.lang != disk.lang
             || p.view != disk.view

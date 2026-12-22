@@ -26,7 +26,7 @@ jobs:
       tested: ${{ steps.find.outputs.tested }}
     steps:
       - id: find
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -39,13 +39,13 @@ jobs:
               -q '[.artifacts[] | select(.expired | not) | .name] | map(select(. == "linux" or . == "flatpak" or . == "windows")) | length')
             [ "$kept" = 3 ] || packages=
           fi
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
-          echo "tested=$(green ci.yml)" >> "$GITHUB_OUTPUT"
+          tested=$(green ci.yml)
+          printf '%s\n' "packages=$packages" "tested=$tested" >> "$GITHUB_OUTPUT"
 
   test:
     name: Test
     needs: find
-    if: startsWith(github.ref, 'refs/tags/') && needs.find.outputs.tested == ''
+    if: github.event_name == 'push' && needs.find.outputs.tested == ''
     permissions:
       contents: read
       actions: write
@@ -184,7 +184,7 @@ jobs:
   publish:
     name: Release
     # Runs also when a job above was skipped, never when one failed.
-    if: startsWith(github.ref, 'refs/tags/') && !failure() && !cancelled()
+    if: github.event_name == 'push' && !failure() && !cancelled()
     needs: [find, test, linux, flatpak, windows-exe, windows]
     runs-on: ubuntu-24.04
     permissions:

@@ -47,18 +47,6 @@ jobs:
       - name: Record the built tree
         shell: bash
         run: "$(command -v python3 || command -v python)" tools/ci/freshen.py save
-      # The repository's caches share 10 GB. This run's cache is saved after
-      # the last step; of the earlier ones only the newest stays.
-      - name: Drop replaced caches
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "ci-${{ matrix.task }}-$RUNNER_OS-" \
-            --sort created_at --order desc --json id -q '.[1:][].id' |
-            while read -r id; do gh cache delete "${id//$'\r'/}" --repo "$GITHUB_REPOSITORY"; done
 
   # Security advisories, licenses and sources of the desktop workspace and the
   # Android apps' lock files (deny.toml). Reads the lock files, builds nothing.

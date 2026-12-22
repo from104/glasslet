@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: write # deletes the caches a newer run replaced
 
 env:
   CARGO_TERM_COLOR: always

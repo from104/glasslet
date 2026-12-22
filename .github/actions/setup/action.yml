@@ -34,25 +34,47 @@ runs:
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld"
         } >> "$GITHUB_ENV"
 
-    # A pull request reads the cache of its base branch and saves none.
+    # The weekly macOS run checks out another commit than github.sha.
+    - id: key
+      shell: bash
+      run: |
+        echo "prefix=${{ inputs.name }}-$RUNNER_OS-${{ steps.rust.outputs.cachekey }}-" >> "$GITHUB_OUTPUT"
+        echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    # Only a branch saves (after the job's last step, if all passed). A pull
+    # request reads the cache of its base branch; a tag's cache is of no use
+    # to any other run.
     - uses: actions/cache@v4
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && github.ref_type == 'branch'
       with:
         path: |
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
           target
-        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
-        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
+        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.commit }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
     - uses: actions/cache/restore@v4
-      if: github.event_name == 'pull_request'
+      if: github.event_name == 'pull_request' || github.ref_type != 'branch'
       with:
         path: |
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
           target
-        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
-        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
+        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.commit }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    # The repository's caches share 10 GB: of the earlier ones keep the newest.
+    - name: Drop replaced caches
+      if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        gh cache list --ref "$GITHUB_REF" --key "${{ inputs.name }}-$RUNNER_OS-" \
+          --sort created_at --order desc --json id -q '.[1:][].id' | tr -d '\r' |
+          while read -r id; do gh cache delete "$id"; done
 
     # The empty client file equals no file (glasslet-google/build.rs), but
     # Cargo builds a crate that watches a missing file again every time.

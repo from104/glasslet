@@ -608,6 +608,9 @@ export component TaskRowView inherits Rectangle {
             animate opacity { duration: Motion.pop; }
             key-pressed(e) => {
                 if (e.text == Key.Escape) { root.edit-done(field.text, "esc"); return accept; }
+                // Tab: a subtask of the task above; Shift+Tab: back. The field stays open.
+                if (e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) { root.edit-done(field.text, "outdent"); return accept; }
+                if (e.text == Key.Tab) { root.edit-done(field.text, "indent"); return accept; }
                 if (e.text == Key.UpArrow) { root.edit-done(field.text, "up"); return accept; }
                 if (e.text == Key.DownArrow) { root.edit-done(field.text, "down"); return accept; }
                 // Keys a field does not use stay here (no list key while typing).

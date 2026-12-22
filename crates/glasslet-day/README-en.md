@@ -46,9 +46,9 @@ Every action has one key, two at most. The sticky keys of the desktop work. `F1`
 | `B` `L` `H` `I` | calendar list, lunar dates, holidays, task due dates |
 | `+` | add a calendar |
 | `-` `=` | hours lower, taller |
-| `R`, `F5` | sync now |
+| `F5`, `R` | sync now |
 | `Ctrl+C` `Ctrl+V` | copy an event, paste it on the picked day |
-| `?` `F1` `S` `Ctrl+,` `Alt+D` | help, settings, light or dark |
+| `F1` `?` `Ctrl+,` `S` `Alt+D` | help, settings, light or dark |
 | `F11` | full screen |
 | `Esc` | closes the top thing first, and stops a drag |
 

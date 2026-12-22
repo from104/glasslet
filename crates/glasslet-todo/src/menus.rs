@@ -122,9 +122,9 @@ pub fn row_menu(app: &Shared, at: Option<(f32, f32)>) {
     let is_sub = app.borrow().store.parent_of(&first).is_some();
     if !done {
         items.push(if is_sub {
-            entry("outdent", t("Not a subtask"), "[")
+            entry("outdent", t("Not a subtask"), "Shift+Tab")
         } else {
-            entry("indent", t("Make a subtask"), "]")
+            entry("indent", t("Make a subtask"), "Tab")
         });
     }
     items.push(sep());

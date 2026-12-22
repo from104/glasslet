@@ -613,6 +613,12 @@ export component TodoWindow inherits Window {
                     if (e.text == Key.DownArrow) { return root.key("alt-down") ? accept : reject; }
                     return reject;
                 }
+                // Tab in the list: the picked task becomes a subtask, Shift+Tab
+                // undoes it. With none picked (Esc) or from a button, Tab moves the focus.
+                if (e.text == Key.Tab || e.text == Key.Backtab) {
+                    if (!self.has-focus || self.covered) { return reject; }
+                    return root.key(e.text == Key.Backtab || e.modifiers.shift ? "backtab" : "tab") ? accept : reject;
+                }
                 if (e.modifiers.shift) {
                     if (e.text == Key.UpArrow) { return root.key("shift-up") ? accept : reject; }
                     if (e.text == Key.DownArrow) { return root.key("shift-down") ? accept : reject; }

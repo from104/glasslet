@@ -130,7 +130,12 @@ pub fn flush_inline(app: &Shared) {
 
 /// The field in a row is left: `how` is enter, esc, blur, up or down.
 /// The title is kept in every case (Google Tasks: Esc ends the edit too).
+/// indent and outdent (Tab, Shift+Tab) keep the field open.
 pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
+    if matches!(how, "indent" | "outdent") {
+        edit_indent(app, row, text, how == "indent");
+        return;
+    }
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("glasslet-todo: edit {row} {how}");
     }
@@ -199,6 +204,68 @@ pub fn edit_done(app: &Shared, row: &str, text: &str, how: &str) {
         }
         _ => {}
     }
+}
+
+/// Tab, Shift+Tab in a title field: the row goes under the task above, or
+/// back to the top level, and typing goes on.
+fn edit_indent(app: &Shared, row: &str, text: &str, deeper: bool) {
+    if !can_indent(app) {
+        return;
+    }
+    // A field drawn anew by the move starts from what was typed.
+    app.borrow_mut().edit_live = Some((row.to_string(), text.to_string()));
+    let draft = app.borrow().draft.clone().filter(|d| d.id == row);
+    if let Some(mut d) = draft {
+        let to = {
+            let a = app.borrow();
+            match (deeper, d.parent.take()) {
+                (true, None) => a
+                    .built
+                    .iter()
+                    .position(|b| b.row.id == row)
+                    .and_then(|i| parent_above(&a, i, Some(d.list.as_str()), &[]))
+                    .map(|p| (Some(p), Place::Bottom)),
+                (false, Some(p)) => Some((None, Place::After(p))),
+                _ => None,
+            }
+        };
+        let Some((parent, place)) = to else { return };
+        d.parent = parent;
+        d.place = place;
+        app.borrow_mut().draft = Some(d);
+        view::refresh(app);
+    } else {
+        if app.borrow().edit.as_deref() != Some(row) {
+            return;
+        }
+        let ids = [row.to_string()];
+        let moved = indent_ops(&app.borrow(), &ids, deeper);
+        if moved.is_empty() {
+            return;
+        }
+        // The title typed so far and the move are one undo step.
+        let title = text.trim();
+        let renamed = app
+            .borrow()
+            .store
+            .get(row)
+            .is_some_and(|t0| !title.is_empty() && t0.title != title);
+        let mut ops = Vec::new();
+        if renamed {
+            ops.push(Op::Edit(
+                row.to_string(),
+                glasslet_todo_core::Change {
+                    title: Some(title.to_string()),
+                    ..Default::default()
+                },
+            ));
+        }
+        ops.extend(moved);
+        crate::ops::apply(app, ops, vec![]);
+        view::refresh(app);
+    }
+    set_editing(app, true);
+    view::keep_in_view(app);
 }
 
 /// A new row right below `id` (Google Tasks' Enter): a parent with open
@@ -357,10 +424,17 @@ pub fn put_draft(app: &App, out: &mut Vec<Built>) {
         .list(&d.list)
         .map(|l| view::accent(app, &l.tint))
         .unwrap_or_default();
+    // Typed text stays when Tab moves the new row.
+    let typed = app
+        .edit_live
+        .as_ref()
+        .filter(|(r, _)| *r == d.id)
+        .map(|(_, x)| SharedString::from(x.as_str()))
+        .unwrap_or_default();
     let row = TaskRow {
         kind: 0,
         id: d.id.clone().into(),
-        title: SharedString::new(),
+        title: typed,
         spoken: t("New task").into(),
         accent,
         indent: d.parent.is_some(),
@@ -467,75 +541,88 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
     Some(id)
 }
 
-/// `]` `[` (Ctrl+] Ctrl+[): under the task above / back to the top level.
-pub fn indent(app: &Shared, ids: &[String], deeper: bool) {
-    let ops: Vec<Op> = {
+/// Subtasks are made by hand order only; elsewhere a toast says so.
+fn can_indent(app: &Shared) -> bool {
+    let ok = {
         let a = app.borrow();
-        if !hand_sorted(&a) || a.filter != View::All || a.search.is_some() {
-            drop(a);
-            app.borrow_mut()
-                .toast(t("Subtasks are made in a list in My order"), 0, "");
-            return;
-        }
-        let mut ops = Vec::new();
-        // Outdented subtasks of one parent follow each other after it (agy review #20).
-        let mut after: std::collections::BTreeMap<String, String> =
-            std::collections::BTreeMap::new();
-        for id in ids {
-            if a.store.get(id).is_none_or(|t0| t0.done) {
-                continue;
-            }
-            match (deeper, a.store.parent_of(id)) {
-                (true, None) => {
-                    if !a.store.children_of(id).is_empty() {
-                        continue;
-                    }
-                    // The open top-level task shown above it, in the same list.
-                    let li = a.store.find(id).map(|x| x.0);
-                    let i = a
-                        .built
-                        .iter()
-                        .position(|b| b.task.as_deref() == Some(id.as_str()));
-                    let above = i.and_then(|i| {
-                        a.built[..i]
-                            .iter()
-                            .rev()
-                            .filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done)
-                            .filter_map(|b| b.task.clone())
-                            .find(|x| a.store.find(x).map(|f| f.0) == li && !ids.contains(x))
-                    });
-                    let above = above.or_else(|| {
-                        // Several picked: the first picked one's parent (in
-                        // the same list) takes the rest.
-                        ops.iter().find_map(|o: &Op| {
-                            if let Op::Parent(_, Some(p), _) = o {
-                                Some(p.clone())
-                            } else {
-                                None
-                            }
-                            .filter(|p| a.store.find(p).map(|f| f.0) == li)
-                        })
-                    });
-                    if let Some(p) = above {
-                        ops.push(Op::Parent(id.clone(), Some(p), Place::Bottom));
-                    }
-                }
-                (false, Some(p)) => {
-                    let at = after.get(&p).cloned().unwrap_or_else(|| p.clone());
-                    after.insert(p, id.clone());
-                    ops.push(Op::Parent(id.clone(), None, Place::After(at)));
-                }
-                _ => {}
-            }
-        }
-        ops
+        hand_sorted(&a) && a.filter == View::All && a.search.is_none()
     };
+    if !ok {
+        app.borrow_mut()
+            .toast(t("Subtasks are made in a list in My order"), 0, "");
+    }
+    ok
+}
+
+/// The open top-level task shown above row `i`, in the same list.
+fn parent_above(a: &App, i: usize, list: Option<&str>, skip: &[String]) -> Option<String> {
+    a.built[..i]
+        .iter()
+        .rev()
+        .filter(|b| b.row.kind == 0 && !b.row.indent && !b.row.done)
+        .filter_map(|b| b.task.clone())
+        .find(|x| a.store.list_of(x).map(|l| l.id.as_str()) == list && !skip.contains(x))
+}
+
+/// Tab Shift+Tab, `]` `[` (Ctrl+] Ctrl+[): under the task above / back to
+/// the top level.
+pub fn indent(app: &Shared, ids: &[String], deeper: bool) {
+    if !can_indent(app) {
+        return;
+    }
+    let ops = indent_ops(&app.borrow(), ids, deeper);
     if ops.is_empty() {
         return;
     }
     crate::ops::apply(app, ops, vec![]);
     view::refresh(app);
     view::keep_in_view(app);
+}
+
+fn indent_ops(a: &App, ids: &[String], deeper: bool) -> Vec<Op> {
+    let mut ops = Vec::new();
+    // Outdented subtasks of one parent follow each other after it (agy review #20).
+    let mut after: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for id in ids {
+        if a.store.get(id).is_none_or(|t0| t0.done) {
+            continue;
+        }
+        match (deeper, a.store.parent_of(id)) {
+            (true, None) => {
+                if !a.store.children_of(id).is_empty() {
+                    continue;
+                }
+                let list = a.store.list_of(id).map(|l| l.id.as_str());
+                let above = a
+                    .built
+                    .iter()
+                    .position(|b| b.task.as_deref() == Some(id.as_str()))
+                    .and_then(|i| parent_above(a, i, list, ids));
+                let above = above.or_else(|| {
+                    // Several picked: the first picked one's parent (in
+                    // the same list) takes the rest.
+                    ops.iter().find_map(|o: &Op| {
+                        if let Op::Parent(_, Some(p), _) = o {
+                            Some(p.clone())
+                        } else {
+                            None
+                        }
+                        .filter(|p| a.store.list_of(p).map(|l| l.id.as_str()) == list)
+                    })
+                });
+                if let Some(p) = above {
+                    ops.push(Op::Parent(id.clone(), Some(p), Place::Bottom));
+                }
+            }
+            (false, Some(p)) => {
+                let at = after.get(&p).cloned().unwrap_or_else(|| p.clone());
+                after.insert(p, id.clone());
+                ops.push(Op::Parent(id.clone(), None, Place::After(at)));
+            }
+            _ => {}
+        }
+    }
+    ops
 }
 
 /// A drag whose row went (another view, a search, the task done or

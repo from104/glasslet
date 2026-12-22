@@ -31,7 +31,7 @@ pub const KEYS: [(&str, &str); 32] = [
     ("Space", "Done / not done"),
     ("Delete", "To the trash (undo with U)"),
     (
-        "] [ · Ctrl+] Ctrl+[",
+        "Tab Shift+Tab · ] [ · Ctrl+] Ctrl+[",
         "Make a subtask · back to the top level",
     ),
     ("A · Ctrl+Alt+Enter", "Add a subtask"),
@@ -53,12 +53,12 @@ pub const KEYS: [(&str, &str); 32] = [
     ("O · . · Menu key", "The task menu (right click too)"),
     ("U · Ctrl+Z · Ctrl+Y", "Undo · redo (20 steps)"),
     ("Esc", "Closes the top thing first"),
-    ("? · Ctrl+/ · F1", "Help (this page)"),
+    ("F1 · ? · Ctrl+/", "Help (this page)"),
     ("Ctrl+, · Alt+D", "Settings · light or dark"),
     ("F11", "Full screen"),
     ("F5", "Sync with Google Drive now"),
     ("F6", "Short tips"),
-    ("Tab", "Every button, with a ring"),
+    ("Esc, Tab", "Every button, with a ring"),
     ("⋯", "List menu: sort by my order, date, star, recent"),
     (
         "Quick add",

@@ -38,7 +38,7 @@ Tasks are kept in plain files on your PC, and Google Tasks is a mirror you can s
 | `E` | details |
 | `Space` | done / not done |
 | `Delete` | to the trash |
-| `]` `[` | make a subtask, back to the top level |
+| `Tab` `Shift+Tab`, `]` `[` | make a subtask, back to the top level (while typing a title: `Tab` `Shift+Tab`) |
 | `A` | add a subtask |
 | `Ctrl+↑↓` | move one place; `Ctrl+Shift+↑↓` to the top or bottom |
 | `D`, `B`, `S` | due, reminder, star |

@@ -86,6 +86,11 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "alt-down" => return shift_order(app, 1),
         "move-top" => return shift_order(app, -100_000),
         "move-bottom" => return shift_order(app, 100_000),
+        // Tab with a task picked; with none it goes to the next button.
+        "tab" | "backtab" => {
+            return !app.borrow().sel.is_empty()
+                && picked_key(app, if k == "tab" { "indent" } else { "outdent" });
+        }
         "v" => return start_move(app),
         "g" => list_menu(app, "goto", vec![], None),
         _ => return picked_key(app, k),

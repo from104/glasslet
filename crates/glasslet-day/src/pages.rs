@@ -65,11 +65,11 @@ const HELP_KEYS: [(&str, &str); 28] = [
     ),
     ("+", "Add a calendar"),
     ("-  =", "Hours lower · taller (week, 4 days, day)"),
-    ("R · F5", "Sync now"),
+    ("F5 · R", "Sync now"),
     ("F6", "Short tips"),
     ("Ctrl+C · Ctrl+V", "Copy an event · paste on the picked day"),
     (
-        "? · F1 · S · Ctrl+, · Alt+D",
+        "F1 · ? · Ctrl+, · S · Alt+D",
         "Help · settings · light or dark",
     ),
     ("F11", "Full screen"),

@@ -77,7 +77,7 @@ fn main() -> Result<(), slint::PlatformError> {
 /// The phone build's entry (mobile/todo builds this file as its library).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-fn android_main(android: slint::android::AndroidApp) {
+extern "Rust" fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
     let cat = android_logger::AndroidLogger::new(

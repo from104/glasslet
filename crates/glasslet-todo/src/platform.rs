@@ -20,31 +20,11 @@ pub fn open_url(url: &str) {
     glasslet_mobile_shell::java::open_url(url);
 }
 
-/// The phone's window calls, plus the full-screen state Todo keeps on the
-/// desktop: a phone app is always full screen, so there is nothing to track.
+/// The phone's window calls, with the words of a full screen request.
 #[cfg(target_os = "android")]
 pub mod native {
     pub use glasslet_mobile_shell::desktop::native::*;
-    pub use glasslet_shell::fullscreen::{Big, Geometry, on_off};
-
-    #[derive(Default)]
-    pub struct Fullscreen;
-
-    impl Fullscreen {
-        pub fn seed(&self, _g: Geometry) {}
-        pub fn kind(&self) -> Big {
-            Big::Full
-        }
-        pub fn choose(&self, _kind: Big) {}
-        pub fn set(&self, _w: &slint::Window, _on: bool) {}
-        pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
-            let s = w.size().to_logical(w.scale_factor());
-            ((s.width as u32, s.height as u32), None)
-        }
-        pub fn sync(&self, _w: &slint::Window) -> Option<bool> {
-            None
-        }
-    }
+    pub use glasslet_shell::fullscreen::on_off;
 }
 
 /// Phone: the next reminders go to Android, which posts them while the app

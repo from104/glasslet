@@ -205,7 +205,7 @@ pub fn accept(app: &Shared) {
     let format = up::format();
     if !format.installs() || !up::allowed() {
         // A test run opens nothing on the person's desktop.
-        if !app.borrow().scratch {
+        if !app.borrow().place.scratch {
             crate::platform::open_url(&r.page);
         }
         return;

@@ -41,7 +41,7 @@ fn add(app: &Shared, r: Ringing) {
             return;
         }
         store::log(&a.paths, "rang", &r.key, &r.title, now);
-        if !a.scratch {
+        if !a.place.scratch {
             let tx = a.notes.0.clone();
             let when = zone::parts(r.at, &zone::zone(""));
             crate::platform::desktop::notify(
@@ -121,7 +121,7 @@ pub fn alarm_fired(app: &Shared, f: Fire, now: i64) {
             &[&fmt::clock(p.h, p.m, a.settings.h24, a.lang), &title],
         );
         a.toast(&msg, 1, "");
-        if !a.scratch {
+        if !a.place.scratch {
             crate::platform::desktop::notify(
                 "Glasslet Clock",
                 APP_ID,
@@ -292,6 +292,40 @@ pub fn timer_ended(app: &Shared, tm: &Timer, now: i64) {
     view::refresh_timers(app);
 }
 
+/// Snooze one: a timer gets a few more minutes, the rest ring again.
+fn snooze(a: &mut App, r: &Ringing, now: i64) {
+    let mins = if r.snooze == 0 {
+        a.settings.snooze
+    } else {
+        r.snooze
+    };
+    let until = now + i64::from(mins) * 60_000;
+    if r.source == "timer" {
+        // A timer snoozes as "a few more minutes".
+        let steady = a.steady();
+        if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == r.id) {
+            tm.add(i64::from(mins) * 60_000, steady);
+        }
+    } else {
+        a.state.snoozes.push(Snooze {
+            key: r.key.clone(),
+            source: r.source.clone(),
+            id: r.id.clone(),
+            title: r.title.clone(),
+            note: r.note.clone(),
+            open: r.open.clone(),
+            until,
+        });
+        if r.source != "clock" {
+            a.ack(&r.key, "snoozed", Some(until));
+        }
+    }
+    a.state_dirty = true;
+    store::log(&a.paths, "snoozed", &r.key, &r.title, now);
+    let msg = tf("Again in {} min", &[&mins.to_string()]);
+    a.toast(&msg, 0, "");
+}
+
 /// Snooze, dismiss, open, done, dismiss-all; `key` "" = the first.
 pub fn act(app: &Shared, what: &str, key: &str) {
     let now = glasslet_shell::time::now_ms();
@@ -319,36 +353,7 @@ pub fn act(app: &Shared, what: &str, key: &str) {
         let mut a = app.borrow_mut();
         match what {
             "snooze" => {
-                let mins = if r.snooze == 0 {
-                    a.settings.snooze
-                } else {
-                    r.snooze
-                };
-                let until = now + i64::from(mins) * 60_000;
-                if r.source == "timer" {
-                    // A timer snoozes as "a few more minutes".
-                    let steady = a.steady();
-                    if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == r.id) {
-                        tm.add(i64::from(mins) * 60_000, steady);
-                    }
-                } else {
-                    a.state.snoozes.push(Snooze {
-                        key: r.key.clone(),
-                        source: r.source.clone(),
-                        id: r.id.clone(),
-                        title: r.title.clone(),
-                        note: r.note.clone(),
-                        open: r.open.clone(),
-                        until,
-                    });
-                    if r.source != "clock" {
-                        a.ack(&r.key, "snoozed", Some(until));
-                    }
-                }
-                a.state_dirty = true;
-                store::log(&a.paths, "snoozed", &r.key, &r.title, now);
-                let msg = tf("Again in {} min", &[&mins.to_string()]);
-                a.toast(&msg, 0, "");
+                snooze(&mut a, &r, now);
             }
             "done" => {
                 if r.source != "clock" && r.source != "timer" {
@@ -409,7 +414,6 @@ pub fn act(app: &Shared, what: &str, key: &str) {
     view::refresh_timers(app);
 }
 
-/// Once a second: the sound's next round, the ten-minute stop.
 /// A phone: the ring fills the one window (its size is known only once the
 /// app's surface is up, maybe after the ring started).
 fn fit_phone(r: &RingWindow) {
@@ -420,13 +424,15 @@ fn fit_phone(r: &RingWindow) {
     let s = w.size().to_logical(w.scale_factor());
     if s.width > 0.0
         && s.height > 0.0
-        && (s.width != r.get_phone_width() || s.height != r.get_phone_height())
+        && (s.width.to_bits() != r.get_phone_width().to_bits()
+            || s.height.to_bits() != r.get_phone_height().to_bits())
     {
         r.set_phone_width(s.width);
         r.set_phone_height(s.height);
     }
 }
 
+/// Once a second: the sound's next round, the ten-minute stop.
 pub fn beat(app: &Shared) {
     if let Some(r) = app.borrow().ring_ui.as_ref() {
         fit_phone(r);
@@ -464,8 +470,8 @@ fn show_ring(app: &Shared) {
         let Ok(r) = RingWindow::new() else { return };
         r.set_mobile(crate::platform::MOBILE);
         fit_phone(&r);
-        ui_words(r.global::<UiTxt>());
-        look_into(r.global::<Look>());
+        ui_words(&r.global::<UiTxt>());
+        look_into(&r.global::<Look>());
         let all: Vec<Tint> = r.global::<Tints>().get_all().iter().collect();
         // The design's amber is the Suite's autumn (six tints, UX §4).
         r.set_tint(view::tint_named(&all, "autumn"));

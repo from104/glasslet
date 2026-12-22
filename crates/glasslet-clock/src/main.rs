@@ -50,6 +50,23 @@ pub enum Undo {
     World(String, usize),
 }
 
+/// Reminder files other apps' cores must write again.
+pub struct Due {
+    /// Day's (a Day reminder was answered). CONTRACT §10.2.
+    pub day: bool,
+    /// The same for Todo's reminders (TODO-DESIGN §9.2).
+    pub todo: bool,
+    /// A "완료" could not be written, so this PC's acks are applied again.
+    pub todo_acks: bool,
+}
+
+/// Where this run lives.
+pub struct Place {
+    pub has_tray: bool,
+    /// A test run in scratch folders.
+    pub scratch: bool,
+}
+
 pub struct App {
     /// The short tips dialog (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
@@ -72,14 +89,9 @@ pub struct App {
     pub others_seen: Vec<Option<SystemTime>>,
     pub acks: Vec<Ack>,
     pub device: String,
-    /// Day's reminders need writing again (a Day reminder was answered),
-    /// and the day they were last written (once a day). CONTRACT §10.2.
-    pub day_sync_due: bool,
+    pub due: Due,
+    /// The days Day's and Todo's reminders were last written (once a day).
     pub day_synced_on: i64,
-    /// The same for Todo's reminders (TODO-DESIGN §9.2); `todo_acks_due`:
-    /// a "완료" could not be written, so this PC's acks are applied again.
-    pub todo_sync_due: bool,
-    pub todo_acks_due: bool,
     pub todo_synced_on: i64,
     /// Focus timers' "완료" that found Todo's lock busy: `(open_id, since)`,
     /// tried again on each beat (a timer writes no ack to fall back on).
@@ -90,7 +102,7 @@ pub struct App {
     pub ui: ClockWindow,
     pub mover: Mover,
     pub tray: Option<ClockTray>,
-    pub has_tray: bool,
+    pub place: Place,
     pub ring_ui: Option<RingWindow>,
     pub ring_mover: Mover,
     pub ringing: Vec<ring::Ringing>,
@@ -120,7 +132,6 @@ pub struct App {
     pub confirm: String,
     /// The update check (update.rs).
     pub upd: update::Upd,
-    pub scratch: bool,
     pub first_tick: bool,
 }
 
@@ -249,10 +260,10 @@ impl App {
         // A Day reminder answered for good: Day writes its next one (Day may
         // be closed, so Clock asks Day's core; CONTRACT §5, §10.2).
         if key.starts_with("day:") && matches!(state, "done" | "dismissed" | "missed") {
-            self.day_sync_due = true;
+            self.due.day = true;
         }
         if key.starts_with("todo:") && matches!(state, "done" | "dismissed" | "missed") {
-            self.todo_sync_due = true;
+            self.due.todo = true;
         }
     }
 
@@ -271,7 +282,7 @@ pub fn set_language(code: &str) -> &'static str {
     lang
 }
 
-pub fn ui_words(g: UiTxt<'_>) {
+pub fn ui_words(g: &UiTxt<'_>) {
     g.set_close(t("Close").into());
     g.set_menu(t("Menu").into());
     g.set_minimize(t("Minimize").into());
@@ -282,7 +293,7 @@ pub fn ui_words(g: UiTxt<'_>) {
     g.set_on_top_off(t("Always on top, off").into());
 }
 
-pub fn look_into(g: Look<'_>) {
+pub fn look_into(g: &Look<'_>) {
     let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
@@ -358,7 +369,7 @@ pub fn close(app: &Shared) {
     remember_geometry(app);
     let (tray, ui) = {
         let a = app.borrow();
-        (a.has_tray, a.ui.clone_strong())
+        (a.place.has_tray, a.ui.clone_strong())
     };
     if tray {
         let _ = ui.hide();
@@ -718,7 +729,7 @@ fn day_sync(app: &Shared, now: i64) {
     let today = now.div_euclid(86_400_000);
     let due = {
         let a = app.borrow();
-        a.day_sync_due || a.day_synced_on != today
+        a.due.day || a.day_synced_on != today
     };
     if !due {
         return;
@@ -732,7 +743,7 @@ fn day_sync(app: &Shared, now: i64) {
     let mut a = app.borrow_mut();
     match r {
         Ok(changed) => {
-            a.day_sync_due = false;
+            a.due.day = false;
             a.day_synced_on = today;
             // Read day.json again even within the same mtime second.
             if changed {
@@ -754,7 +765,7 @@ fn todo_sync(app: &Shared, now: i64) {
         let mut a = app.borrow_mut();
         a.todo_retry.extend(retry);
         if finished {
-            a.todo_sync_due = true;
+            a.due.todo = true;
             a.others_seen.clear();
         }
     }
@@ -763,8 +774,8 @@ fn todo_sync(app: &Shared, now: i64) {
         let a = app.borrow();
         let new_day = a.todo_synced_on != today;
         (
-            a.todo_sync_due || a.todo_acks_due || new_day,
-            a.todo_acks_due || new_day,
+            a.due.todo || a.due.todo_acks || new_day,
+            a.due.todo_acks || new_day,
         )
     };
     if !due {
@@ -779,8 +790,8 @@ fn todo_sync(app: &Shared, now: i64) {
     let mut a = app.borrow_mut();
     match r {
         Ok(changed) => {
-            a.todo_sync_due = false;
-            a.todo_acks_due = false;
+            a.due.todo = false;
+            a.due.todo_acks = false;
             a.todo_synced_on = today;
             if changed {
                 a.others_seen.clear();
@@ -798,7 +809,7 @@ pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
     match todo::done(&roots, open_id, ack_key, now) {
         Ok(finished) => {
             let mut a = app.borrow_mut();
-            a.todo_sync_due = true;
+            a.due.todo = true;
             // todo.json was written in that write: read it again even within
             // the same mtime tick.
             if finished {
@@ -810,13 +821,73 @@ pub fn todo_done(app: &Shared, open_id: &str, ack_key: Option<&str>, now: i64) {
             // A reminder's ack is written: apply_acks finishes it on a later
             // beat. A timer has none: it waits in todo_retry.
             let mut a = app.borrow_mut();
-            a.todo_acks_due |= ack_key.is_some();
+            a.due.todo_acks |= ack_key.is_some();
             if ack_key.is_none() && e == glasslet_todo_core::WriteError::Busy {
                 a.todo_retry.push((open_id.to_string(), now));
             }
-            a.todo_sync_due = true;
+            a.due.todo = true;
         }
     }
+}
+
+/// `timer.start` from the inbox.
+fn timer_start_cmd(app: &Shared, v: &serde_json::Value, label: &str) {
+    let dur = v
+        .get("dur_ms")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
+    let link = v.get("link").and_then(|l| {
+        Some(reminders::Open {
+            app: l.get("app")?.as_str()?.into(),
+            id: l.get("id")?.as_str()?.into(),
+        })
+    });
+    if dur > 0 {
+        view::start_timer(
+            app,
+            dur,
+            label,
+            v.get("repeat")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            link,
+        );
+    }
+}
+
+/// The inbox's words for a timer that is there. `stop` keeps the timer
+/// (stopped at its full length) like the stopwatch's; `rm` removes it.
+fn timer_cmd(app: &Shared, what: &str, id: &str) {
+    let steady = app.borrow().steady();
+    let mut a = app.borrow_mut();
+    if what == "timer.rm" {
+        a.state.timers.retain(|x| x.id != id);
+    } else if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
+        match what {
+            "timer.pause" => tm.pause(steady),
+            "timer.resume" => tm.start(steady),
+            _ => tm.reset(),
+        }
+    }
+    a.state_dirty = true;
+}
+
+/// The same for a stopwatch.
+fn sw_cmd(app: &Shared, what: &str, id: &str) {
+    let steady = app.borrow().steady();
+    let mut a = app.borrow_mut();
+    if what == "sw.rm" {
+        a.state.stopwatches.retain(|x| x.id != id);
+    } else if let Some(w) = a.state.stopwatches.iter_mut().find(|x| x.id == id) {
+        match what {
+            "sw.lap" => w.lap(steady),
+            "sw.stop" if w.running() => w.toggle(steady),
+            "sw.resume" if !w.running() => w.toggle(steady),
+            "sw.reset" => w.reset(),
+            _ => {}
+        }
+    }
+    a.state_dirty = true;
 }
 
 /// Commands left in the inbox (a second start, the CLI, another app).
@@ -862,43 +933,10 @@ fn inbox(app: &Shared) {
                 a.state_dirty = true;
             }
             "timer.start" => {
-                let dur = v
-                    .get("dur_ms")
-                    .and_then(serde_json::Value::as_i64)
-                    .unwrap_or(0);
-                let link = v.get("link").and_then(|l| {
-                    Some(reminders::Open {
-                        app: l.get("app")?.as_str()?.into(),
-                        id: l.get("id")?.as_str()?.into(),
-                    })
-                });
-                if dur > 0 {
-                    view::start_timer(
-                        app,
-                        dur,
-                        &s("label"),
-                        v.get("repeat")
-                            .and_then(serde_json::Value::as_bool)
-                            .unwrap_or(false),
-                        link,
-                    );
-                }
+                timer_start_cmd(app, &v, &s("label"));
             }
-            // `stop` keeps the timer (stopped at its full length) like the
-            // stopwatch's; `rm` removes it.
             "timer.pause" | "timer.resume" | "timer.stop" | "timer.reset" | "timer.rm" => {
-                let steady = app.borrow().steady();
-                let mut a = app.borrow_mut();
-                if c == "timer.rm" {
-                    a.state.timers.retain(|x| x.id != id);
-                } else if let Some(tm) = a.state.timers.iter_mut().find(|x| x.id == id) {
-                    match c.as_str() {
-                        "timer.pause" => tm.pause(steady),
-                        "timer.resume" => tm.start(steady),
-                        _ => tm.reset(),
-                    }
-                }
-                a.state_dirty = true;
+                timer_cmd(app, &c, &id);
             }
             "timer.add" => {
                 let steady = app.borrow().steady();
@@ -911,20 +949,7 @@ fn inbox(app: &Shared) {
             }
             "sw.start" => view::new_stopwatch(app, &s("label"), true),
             "sw.lap" | "sw.stop" | "sw.reset" | "sw.resume" | "sw.rm" => {
-                let steady = app.borrow().steady();
-                let mut a = app.borrow_mut();
-                if c == "sw.rm" {
-                    a.state.stopwatches.retain(|x| x.id != id);
-                } else if let Some(w) = a.state.stopwatches.iter_mut().find(|x| x.id == id) {
-                    match c.as_str() {
-                        "sw.lap" => w.lap(steady),
-                        "sw.stop" if w.running() => w.toggle(steady),
-                        "sw.resume" if !w.running() => w.toggle(steady),
-                        "sw.reset" => w.reset(),
-                        _ => {}
-                    }
-                }
-                a.state_dirty = true;
+                sw_cmd(app, &c, &id);
             }
             _ => {}
         }
@@ -971,7 +996,7 @@ fn args_command(args: &[String]) -> String {
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
     // Errors and panics to the log file (glasslet_shell::logfile).
-    glasslet_shell::logfile::init("clock");
+    let _ = glasslet_shell::logfile::init("clock");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
@@ -980,7 +1005,7 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     glasslet_shell::choose_display_server();
-    start(args)
+    start(&args)
 }
 
 /// The phone build's entry (mobile/clock builds this file as its library).
@@ -1003,40 +1028,22 @@ fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::java::portrait_on_phones();
     glasslet_mobile_shell::java::ask_notifications();
     let _theme = glasslet_mobile_shell::look::follow_system();
-    if let Err(e) = start(Vec::new()) {
+    if let Err(e) = start(&[]) {
         log::error!("clock: {e}");
     }
     glasslet_mobile_shell::finish();
 }
 
-fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
-    #[cfg(target_os = "android")]
-    PHONE_FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
-    let Some(paths) = Paths::new(None, None) else {
-        log::error!("no home folder");
-        return Ok(());
-    };
-    // The renderer first: when OpenGL fails it starts this program again
-    // with the software one and waits, so the lock must not be held yet
-    // (the second copy would see it taken and end at once).
-    crate::platform::window::select_renderer();
-    // One Clock per PC: a second start hands over its request and ends.
-    // Android runs one activity itself; a lock left by the last run (Back
-    // keeps the process) would only end this one.
-    let Ok(_lock) = (if platform::MOBILE {
-        Ok(None)
-    } else {
-        glasslet_shell::instance::acquire(&paths.state)
-    }) else {
-        let _ = glasslet_shell::instance::send(&paths.state, &args_command(&args));
-        return Ok(());
-    };
-    let background = args
-        .iter()
-        .any(|a| a == "--background" || a == "--autostart");
-    // A phone sets GLASSLET_CONFIG_DIR to its private folder: that is the real one.
-    let scratch = !platform::MOBILE && glasslet_shell::paths::is_scratch();
+/// What the start found, told once the window is wired.
+struct Found {
+    first_run: bool,
+    /// The damaged alarms file's kept copy, or why it was not read.
+    alarm_err: Option<String>,
+    hol_err: Option<String>,
+}
 
+/// The window and the state from the files.
+fn load_app(paths: Paths, scratch: bool) -> Result<(Shared, Found), slint::PlatformError> {
     let settings = Settings::load(&paths);
     let settings_mtime = glasslet_shell::paths::mtime(&paths.settings());
     let first_run = !paths.settings().exists();
@@ -1047,7 +1054,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_mobile(platform::MOBILE);
     // Slint's words: after the first window exists.
     let _ = slint::select_bundled_translation(lang);
-    ui_words(ui.global::<UiTxt>());
+    ui_words(&ui.global::<UiTxt>());
 
     let now = glasslet_shell::time::now_ms();
     let (holidays, hol_err) = store::load_holidays(&paths);
@@ -1090,10 +1097,12 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         others_seen: Vec::new(),
         acks,
         device,
-        day_sync_due: true,
+        due: Due {
+            day: true,
+            todo: true,
+            todo_acks: false,
+        },
         day_synced_on: 0,
-        todo_sync_due: true,
-        todo_acks_due: false,
         todo_synced_on: 0,
         todo_retry: Vec::new(),
         world,
@@ -1101,7 +1110,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         ui,
         mover: Mover::default(),
         tray: None,
-        has_tray,
+        place: Place { has_tray, scratch },
         ring_ui: None,
         ring_mover: Mover::default(),
         ringing: Vec::new(),
@@ -1122,101 +1131,68 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
         popup: (String::new(), String::new()),
         confirm: String::new(),
         upd: update::Upd::default(),
-        scratch,
         first_tick: true,
     }));
-    // A phone may kill the app once it leaves the screen: save then.
-    #[cfg(target_os = "android")]
-    glasslet_mobile_shell::on_leave({
-        let weak = Rc::downgrade(&app);
-        move || {
-            if let Some(app) = weak.upgrade()
-                && let Ok(mut a) = app.try_borrow_mut()
-            {
-                a.state.last_check = glasslet_shell::time::now_ms();
-                a.save_state();
-            }
-        }
-    });
-    let seen =
-        glasslet_shell::paths::mtime(&reminders::file(&app.borrow().paths.reminders, "clock"));
-    app.borrow_mut().alarms_seen = seen;
+    let found = Found {
+        first_run,
+        alarm_err,
+        hol_err,
+    };
+    Ok((app, found))
+}
 
-    view::setup(&app);
-    menus::wire(&app);
-    sheet::wire(&app);
-    if has_tray {
-        app.borrow_mut().tray = menus::make_tray(&app);
-    }
-    if let Some(e) = alarm_err {
+/// Damaged files, and what only the first run does.
+fn after_load(app: &Shared, found: Found) {
+    if let Some(e) = found.alarm_err {
         app.borrow_mut().toast(
             &glasslet_clock_core::i18n::tf("The alarms file was damaged; kept as {}", &[&e]),
             1,
             "",
         );
     }
-    if let Some(e) = hol_err {
+    if let Some(e) = found.hol_err {
         app.borrow_mut().toast(
             &glasslet_clock_core::i18n::tf("holidays.json was not read: {}", &[&e]),
             1,
             "",
         );
     }
-    if first_run {
+    if found.first_run {
         let mut a = app.borrow_mut();
-        if !a.scratch && !platform::MOBILE {
+        if !a.place.scratch && !platform::MOBILE {
             menus::autostart(a.settings.autostart);
         }
         a.save_settings();
     }
+}
 
-    // Light or dark: Clock's own mode and the desktop's, on every window.
-    crate::platform::look::follow("clock", {
-        let app = app.clone();
-        move |_, _| {
-            let a = app.borrow();
-            look_into(a.ui.global::<Look>());
-            if let Some(r) = &a.ring_ui {
-                look_into(r.global::<Look>());
-            }
-        }
-    });
-
-    // Started at login: the tray only (no tray: minimized, so it can be found).
-    let first_cmd = args_command(&args);
+/// Started at login: the tray only (no tray: minimized, so it can be found).
+fn first_show(app: &Shared, args: &[String], background: bool) {
+    let first_cmd = args_command(args);
     if background {
-        if !app.borrow().has_tray {
-            show(&app, None);
+        if !app.borrow().place.has_tray {
+            show(app, None);
             let ui = app.borrow().ui.clone_strong();
             ui.window().set_minimized(true);
         }
     } else {
-        show(&app, None);
+        show(app, None);
         // The short tips on the first start (not when started at login).
-        menus::tips_start(&app);
+        menus::tips_start(app);
         // `--timer`, `--tab` on a first start.
         let dir = app.borrow().paths.state.clone();
         if first_cmd != cmd::show("") {
             let _ = glasslet_shell::instance::send(&dir, &first_cmd);
         }
     }
+}
 
-    // Once a second: the beat (cheap: a sorted list and a few file times).
-    let tick = slint::Timer::default();
-    tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
-        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
-        move || {
-            if let Some(app) = weak.upgrade() {
-                beat(&app);
-            }
-        }
-    });
-    beat(&app);
-    // Settings over Google Drive, on their own schedule (SUITE-SYNC-DESIGN
-    // §6); quiet: a row in Settings only.
+/// Settings over Google Drive, on their own schedule (SUITE-SYNC-DESIGN
+/// §6); quiet: a row in Settings only.
+fn settings_timer(app: &Shared) -> slint::Timer {
     let settings_tick = slint::Timer::default();
     settings_tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
-        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let weak: Weak<RefCell<App>> = Rc::downgrade(app);
         move || {
             if let Some(app) = weak.upgrade() {
                 let changed = app
@@ -1238,13 +1214,16 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
         }
     });
+    settings_tick
+}
 
-    // The hands and running numbers: smooth only while the window shows.
-    // The hands and running numbers: smooth only while the window shows;
-    // hidden, minimized or in the tray, nothing runs but the 1 s beat.
+/// The hands and running numbers: smooth only while the window shows;
+/// hidden, minimized or in the tray, nothing runs but the 1 s beat. The
+/// frames' timer, and the one that stops and starts it.
+fn frame_timers(app: &Shared) -> (Rc<slint::Timer>, slint::Timer) {
     let frame = Rc::new(slint::Timer::default());
     let frame_tick = {
-        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let weak: Weak<RefCell<App>> = Rc::downgrade(app);
         let mut last = Instant::now();
         move || {
             let Some(app) = weak.upgrade() else { return };
@@ -1261,7 +1240,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     );
     let frame_gate = slint::Timer::default();
     frame_gate.start(slint::TimerMode::Repeated, Duration::from_millis(500), {
-        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let weak: Weak<RefCell<App>> = Rc::downgrade(app);
         let frame = frame.clone();
         move || {
             let Some(app) = weak.upgrade() else { return };
@@ -1273,11 +1252,14 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
         }
     });
+    (frame, frame_gate)
+}
 
-    // Toasts fade on their own.
+/// Toasts fade on their own.
+fn toast_timer(app: &Shared) -> slint::Timer {
     let toast_tick = slint::Timer::default();
     toast_tick.start(slint::TimerMode::Repeated, Duration::from_millis(200), {
-        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        let weak: Weak<RefCell<App>> = Rc::downgrade(app);
         move || {
             let Some(app) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
@@ -1295,6 +1277,91 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             }
         }
     });
+    toast_tick
+}
+
+fn start(args: &[String]) -> Result<(), slint::PlatformError> {
+    #[cfg(target_os = "android")]
+    PHONE_FRESH.store(true, std::sync::atomic::Ordering::Relaxed);
+    let Some(paths) = Paths::new(None, None) else {
+        log::error!("no home folder");
+        return Ok(());
+    };
+    // The renderer first: when OpenGL fails it starts this program again
+    // with the software one and waits, so the lock must not be held yet
+    // (the second copy would see it taken and end at once).
+    crate::platform::window::select_renderer();
+    // One Clock per PC: a second start hands over its request and ends.
+    // Android runs one activity itself; a lock left by the last run (Back
+    // keeps the process) would only end this one.
+    let Ok(_lock) = (if platform::MOBILE {
+        Ok(None)
+    } else {
+        glasslet_shell::instance::acquire(&paths.state)
+    }) else {
+        let _ = glasslet_shell::instance::send(&paths.state, &args_command(args));
+        return Ok(());
+    };
+    let background = args
+        .iter()
+        .any(|a| a == "--background" || a == "--autostart");
+    // A phone sets GLASSLET_CONFIG_DIR to its private folder: that is the real one.
+    let scratch = !platform::MOBILE && glasslet_shell::paths::is_scratch();
+    let (app, found) = load_app(paths, scratch)?;
+    // A phone may kill the app once it leaves the screen: save then.
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && let Ok(mut a) = app.try_borrow_mut()
+            {
+                a.state.last_check = glasslet_shell::time::now_ms();
+                a.save_state();
+            }
+        }
+    });
+    let seen =
+        glasslet_shell::paths::mtime(&reminders::file(&app.borrow().paths.reminders, "clock"));
+    app.borrow_mut().alarms_seen = seen;
+
+    view::setup(&app);
+    menus::wire(&app);
+    sheet::wire(&app);
+    if app.borrow().place.has_tray {
+        let tray = menus::make_tray(&app);
+        app.borrow_mut().tray = tray;
+    }
+    after_load(&app, found);
+
+    // Light or dark: Clock's own mode and the desktop's, on every window.
+    crate::platform::look::follow("clock", {
+        let app = app.clone();
+        move |_, _| {
+            let a = app.borrow();
+            look_into(&a.ui.global::<Look>());
+            if let Some(r) = &a.ring_ui {
+                look_into(&r.global::<Look>());
+            }
+        }
+    });
+
+    first_show(&app, args, background);
+
+    // Once a second: the beat (cheap: a sorted list and a few file times).
+    let tick = slint::Timer::default();
+    tick.start(slint::TimerMode::Repeated, Duration::from_millis(1000), {
+        let weak: Weak<RefCell<App>> = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = weak.upgrade() {
+                beat(&app);
+            }
+        }
+    });
+    beat(&app);
+    let _settings_tick = settings_timer(&app);
+    let _frames = frame_timers(&app);
+    let _toast_tick = toast_timer(&app);
 
     slint::run_event_loop_until_quit()?;
     let mut a = app.borrow_mut();
@@ -1325,7 +1392,7 @@ pub fn boot_ms() -> i64 {
 pub fn boot_ms() -> i64 {
     use std::sync::OnceLock;
     static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as i64
+    to_int(START.get_or_init(Instant::now).elapsed().as_millis())
 }
 
 #[must_use]

@@ -202,7 +202,9 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
             if n.starts_with("day")
-                && n.ends_with(".json")
+                && std::path::Path::new(&n)
+                    .extension()
+                    .is_some_and(|x| x == "json")
                 && n != "day.json"
                 && (n.contains("conflict") || n.contains("conflicted"))
             {
@@ -359,7 +361,7 @@ mod tests {
         let cal = s.ensure_calendar("c").unwrap();
         s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 14, 55))
             .unwrap();
-        assert!(file(&roots).is_empty());
+        assert_eq!(file(&roots).len(), 0);
         let _ = fs::remove_dir_all(base);
     }
 

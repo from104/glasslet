@@ -248,23 +248,24 @@ const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// The nearest of the six tints to a `#rrggbb` colour (khal `color`).
 #[must_use]
 pub fn tint_of_color(hex: &str) -> &'static str {
-    let h = hex.trim().trim_start_matches('#');
-    let p = |i: usize| {
-        f32::from(u8::from_str_radix(h.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128)) / 255.0
+    let digits = hex.trim().trim_start_matches('#');
+    let channel = |i: usize| {
+        f32::from(u8::from_str_radix(digits.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128))
+            / 255.0
     };
-    let (r, g, b) = (p(0), p(2), p(4));
+    let (r, g, b) = (channel(0), channel(2), channel(4));
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
     if max - min < 0.12 {
         return "grey";
     }
-    let d = max - min;
-    let hue = if max == r {
-        60.0 * (((g - b) / d).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
+    let spread = max - min;
+    let hue = if r >= g && r >= b {
+        60.0 * (((g - b) / spread).rem_euclid(6.0))
+    } else if g >= b {
+        60.0 * ((b - r) / spread + 2.0)
     } else {
-        60.0 * ((r - g) / d + 4.0)
+        60.0 * ((r - g) / spread + 4.0)
     };
     // autumn 30, forest 140, ocean 210, amethyst 275, azalea 330.
     let centres = [
@@ -1729,7 +1730,7 @@ impl Store {
     ///
     /// `NotFound` for an unknown event, `Busy` when the lock stays busy, `Io` when the copy cannot be written.
     pub fn write_conflict_copy(&mut self, k: &str, text: &str, now: i64) -> Result<(), WriteError> {
-        let _l = self.lock()?;
+        let lock = self.lock()?;
         let it = self.items[self.index(k)?].clone();
         let uid = it.event.uid.as_str();
         let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -1739,7 +1740,7 @@ impl Store {
             &dir.join(format!("{}.sync-conflict-{stamp}.ics", safe_file_name(uid))),
         );
         write_atomic(&f, text)?;
-        drop(_l);
+        drop(lock);
         self.read_all();
         Ok(())
     }
@@ -2016,7 +2017,7 @@ mod tests {
         s.create(&b, ev.clone(), NOW).unwrap();
         let mut s = Store::load(Roots::under(&base));
         assert_eq!(s.items.len(), 2);
-        assert!(s.conflicts.is_empty());
+        assert_eq!(s.conflicts.len(), 0);
         assert_eq!(s.occurrences(NOW, NOW + 30 * 86_400_000, &[]).len(), 2);
         assert_eq!(s.key_for(&a, "x@google.com"), key(&a, "x@google.com"));
         // A change needs the calendar; reading takes either copy.
@@ -2064,7 +2065,7 @@ mod tests {
     fn create_read_edit_trash_restore() {
         let base = tmp();
         let mut s = Store::load(Roots::under(&base));
-        assert!(s.cals.is_empty());
+        assert_eq!(s.cals.len(), 0);
         let cal = s.ensure_calendar("내 일정").unwrap();
         let uid = s
             .create(&cal, timed("회의", "2026-12-03", 15), NOW)
@@ -2086,15 +2087,15 @@ mod tests {
         .unwrap();
         assert_eq!(s.item(&uid).unwrap().event.seq, 1);
         s.remove(&uid, Scope::All, NOW + 2).unwrap();
-        assert!(s.items.is_empty());
+        assert_eq!(s.items.len(), 0);
         assert_eq!(s.trash.len(), 1);
         let s3 = Store::load(Roots::under(&base));
         assert_eq!(s3.trash.len(), 1);
         assert!(s3.trash[0].event.deleted.is_some());
         s.restore(&uid, NOW + 3).unwrap();
         assert_eq!(s.items.len(), 1);
-        assert!(s.trash.is_empty());
-        assert!(Store::load(Roots::under(&base)).trash.is_empty());
+        assert_eq!(s.trash.len(), 0);
+        assert_eq!(Store::load(Roots::under(&base)).trash.len(), 0);
         let _ = fs::remove_dir_all(base);
     }
 
@@ -2221,7 +2222,7 @@ mod tests {
         assert_eq!(s2.conflicts[0].others.len(), 1);
         let mut s2 = s2;
         s2.keep_conflict(&f, NOW).unwrap();
-        assert!(s2.conflicts.is_empty());
+        assert_eq!(s2.conflicts.len(), 0);
         assert!(!copy.exists());
         let _ = fs::remove_dir_all(base);
     }
@@ -2279,7 +2280,7 @@ mod tests {
                             let mut st = Store::load(roots.clone());
                             let ev = timed(&format!("t{t}-{i}"), "2026-12-03", 9);
                             match st.create(&cal, ev, NOW) {
-                                Err(WriteError::Busy) => continue,
+                                Err(WriteError::Busy) => {}
                                 r => {
                                     r.unwrap();
                                     break;
@@ -2298,7 +2299,7 @@ mod tests {
     }
 
     #[test]
-    fn agy_review_cases() {
+    fn a_file_with_two_series_is_never_written() {
         let base = tmp();
         let roots = Roots::under(&base);
         let mut s = Store::load(roots.clone());
@@ -2327,6 +2328,15 @@ mod tests {
         assert!(dir.join("two.ics").exists());
         fs::remove_file(dir.join("two.ics")).unwrap();
         s.reload();
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn agy_review_cases() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let mut s = Store::load(roots.clone());
+        let cal = s.ensure_calendar("c").unwrap();
         // Moving one occurrence with "all" shifts the series, keeping its first date.
         let mut ev = timed("w", "2026-12-03", 15);
         ev.rule = Some(Rule::weekly(&[3]));
@@ -2401,6 +2411,15 @@ mod tests {
         s.put_back(&uid, &t1, a2, NOW + 7).unwrap();
         s.put_back(&uid, &t0, a1, NOW + 8).unwrap();
         assert_eq!(s.item(&uid).unwrap().event.title, "outside");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn two_trashed_events_with_one_file_name_both_stay() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let mut s = Store::load(roots.clone());
+        let cal = s.ensure_calendar("c").unwrap();
         // Two trashed events with the same file name both stay in the trash.
         let u1 = s.create(&cal, timed("t1", "2026-12-05", 9), NOW).unwrap();
         s.remove(&u1, Scope::All, NOW).unwrap();

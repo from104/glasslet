@@ -124,7 +124,7 @@ mod tests {
         let ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a@google.com\nSEQUENCE:1\nSUMMARY:One\nDTSTART;TZID=Asia/Seoul:20261203T150000\nDTEND;TZID=Asia/Seoul:20261203T160000\nEND:VEVENT\nBEGIN:VEVENT\nUID:../evil\nSUMMARY:Two\nDTSTART;TZID=Custom Zone:20261204T090000\nDTEND;TZID=Custom Zone:20261204T100000\nEND:VEVENT\nBEGIN:VTODO\nUID:t\nEND:VTODO\nEND:VCALENDAR\n";
         let r = import(&mut s, &cal, ics, 0, true).unwrap();
         assert_eq!((r.added, r.new_ids, r.to_utc, r.skipped), (2, 1, 1, 1));
-        assert!(s.items.is_empty());
+        assert_eq!(s.items.len(), 0);
         let r = import(&mut s, &cal, ics, 0, false).unwrap();
         assert_eq!(r.added, 2);
         assert!(s.items.iter().any(|i| i.event.uid == "a@google.com"));

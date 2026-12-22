@@ -416,7 +416,7 @@ pub fn restore_place(
 /// window's edge, and Slint's clock stops there, so transitions (narrow ↔
 /// wide) froze until the drag ended. A window subclass starts a 16 ms timer
 /// when the drag starts; each tick advances Slint's timers and animations
-/// and asks for a redraw, which winit renders from WM_PAINT inside the loop.
+/// and asks for a redraw, which winit renders from `WM_PAINT` inside the loop.
 #[cfg(windows)]
 pub mod live_resize {
     use std::cell::RefCell;

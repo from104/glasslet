@@ -141,8 +141,8 @@ mod windows {
                 h,
                 UOI_NAME,
                 name.as_mut_ptr().cast(),
-                (name.len() * 2) as u32,
-                &mut need,
+                glasslet_num::to_int::<u32>(name.len() * 2),
+                &raw mut need,
             );
             CloseDesktop(h);
             if ok == 0 {

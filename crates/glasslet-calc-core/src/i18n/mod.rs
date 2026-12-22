@@ -112,11 +112,13 @@ fn windows_lang() -> Option<&'static str> {
     }
     let mut buf = [0u16; 85];
     // SAFETY: the buffer holds LOCALE_NAME_MAX_LENGTH (85) wide characters.
-    let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    let n = unsafe {
+        GetUserDefaultLocaleName(buf.as_mut_ptr(), glasslet_num::to_int::<i32>(buf.len()))
+    };
     if n <= 1 {
         return None;
     }
-    let name = String::from_utf16_lossy(&buf[..n as usize - 1]);
+    let name = String::from_utf16_lossy(&buf[..glasslet_num::to_index(n) - 1]);
     let code = name.split('-').next().unwrap_or("").to_lowercase();
     LANGS.iter().find(|(c, _)| *c == code).map(|(c, _)| *c)
 }

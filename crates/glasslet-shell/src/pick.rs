@@ -15,7 +15,14 @@ pub struct NoPicker;
 ///
 /// `NoPicker` when no folder dialog can be shown here.
 pub fn folder(title: &str) -> Result<Option<PathBuf>, NoPicker> {
-    imp::folder(title)
+    #[cfg(windows)]
+    {
+        Ok(imp::folder(title))
+    }
+    #[cfg(not(windows))]
+    {
+        imp::folder(title)
+    }
 }
 
 /// `file:///a/b%20c` → `/a/b c` (a portal's answer). None for another
@@ -125,7 +132,6 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::NoPicker;
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
     use windows_sys::Win32::System::Com::{
@@ -136,7 +142,7 @@ mod imp {
         SHGetPathFromIDListW,
     };
 
-    pub fn folder(title: &str) -> Result<Option<PathBuf>, NoPicker> {
+    pub fn folder(title: &str) -> Option<PathBuf> {
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
         let mut name = [0u16; 260];
         // SAFETY: plain Win32 calls with buffers that live for the call; the
@@ -153,7 +159,7 @@ mod imp {
                 lParam: 0,
                 iImage: 0,
             };
-            let list = SHBrowseForFolderW(&info);
+            let list = SHBrowseForFolderW(&raw const info);
             let mut out = None;
             if !list.is_null() {
                 let mut buf = [0u16; 1024];
@@ -166,7 +172,7 @@ mod imp {
             if com >= 0 {
                 CoUninitialize();
             }
-            Ok(out)
+            out
         }
     }
 }

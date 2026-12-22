@@ -288,7 +288,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::*;
+    use super::io;
     use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
     use windows_sys::Win32::Security::Credentials::{
         CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -316,8 +316,8 @@ mod imp {
                 dwLowDateTime: 0,
                 dwHighDateTime: 0,
             },
-            CredentialBlobSize: blob.len() as u32,
-            CredentialBlob: blob.as_ptr() as *mut u8,
+            CredentialBlobSize: glasslet_num::to_int::<u32>(blob.len()),
+            CredentialBlob: blob.as_ptr().cast_mut(),
             Persist: CRED_PERSIST_LOCAL_MACHINE,
             AttributeCount: 0,
             Attributes: std::ptr::null_mut(),
@@ -325,7 +325,7 @@ mod imp {
             UserName: user.as_mut_ptr(),
         };
         // SAFETY: every pointer in `cred` is valid for the call.
-        if unsafe { CredWriteW(&cred, 0) } == 0 {
+        if unsafe { CredWriteW(&raw const cred, 0) } == 0 {
             Err(io::Error::last_os_error())
         } else {
             Ok(())
@@ -336,7 +336,7 @@ mod imp {
         let t = target(service, key);
         let mut p: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: CredReadW fills `p` with memory freed by CredFree below.
-        if unsafe { CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) } == 0 {
+        if unsafe { CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &raw mut p) } == 0 {
             if unsafe { GetLastError() } == ERROR_NOT_FOUND {
                 return Ok(None);
             }

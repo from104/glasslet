@@ -673,22 +673,25 @@ fn install_msi(file: &Path, memo_state: Option<&Path>) -> Result<(), String> {
     if calc {
         script.push_str("taskkill /IM glasslet-calc.exe >nul 2>&1 & ");
     }
-    script.push_str(&format!(
+    let _ = write!(
+        script,
         "ping -n 4 127.0.0.1 >nul & start \"\" /wait msiexec /i \"{}\" /passive /norestart",
         file.display()
-    ));
-    script.push_str(&format!(
+    );
+    let _ = write!(
+        script,
         " & start \"\" \"{}\" --background",
         at("glasslet-clock.exe")
-    ));
+    );
     if memo {
-        script.push_str(&format!(
+        let _ = write!(
+            script,
             " & start \"\" \"{}\" --autostart",
             at("glasslet-memo.exe")
-        ));
+        );
     }
     if calc {
-        script.push_str(&format!(" & start \"\" \"{}\"", at("glasslet-calc.exe")));
+        let _ = write!(script, " & start \"\" \"{}\"", at("glasslet-calc.exe"));
     }
     std::process::Command::new("cmd")
         .arg("/C")

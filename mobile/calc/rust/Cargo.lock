@@ -1483,6 +1483,7 @@ dependencies = [
 name = "glasslet-mobile-shell"
 version = "0.1.0"
 dependencies = [
+ "glasslet-num",
  "glasslet-shell",
  "i-slint-core",
  "jiff",

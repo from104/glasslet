@@ -448,7 +448,7 @@ fn phone_alarms(app: &Shared, now: i64) {
         let a = app.borrow();
         let steady = a.steady();
         let mut list: Vec<(i64, String)> = Vec::new();
-        if a.settings.ring_here {
+        if a.settings.pc.ring_here {
             // Not only each alarm's next time: a repeating alarm must ring
             // tomorrow too, though nobody opened the app today.
             let week = WEEK.with(|w| {

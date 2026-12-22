@@ -14,6 +14,8 @@ use slint::ComponentHandle;
 
 use super::AppWindow;
 use super::app::App;
+#[cfg(not(target_os = "android"))]
+use super::wire::Shared;
 
 /// Always on top (X11, Windows, macOS; Wayland has no such request).
 #[cfg(target_os = "android")]
@@ -91,8 +93,12 @@ pub fn restore_position(ui: &AppWindow, pos: (i32, i32)) {
 /// the platform has no window to move), and are kept every two seconds
 /// when they change, so a crash, a logout or a kill loses little.
 #[cfg(not(target_os = "android"))]
-pub fn restore_window(ui: &AppWindow, app: &App) {
-    let (saved_size, saved_pos) = (app.prefs.window, app.prefs.window_pos);
+pub fn restore_window(ui: &AppWindow, app: &Shared) {
+    // Read first: moving the window may call back into the app.
+    let (saved_size, saved_pos) = {
+        let a = app.borrow();
+        (a.prefs.window, a.prefs.window_pos)
+    };
     // Created where it was, so it does not first appear where the system
     // puts new windows and then jump (Windows); checked again once shown.
     if let Some((w, h)) = saved_size {

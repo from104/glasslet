@@ -126,7 +126,7 @@ impl Rule {
     pub fn parse(rrule: &str) -> Result<Rule, String> {
         let s = rrule.trim();
         if !s.is_ascii() {
-            return Err("non-ASCII text in the parsed".into());
+            return Err("non-ASCII text in the rule".into());
         }
         let s = if s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RRULE:")) {
             &s[6..]

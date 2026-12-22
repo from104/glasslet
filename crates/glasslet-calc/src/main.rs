@@ -154,7 +154,7 @@ fn run(ui: &AppWindow) -> Result<(), slint::PlatformError> {
     ui.set_settle_layout(cfg!(windows) || std::env::var_os("GLASSLET_SETTLE_LAYOUT").is_some());
     refresh(ui, &app.borrow(), None, None);
     #[cfg(not(target_os = "android"))]
-    restore_window(ui, &app.borrow());
+    restore_window(ui, &app);
     let _keeper = wire::start_keeper(ui, &app);
     let _sync = wire::start_sync(ui, &app);
     let r = ui.run();

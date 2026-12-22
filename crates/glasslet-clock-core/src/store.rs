@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(load_trash(&p).len(), 1);
         let restored = untrash(&p, &["abc".into()], 2000).unwrap();
         assert_eq!(restored[0].id, "abc");
-        assert!(load_trash(&p).is_empty());
+        assert_eq!(load_trash(&p).len(), 0);
     }
 
     #[test]

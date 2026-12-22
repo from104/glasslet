@@ -67,7 +67,7 @@ pub fn setup(app: &Shared) {
     a.ui.set_glass_alpha(a.settings.alpha);
     a.ui.set_motion(a.settings.motion);
     glasslet_shell::shown::set_animations(a.settings.motion);
-    a.ui.set_on_top(a.settings.on_top);
+    a.ui.set_on_top(a.settings.pc.on_top);
     a.ui.set_h24(a.settings.h24);
     a.ui.set_numbers(i32::from(a.settings.numbers));
     a.ui.set_tab(i32::from(a.settings.tab));
@@ -117,7 +117,7 @@ pub fn refresh_face(app: &Shared) {
     let ko = a.lang == "ko";
     let s = &a.settings;
     let wd = usize::from(p.date.weekday());
-    let top = if !s.show_date {
+    let top = if !s.dial.show_date {
         String::new()
     } else if ko {
         format!("{}.{} ({})", p.date.m, p.date.d, fmt::WEEKDAYS_KO[wd])
@@ -233,7 +233,7 @@ pub fn wants_frames(app: &Shared) -> bool {
         return false;
     }
     let tab = a.ui.get_tab();
-    (tab == 0 && a.settings.sweep)
+    (tab == 0 && a.settings.dial.sweep)
         || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
 }
 
@@ -266,14 +266,14 @@ pub fn frame(app: &Shared) {
     if a.ui.get_compact() != compact {
         a.ui.set_compact(compact);
     }
-    let sec = if s.sweep {
+    let sec = if s.dial.sweep {
         f32::from(p.s) + f32::from(p.ms) / 1000.0
     } else {
         f32::from(p.s)
     };
     let min = f32::from(p.m) + sec / 60.0;
     a.ui.set_seconds(sec);
-    a.ui.set_minutes(if s.sweep {
+    a.ui.set_minutes(if s.dial.sweep {
         min
     } else {
         f32::from(p.m) + f32::from(p.s) / 60.0
@@ -281,7 +281,7 @@ pub fn frame(app: &Shared) {
     a.ui.set_hours(f32::from(p.h % 12) + min / 60.0);
     a.ui.set_show_seconds(true);
     // A face of digits already says the time: no line under it.
-    let digital = if !s.digital || s.face != "analog" {
+    let digital = if !s.dial.digital || s.face != "analog" {
         String::new()
     } else if s.h24 {
         format!("{:02}:{:02}:{:02}", p.h, p.m, p.s)

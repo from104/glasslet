@@ -210,10 +210,10 @@ impl App {
         s.lang = d.lang;
         s.h24 = d.h24;
         s.numbers = d.numbers;
-        s.sweep = d.sweep;
+        s.dial.sweep = d.dial.sweep;
         s.face = d.face;
-        s.digital = d.digital;
-        s.show_date = d.show_date;
+        s.dial.digital = d.dial.digital;
+        s.dial.show_date = d.dial.show_date;
         s.show_lunar = d.show_lunar;
         s.sound = d.sound;
         s.volume = d.volume;
@@ -328,7 +328,7 @@ pub fn show(app: &Shared, tab: Option<i32>) {
     }
     let was = ui.window().is_visible();
     if !was {
-        let (on_top, pos) = (app.borrow().settings.on_top, app.borrow().settings.pos);
+        let (on_top, pos) = (app.borrow().settings.pc.on_top, app.borrow().settings.pos);
         // Created there (no jump from the system's place); checked against
         // the monitors once it shows.
         if let Some(p) = pos {
@@ -365,10 +365,10 @@ pub fn close(app: &Shared) {
         return;
     }
     ui.window().set_minimized(true);
-    let told = app.borrow().settings.no_tray_told;
+    let told = app.borrow().settings.app.no_tray_told;
     if !told {
         let mut a = app.borrow_mut();
-        a.settings.no_tray_told = true;
+        a.settings.app.no_tray_told = true;
         a.save_settings();
         a.toast(
             t("No tray here: Clock stays open (minimized) so alarms ring. Quit from the ≡ menu."),
@@ -518,7 +518,7 @@ fn beat(app: &Shared) {
             a.sched = Schedule::build(&a.alarms.list, &a.holidays, now);
         }
         let window = i64::from(a.settings.late_min) * 60_000;
-        let ring_here = a.settings.ring_here;
+        let ring_here = a.settings.pc.ring_here;
         let App {
             sched,
             alarms,
@@ -1165,7 +1165,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     if first_run {
         let mut a = app.borrow_mut();
         if !a.scratch && !platform::MOBILE {
-            menus::autostart(a.settings.autostart);
+            menus::autostart(a.settings.app.autostart);
         }
         a.save_settings();
     }

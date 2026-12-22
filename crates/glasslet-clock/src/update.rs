@@ -57,7 +57,7 @@ pub fn beat(app: &Shared) {
     let (on, busy, state, now) = {
         let a = app.borrow();
         (
-            a.settings.update_check,
+            a.settings.app.update_check,
             a.upd.busy,
             a.paths.state.clone(),
             a.steady(),

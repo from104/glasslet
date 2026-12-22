@@ -163,7 +163,7 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
                 entry("numbers", "Numbers on the face", ""),
                 entry(
                     "sweep",
-                    if a.settings.sweep {
+                    if a.settings.dial.sweep {
                         "Ticking seconds hand"
                     } else {
                         "Sweeping seconds hand"
@@ -172,7 +172,7 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
                 ),
                 entry(
                     "digital",
-                    if a.settings.digital {
+                    if a.settings.dial.digital {
                         "Hide the digital time"
                     } else {
                         "Show the digital time"
@@ -332,8 +332,8 @@ pub fn header(app: &Shared, what: &str) {
         }
         "pin" => {
             let mut a = app.borrow_mut();
-            a.settings.on_top = !a.settings.on_top;
-            let on = a.settings.on_top;
+            a.settings.pc.on_top = !a.settings.pc.on_top;
+            let on = a.settings.pc.on_top;
             a.ui.set_on_top(on);
             apply_on_top(a.ui.window(), on);
             a.save_settings();
@@ -772,9 +772,9 @@ pub fn refresh_settings(app: &Shared) {
         row("", "", 0, false, ""),
         row("face", "Face", 2, false, face),
         row("numbers", "Numbers on the face", 2, false, numbers),
-        row("sweep", "Seconds hand sweeps", 1, s.sweep, ""),
-        row("digital", "Digital time under the face", 1, s.digital, ""),
-        row("date", "Date on the face", 1, s.show_date, ""),
+        row("sweep", "Seconds hand sweeps", 1, s.dial.sweep, ""),
+        row("digital", "Digital time under the face", 1, s.dial.digital, ""),
+        row("date", "Date on the face", 1, s.dial.show_date, ""),
         row("lunar", "Lunar date on the face", 1, s.show_lunar, ""),
         row("", "", 0, false, ""),
         row("sound", "Alarm sound", 2, false, sound),
@@ -796,7 +796,7 @@ pub fn refresh_settings(app: &Shared) {
                 "This PC rings alarms"
             },
             1,
-            s.ring_here,
+            s.pc.ring_here,
             "",
         ),
         row(
@@ -811,13 +811,13 @@ pub fn refresh_settings(app: &Shared) {
             },
         ),
         row("", "", 0, false, ""),
-        row("autostart", "Start at login", 1, s.autostart, ""),
+        row("autostart", "Start at login", 1, s.app.autostart, ""),
         row("motion", "Animations", 1, s.motion, ""),
         row(
             "update",
             "Look for updates every day",
             1,
-            s.update_check,
+            s.app.update_check,
             "",
         ),
         row("update-now", "Look for updates now", 6, false, ""),
@@ -929,9 +929,9 @@ pub fn setting(app: &Shared, id: &str) {
                 s.face = FACES[(i + 1) % FACES.len()].into();
             }
             "numbers" => s.numbers = (s.numbers + 1) % 3,
-            "sweep" => s.sweep = !s.sweep,
-            "digital" => s.digital = !s.digital,
-            "date" => s.show_date = !s.show_date,
+            "sweep" => s.dial.sweep = !s.dial.sweep,
+            "digital" => s.dial.digital = !s.dial.digital,
+            "date" => s.dial.show_date = !s.dial.show_date,
             "lunar" => s.show_lunar = !s.show_lunar,
             "sound" => {
                 let i = glasslet_clock_core::alarm::SOUNDS
@@ -955,8 +955,8 @@ pub fn setting(app: &Shared, id: &str) {
             "volume" => s.volume = to_int::<u8>((i64::from(s.volume) + by * 10).clamp(10, 100)),
             "snooze" => s.snooze = to_int::<u32>((i64::from(s.snooze) + by).clamp(1, 60)),
             "late" => s.late_min = to_int::<u32>((i64::from(s.late_min) + by * 5).clamp(0, 240)),
-            "ring_here" => s.ring_here = !s.ring_here,
-            "update" => s.update_check = !s.update_check,
+            "ring_here" => s.pc.ring_here = !s.pc.ring_here,
+            "update" => s.app.update_check = !s.app.update_check,
             "sort" => {
                 s.sort = if s.sort == "time" {
                     "next".into()
@@ -965,8 +965,8 @@ pub fn setting(app: &Shared, id: &str) {
                 }
             }
             "autostart" => {
-                s.autostart = !s.autostart;
-                let on = s.autostart;
+                s.app.autostart = !s.app.autostart;
+                let on = s.app.autostart;
                 if !scratch {
                     autostart(on);
                 }

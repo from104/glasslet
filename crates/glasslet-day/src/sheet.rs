@@ -11,9 +11,20 @@ use glasslet_num::to_int;
 
 use slint::ComponentHandle;
 
+use crate::app::{Shared, Undo};
 use crate::i18n::{lang, t, tf};
 use crate::view::{self, day_text_y, hm, model};
-use crate::{PickChip, Shared, Undo};
+use crate::{DayWindow, PickChip};
+
+/// How the event being edited repeats.
+#[derive(Clone, Debug, Default)]
+pub struct Repeat {
+    pub on: bool,
+    pub rule: Option<Rule>,
+    pub lunar: Option<LunarRule>,
+    /// The rule is kept as another app wrote it.
+    pub read_only: bool,
+}
 
 /// The event being edited.
 #[derive(Clone, Debug, Default)]
@@ -23,20 +34,17 @@ pub struct Draft {
     pub uid: Option<String>,
     /// The occurrence opened (a repeat).
     pub rid: Option<String>,
-    pub recurring: bool,
+    pub repeat: Repeat,
     pub cal: String,
     pub title: String,
     pub start: Option<Moment>,
     pub end: Option<Moment>,
     pub zone: Option<Zone>,
-    pub rule: Option<Rule>,
-    pub lunar: Option<LunarRule>,
     pub reminders: Vec<Remind>,
     pub place: String,
     pub note: String,
     pub tags: String,
     pub links: Vec<String>,
-    pub read_only: bool,
     /// Waiting for "this one / all".
     pub pending: Option<Change>,
     /// Chosen once per opening.
@@ -108,7 +116,7 @@ fn new_draft(
 
 /// A new event's draft: the default calendar, length, zone and reminder.
 fn draft_for(
-    a: &crate::App,
+    a: &crate::app::App,
     start: Moment,
     end: Option<Moment>,
     title: &str,
@@ -186,20 +194,22 @@ pub fn open_id(app: &Shared, id: &str) -> bool {
             } else {
                 None
             },
-            recurring: ev.recurring(),
+            repeat: Repeat {
+                on: ev.recurring(),
+                rule: ev.rule.clone(),
+                lunar: ev.lunar.clone(),
+                read_only: ev.read_only(),
+            },
             cal: it.cal.clone(),
             title,
             start: Some(start),
             end: Some(end),
             zone: Some(ev.zone.clone()),
-            rule: ev.rule.clone(),
-            lunar: ev.lunar.clone(),
             reminders: ev.reminders.clone(),
             place,
             note,
             tags: ev.tags.join(", "),
             links: ev.links.clone(),
-            read_only: ev.read_only(),
             base_seen: Some(it.seen),
             ..Draft::default()
         }
@@ -215,11 +225,11 @@ pub fn show(app: &Shared) {
     let ui = &a.ui;
     let d = &a.draft;
     let h24 = a.shared.h24;
-    let s = start_of(d);
-    let e = end_of(d);
+    let start = start_of(d);
+    let end = end_of(d);
     ui.set_sheet_heading(if d.uid.is_none() {
         t("New event").into()
-    } else if d.recurring && d.rid.is_some() {
+    } else if d.repeat.on && d.rid.is_some() {
         t("Event (repeats)").into()
     } else {
         t("Event").into()
@@ -227,33 +237,14 @@ pub fn show(app: &Shared) {
     if ui.get_s_title() != d.title.as_str() {
         ui.set_s_title(d.title.clone().into());
     }
-    ui.set_s_all_day(matches!(s, Moment::Day(_)));
-    ui.set_s_start_date(day_text_y(s.date()).into());
-    let last_day = match e {
-        Moment::Day(x) => x.add_days(-1).max(s.date()),
+    ui.set_s_all_day(matches!(start, Moment::Day(_)));
+    ui.set_s_start_date(day_text_y(start.date()).into());
+    let last_day = match end {
+        Moment::Day(x) => x.add_days(-1).max(start.date()),
         Moment::At(w) => w.date,
     };
     ui.set_s_end_date(day_text_y(last_day).into());
-    if let (Moment::At(a1), Moment::At(b1)) = (s, e) {
-        ui.set_s_start_time(hm(a1.h, a1.m, h24).into());
-        ui.set_s_end_time(hm(b1.h, b1.m, h24).into());
-        let len = (b1.secs() - a1.secs()) / 60;
-        let lens = [("30", "30m"), ("60", "1h"), ("120", "2h")];
-        let chips: Vec<PickChip> = lens
-            .iter()
-            .map(|(id, label)| PickChip {
-                id: (*id).into(),
-                label: if lang() == "ko" {
-                    label.replace('m', "분").replace('h', "시간").into()
-                } else {
-                    (*label).into()
-                },
-                on: len.to_string() == *id,
-                accent: slint::Color::default(),
-            })
-            .collect();
-        ui.set_s_lengths(model(chips));
-    }
+    show_times(ui, start, end, h24);
     let cals: Vec<PickChip> = a
         .store
         .cals
@@ -267,8 +258,64 @@ pub fn show(app: &Shared) {
         .collect();
     ui.set_s_cals(model(cals));
     ui.set_s_repeat(repeat_text(d).into());
-    ui.set_s_repeat_locked(d.read_only || (d.recurring && d.scope == Some(Scope::This)));
-    let all_day = matches!(s, Moment::Day(_));
+    ui.set_s_repeat_locked(d.repeat.read_only || (d.repeat.on && d.scope == Some(Scope::This)));
+    ui.set_s_reminds(model(remind_chips(d, matches!(start, Moment::Day(_)))));
+    // A phone posts its own reminders: no Clock to ask about.
+    let clock_off = !crate::platform::MOBILE
+        && !d.reminders.is_empty()
+        && !a.scratch_clock_ok
+        && !glasslet_shell::instance::running(&a.clock_state);
+    ui.set_s_remind_note(if clock_off {
+        t("Clock is not running, so it will not ring").into()
+    } else {
+        slint::SharedString::default()
+    });
+    show_texts(ui, d);
+    ui.set_s_scope(d.pending.is_some());
+    ui.set_s_conflict(d.conflict);
+    ui.set_s_unsaved(d.unsaved.is_some());
+    ui.set_s_state(d.state.clone().into());
+    ui.set_s_is_new(d.uid.is_none());
+    ui.set_s_can_todo(a.todo.available() && d.uid.is_some());
+    if d.open && !ui.get_sheet_open() {
+        ui.set_sheet_open(true);
+        ui.set_day_open(false);
+        let w = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
+            if let Some(ui) = w.upgrade() {
+                ui.invoke_focus_sheet();
+            }
+        });
+    }
+}
+
+/// The start and end times and the length chips (nothing for an all-day event).
+fn show_times(ui: &DayWindow, start: Moment, end: Moment, h24: bool) {
+    let (Moment::At(from), Moment::At(to)) = (start, end) else {
+        return;
+    };
+    ui.set_s_start_time(hm(from.h, from.m, h24).into());
+    ui.set_s_end_time(hm(to.h, to.m, h24).into());
+    let len = (to.secs() - from.secs()) / 60;
+    let lens = [("30", "30m"), ("60", "1h"), ("120", "2h")];
+    let chips: Vec<PickChip> = lens
+        .iter()
+        .map(|(id, label)| PickChip {
+            id: (*id).into(),
+            label: if lang() == "ko" {
+                label.replace('m', "분").replace('h', "시간").into()
+            } else {
+                (*label).into()
+            },
+            on: len.to_string() == *id,
+            accent: slint::Color::default(),
+        })
+        .collect();
+    ui.set_s_lengths(model(chips));
+}
+
+/// The reminder choices, with any other reminder the event has.
+fn remind_chips(d: &Draft, all_day: bool) -> Vec<PickChip> {
     let opts: Vec<(Remind, &str)> = if all_day {
         vec![
             (
@@ -327,17 +374,11 @@ pub fn show(app: &Shared) {
             accent: slint::Color::default(),
         });
     }
-    ui.set_s_reminds(model(chips));
-    // A phone posts its own reminders: no Clock to ask about.
-    let clock_off = !crate::platform::MOBILE
-        && !d.reminders.is_empty()
-        && !a.scratch_clock_ok
-        && !glasslet_shell::instance::running(&a.clock_state);
-    ui.set_s_remind_note(if clock_off {
-        t("Clock is not running, so it will not ring").into()
-    } else {
-        slint::SharedString::default()
-    });
+    chips
+}
+
+/// The place, note, tags and links; a field that is the same keeps its cursor.
+fn show_texts(ui: &DayWindow, d: &Draft) {
     if ui.get_s_place() != d.place.as_str() {
         ui.set_s_place(d.place.clone().into());
     }
@@ -352,27 +393,11 @@ pub fn show(app: &Shared) {
     } else {
         format!("{}: {}", t("Links"), d.links.join(", ")).into()
     });
-    ui.set_s_scope(d.pending.is_some());
-    ui.set_s_conflict(d.conflict);
-    ui.set_s_unsaved(d.unsaved.is_some());
-    ui.set_s_state(d.state.clone().into());
-    ui.set_s_is_new(d.uid.is_none());
-    ui.set_s_can_todo(a.todo.available() && d.uid.is_some());
-    if d.open && !ui.get_sheet_open() {
-        ui.set_sheet_open(true);
-        ui.set_day_open(false);
-        let w = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
-            if let Some(ui) = w.upgrade() {
-                ui.invoke_focus_sheet();
-            }
-        });
-    }
 }
 
 /// "매주 목" / "음력 매년 3.15" / "반복 안 함".
 pub fn repeat_text(d: &Draft) -> String {
-    if let Some(l) = &d.lunar {
+    if let Some(l) = &d.repeat.lunar {
         let lp = if l.leap == LeapMode::Both {
             t(" (leap months too)")
         } else {
@@ -388,9 +413,9 @@ pub fn repeat_text(d: &Draft) -> String {
             None => tf("Lunar, every month on {}", &[&l.day.to_string()]) + lp,
         };
     }
-    match &d.rule {
+    match &d.repeat.rule {
         Some(r) => r.describe(lang()),
-        None if d.read_only => t("Repeats (rule kept as imported)").into(),
+        None if d.repeat.read_only => t("Repeats (rule kept as imported)").into(),
         None => t("Does not repeat").into(),
     }
 }
@@ -466,15 +491,15 @@ pub fn set_repeat(app: &Shared, id: &str) {
     {
         let mut a = app.borrow_mut();
         if let Some(r) = &ch.rule {
-            a.draft.rule.clone_from(r);
+            a.draft.repeat.rule.clone_from(r);
         }
         if let Some(l) = &ch.lunar {
-            a.draft.lunar.clone_from(l);
+            a.draft.repeat.lunar.clone_from(l);
             if l.is_some() {
-                a.draft.rule = None;
+                a.draft.repeat.rule = None;
             }
         }
-        a.draft.recurring = a.draft.rule.is_some() || a.draft.lunar.is_some();
+        a.draft.repeat.on = a.draft.repeat.rule.is_some() || a.draft.repeat.lunar.is_some();
     }
     // The repeat belongs to the series.
     commit_scoped(app, ch, Some(Scope::All));
@@ -491,7 +516,7 @@ fn commit_scoped(app: &Shared, ch: Change, force: Option<Scope>) {
         (
             a.draft.uid.clone(),
             a.draft.rid.clone(),
-            a.draft.recurring,
+            a.draft.repeat.on,
             a.draft.scope,
         )
     };
@@ -595,8 +620,8 @@ fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
         end_of(d),
         d.zone.clone().unwrap_or(Zone::Floating),
     );
-    ev.rule.clone_from(&d.rule);
-    ev.lunar.clone_from(&d.lunar);
+    ev.rule.clone_from(&d.repeat.rule);
+    ev.lunar.clone_from(&d.repeat.lunar);
     ev.reminders.clone_from(&d.reminders);
     ev.location.clone_from(&d.place);
     ev.note.clone_from(&d.note);
@@ -612,14 +637,13 @@ fn store_new(app: &Shared, d: &Draft) -> Result<String, WriteError> {
 
 /// Makes the event from the draft (its first change).
 fn create(app: &Shared) {
-    let now = glasslet_shell::time::now_ms();
     let d = app.borrow().draft.clone();
     // The store's borrow ends before `fail` (it shows the sheet).
     let r = store_new(app, &d);
     match r {
         Ok(uid) => {
             let mut a = app.borrow_mut();
-            let uid = crate::key_of(&a, &uid);
+            let uid = crate::app::key_of(&a, &uid);
             a.draft.uid = Some(uid.clone());
             a.draft.base_seen = a.store.seen_of(&uid);
             a.draft.cal = a
@@ -631,13 +655,13 @@ fn create(app: &Shared) {
             a.draft.unsaved = None;
             a.push_undo(Undo::Created { uid });
         }
-        Err(e) => return fail(app, e, now),
+        Err(e) => return fail(app, &e),
     }
     show(app);
     view::refresh_all(app);
 }
 
-fn fail(app: &Shared, e: WriteError, _now: i64) {
+fn fail(app: &Shared, e: &WriteError) {
     {
         let mut a = app.borrow_mut();
         a.draft.unsaved = Some(Change::default());
@@ -712,39 +736,48 @@ pub fn flush(app: &Shared) {
     commit(app, ch);
 }
 
+/// The end that keeps the length when the start goes from `start` to `to`.
+fn end_after(start: Moment, end: Moment, to: Moment) -> Moment {
+    let len = match (start, end) {
+        (Moment::At(x), Moment::At(y)) => y.secs() - x.secs(),
+        (Moment::Day(x), Moment::Day(y)) => (y.days() - x.days()) * 86_400,
+        _ => 3600,
+    };
+    match to {
+        Moment::Day(d) => Moment::Day(d.add_days((len / 86_400).max(1))),
+        Moment::At(w) => Moment::At(w.add_secs(len.max(0))),
+    }
+}
+
+/// The end for a picked one: a day is shown inclusive, a time not after the
+/// start is the next day's.
+fn end_from(start: Moment, picked: Moment) -> Moment {
+    match (picked, start) {
+        (Moment::Day(d), Moment::Day(x)) => Moment::Day(d.max(x).add_days(1)),
+        (Moment::At(w), Moment::At(x)) if w <= x => Moment::At(Wall {
+            date: w.date.add_days(1),
+            ..w
+        }),
+        (m, _) => m,
+    }
+}
+
 /// Sets the start (keeping the length) or the end.
 pub fn set_time(app: &Shared, which: &str, m: Moment) {
     let ch = {
         let mut a = app.borrow_mut();
-        let s = start_of(&a.draft);
-        let e = end_of(&a.draft);
+        let start = start_of(&a.draft);
+        let end = end_of(&a.draft);
         let mut ch = Change::default();
-        if which == "start" {
-            let len = match (s, e) {
-                (Moment::At(x), Moment::At(y)) => y.secs() - x.secs(),
-                (Moment::Day(x), Moment::Day(y)) => (y.days() - x.days()) * 86_400,
-                _ => 3600,
-            };
-            let ne = match m {
-                Moment::Day(d) => Moment::Day(d.add_days((len / 86_400).max(1))),
-                Moment::At(w) => Moment::At(w.add_secs(len.max(0))),
-            };
+        let new_end = if which == "start" {
             a.draft.start = Some(m);
-            a.draft.end = Some(ne);
             ch.start = Some(m);
-            ch.end = Some(ne);
+            end_after(start, end, m)
         } else {
-            let ne = match (m, s) {
-                (Moment::Day(d), Moment::Day(x)) => Moment::Day(d.max(x).add_days(1)),
-                (Moment::At(w), Moment::At(x)) if w <= x => Moment::At(Wall {
-                    date: w.date.add_days(1),
-                    ..w
-                }),
-                (m, _) => m,
-            };
-            a.draft.end = Some(ne);
-            ch.end = Some(ne);
-        }
+            end_from(start, m)
+        };
+        a.draft.end = Some(new_end);
+        ch.end = Some(new_end);
         ch
     };
     commit(app, ch);
@@ -861,12 +894,22 @@ pub fn set_cal(app: &Shared, cal: &str) {
                 // Back to the calendar it is in.
                 let mut a = app.borrow_mut();
                 a.draft.cal = from;
-                a.toast(&crate::werr(&e), 1, "");
+                a.toast(&crate::app::werr(&e), 1, "");
             }
         }
     }
     show(app);
     view::refresh_all(app);
+}
+
+/// The sheet's event or occurrence (`uid[@rid]`), once it is made.
+pub fn draft_id(app: &Shared) -> Option<String> {
+    let a = app.borrow();
+    match (&a.draft.uid, &a.draft.rid) {
+        (Some(u), Some(r)) => Some(format!("{u}@{r}")),
+        (Some(u), None) => Some(u.clone()),
+        _ => None,
+    }
 }
 
 /// The scope row's answer.
@@ -883,15 +926,7 @@ pub fn scope(app: &Shared, s: Option<Scope>) {
         (Some(_), Some(ch)) => commit(app, ch),
         (None, Some(_)) => {
             // Cancel: the sheet shows the saved values again.
-            let id = {
-                let a = app.borrow();
-                match (&a.draft.uid, &a.draft.rid) {
-                    (Some(u), Some(r)) => Some(format!("{u}@{r}")),
-                    (Some(u), None) => Some(u.clone()),
-                    _ => None,
-                }
-            };
-            if let Some(id) = id {
+            if let Some(id) = draft_id(app) {
                 open_id(app, &id);
             }
         }

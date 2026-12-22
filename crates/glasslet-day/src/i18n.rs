@@ -75,6 +75,18 @@ pub fn all() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// The app's source files, without this one (its patterns are not words).
+    fn sources_in(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources_in(&path, out);
+            } else if path.extension() == Some("rs".as_ref()) && !path.ends_with("i18n.rs") {
+                out.push(path);
+            }
+        }
+    }
+
     /// Every word the app and its window use has its Korean.
     #[test]
     fn every_word_has_korean() {
@@ -107,13 +119,9 @@ mod tests {
                 .collect()
         };
         let mut missing = Vec::new();
-        for f in [
-            "src/main.rs",
-            "src/view.rs",
-            "src/sheet.rs",
-            "src/sync.rs",
-            "src/pointer.rs",
-        ] {
+        let mut sources = Vec::new();
+        sources_in(std::path::Path::new("src"), &mut sources);
+        for f in sources {
             let src = std::fs::read_to_string(f).unwrap();
             for k in re_like(&src, " t(\"")
                 .into_iter()

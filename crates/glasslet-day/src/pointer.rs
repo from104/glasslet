@@ -15,9 +15,17 @@ use glasslet_day_core::expand;
 use glasslet_day_core::time::{Wall, Zone, from_ms};
 use slint::{ComponentHandle, Model, SharedString};
 
+use crate::GridGhost;
+use crate::app::{Moving, Shared};
 use crate::i18n::{t, tf};
-use crate::view::{self, model};
-use crate::{GridGhost, Moving, PickChip, Shared};
+use crate::view;
+
+mod cards;
+use cards::{card_clicked, open_event_card, open_quick_card};
+pub use cards::{
+    card_id, card_press, check_cards, close_cards, ev_act, new_event_sheet,
+    open_event_card_centred, qc_act, quick_card_on_cursor,
+};
 
 /// Where a press started and what it holds.
 pub struct Drag {
@@ -42,6 +50,14 @@ pub struct Drag {
     dragging: bool,
     /// `V` was on: a press says "move here", not a card.
     moving_mode: bool,
+}
+
+/// Where a press is (window coordinates).
+#[derive(Clone, Copy)]
+pub struct Press {
+    pub at: (f32, f32),
+    /// The pressed area's top left.
+    pub origin: (f32, f32),
 }
 
 /// The quick-create card's event.
@@ -193,25 +209,15 @@ pub fn is_dragging(app: &Shared) -> bool {
 
 // ---------------------------------------------------------------- grid
 
-#[allow(clippy::too_many_arguments)]
-pub fn grid_press(
-    app: &Shared,
-    what: &str,
-    id: &str,
-    wx: f32,
-    wy: f32,
-    ox: f32,
-    oy: f32,
-    cw: f32,
-    top: f32,
-) {
+pub fn grid_press(app: &Shared, what: &str, id: &str, press: Press, col_w: f32, top: f32) {
     close_cards(app);
+    let ((wx, wy), (ox, oy)) = (press.at, press.origin);
     let grid = {
         let a = app.borrow();
         let (_, n) = view::grid_range(&a);
         Grid {
             cols: n,
-            col_w: cw,
+            col_w,
             hour_h: to_f32(a.settings.hour_h),
             body_top: top,
             scroll: (-a.ui.get_grid_scroll()).max(0.0),
@@ -301,11 +307,12 @@ pub fn grid_drag(app: &Shared, wx: f32, wy: f32) {
 }
 
 fn show_grid_ghost(app: &Shared) {
-    let (from_day, n) = view::grid_range(&app.borrow());
+    let (from_day, days) = view::grid_range(&app.borrow());
     let g = {
         let a = app.borrow();
         let Some(d) = a.drag.as_ref() else { return };
-        let col_of = |m: Moment| to_int::<i32>((m.date().days() - from_day.days()).clamp(0, n - 1));
+        let col_of =
+            |at: Moment| to_int::<i32>((at.date().days() - from_day.days()).clamp(0, days - 1));
         let base = GridGhost {
             shown: true,
             band: false,
@@ -344,14 +351,16 @@ fn show_grid_ghost(app: &Shared) {
                 }
             }
             "move" | "band-move" => {
-                let Some((s, e)) = d.times else { return };
-                let (s2, e2) = drag::moved(s, e, d.from, d.to).unwrap_or((s, e));
+                let Some((start, end)) = d.times else {
+                    return;
+                };
+                let (start, end) = drag::moved(start, end, d.from, d.to).unwrap_or((start, end));
                 // A bar in the band (all-day, or timed over several days)
                 // stays a bar, cut at the band's ends like view.rs draws it.
-                let band = d.what == "band-move" || matches!(s2, Moment::Day(_));
+                let band = d.what == "band-move" || matches!(start, Moment::Day(_));
                 if band {
-                    let (first, last) = drag::covered_days(s2, e2);
-                    let Some((col, span)) = drag::band_cols(first, last, from_day, n) else {
+                    let (first, last) = drag::covered_days(start, end);
+                    let Some((col, span)) = drag::band_cols(first, last, from_day, days) else {
                         return;
                     };
                     GridGhost {
@@ -361,12 +370,12 @@ fn show_grid_ghost(app: &Shared) {
                         ..base
                     }
                 } else {
-                    let top = mins(s2);
-                    let len = span_mins(s2, e2).min(1440 - top).max(15);
+                    let top = mins(start);
+                    let len = span_mins(start, end).min(1440 - top).max(15);
                     drop(a);
-                    let time = hm_range(app, top, top + span_mins(s2, e2));
+                    let time = hm_range(app, top, top + span_mins(start, end));
                     GridGhost {
-                        col: col_of(s2),
+                        col: col_of(start),
                         top: to_f32(top),
                         len: to_f32(len),
                         time: time.into(),
@@ -375,13 +384,15 @@ fn show_grid_ghost(app: &Shared) {
                 }
             }
             "resize" => {
-                let Some((s, e)) = d.times else { return };
-                let e2 = drag::resized(s, e, d.from, d.to).unwrap_or(e);
-                let top = mins(s);
-                let total = span_mins(s, e2);
+                let Some((start, end)) = d.times else {
+                    return;
+                };
+                let end = drag::resized(start, end, d.from, d.to).unwrap_or(end);
+                let top = mins(start);
+                let total = span_mins(start, end);
                 drop(a);
                 GridGhost {
-                    col: col_of(s),
+                    col: col_of(start),
                     top: to_f32(top),
                     len: to_f32(total.min(1440 - top)),
                     time: hm_range(app, top, top + total).into(),
@@ -414,83 +425,119 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         view::refresh_all(app);
         return;
     }
-    let (from_day, n) = view::grid_range(&app.borrow());
-    let day_of = |col: i64| from_day.add_days(col.clamp(0, n - 1));
-    let (cx, cy) = (wx + 12.0, wy - 24.0);
+    let land = {
+        let (from_day, days) = view::grid_range(&app.borrow());
+        Landing {
+            from_day,
+            days,
+            at: (wx, wy),
+        }
+    };
     if d.moving_mode {
-        // V, then a press: there (the old way, kept).
-        let to = match (d.from, app.borrow().moving.as_ref().map(|m| m.to)) {
-            (Spot::Time { col, min }, Some(Moment::At(_))) => Moment::At(Wall::new(
-                day_of(col),
-                to_int::<u8>(min / 60),
-                to_int::<u8>(drag::snap_down(min % 60, 30)),
-            )),
-            (s, Some(Moment::At(w))) => Moment::At(Wall {
-                date: day_of(s.col()),
-                ..w
-            }),
-            (s, _) => Moment::Day(day_of(s.col())),
-        };
-        if let Some(m) = app.borrow_mut().moving.as_mut() {
-            m.to = to;
-        }
-        crate::finish_move(app, true);
-        return;
+        grid_moving_press(app, &d, &land);
+    } else if d.dragging {
+        grid_dropped(app, &d, &land);
+    } else {
+        grid_clicked(app, &d, &land);
     }
-    if !d.dragging {
-        // A click (a shaky one too).
-        match d.what.as_str() {
-            "new" => {
-                let Spot::Time { col, min } = d.from else {
-                    return;
-                };
-                let slot = drag::snap_down(min, 30);
-                let mins = app.borrow().settings.minutes;
-                let day = day_of(col);
-                {
-                    let mut a = app.borrow_mut();
-                    a.slot_min = slot.clamp(0, 23 * 60 + 30);
-                    a.slot_shown = true;
-                    a.sel = None;
-                }
-                crate::set_cursor(app, day);
-                let s = Wall::new(day, to_int::<u8>(slot / 60), to_int::<u8>(slot % 60));
-                let e = s.add_secs(mins * 60);
-                ghost_for_card(app, col, slot, mins, &d);
-                open_quick_card(app, Moment::At(s), Moment::At(e), cx, cy);
-            }
-            "band-new" => {
-                let day = day_of(d.from.col());
-                app.borrow_mut().sel = None;
-                crate::set_cursor(app, day);
-                set_ghost(
-                    app,
-                    GridGhost {
-                        shown: true,
-                        band: true,
-                        col: to_int::<i32>(d.from.col()),
-                        span: 1,
-                        top: 0.0,
-                        len: 0.0,
-                        title: d.title.clone().into(),
-                        time: SharedString::new(),
-                        accent: d.accent,
-                        settle: false,
-                    },
-                );
-                open_quick_card(app, Moment::Day(day), Moment::Day(day.add_days(1)), cx, cy);
-            }
-            "task" => {
-                app.borrow_mut().sel = Some(d.id.clone());
-                view::refresh_grid(app);
-            }
-            _ => {
-                open_event_card(app, &d.id, cx, cy);
-                card_clicked(app, &d.id, wx, wy);
-            }
-        }
-        return;
+}
+
+/// Where the button came up on the grid.
+struct Landing {
+    from_day: glasslet_cal_core::Date,
+    days: i64,
+    at: (f32, f32),
+}
+
+impl Landing {
+    fn day(&self, col: i64) -> glasslet_cal_core::Date {
+        self.from_day.add_days(col.clamp(0, self.days - 1))
     }
+
+    /// Where a card opens: beside the pointer.
+    fn card(&self) -> (f32, f32) {
+        (self.at.0 + 12.0, self.at.1 - 24.0)
+    }
+}
+
+/// `V`, then a press: there (the old way, kept).
+fn grid_moving_press(app: &Shared, d: &Drag, land: &Landing) {
+    let to = match (d.from, app.borrow().moving.as_ref().map(|m| m.to)) {
+        (Spot::Time { col, min }, Some(Moment::At(_))) => Moment::At(Wall::new(
+            land.day(col),
+            to_int::<u8>(min / 60),
+            to_int::<u8>(drag::snap_down(min % 60, 30)),
+        )),
+        (s, Some(Moment::At(w))) => Moment::At(Wall {
+            date: land.day(s.col()),
+            ..w
+        }),
+        (s, _) => Moment::Day(land.day(s.col())),
+    };
+    if let Some(m) = app.borrow_mut().moving.as_mut() {
+        m.to = to;
+    }
+    crate::moving::finish_move(app, true);
+}
+
+/// A click (a shaky one too).
+fn grid_clicked(app: &Shared, d: &Drag, land: &Landing) {
+    let (cx, cy) = land.card();
+    match d.what.as_str() {
+        "new" => {
+            let Spot::Time { col, min } = d.from else {
+                return;
+            };
+            let slot = drag::snap_down(min, 30);
+            let mins = app.borrow().settings.minutes;
+            let day = land.day(col);
+            {
+                let mut a = app.borrow_mut();
+                a.slot_min = slot.clamp(0, 23 * 60 + 30);
+                a.slot_shown = true;
+                a.sel = None;
+            }
+            crate::navigate::set_cursor(app, day);
+            let s = Wall::new(day, to_int::<u8>(slot / 60), to_int::<u8>(slot % 60));
+            let e = s.add_secs(mins * 60);
+            ghost_for_card(app, col, slot, mins, d);
+            open_quick_card(app, Moment::At(s), Moment::At(e), cx, cy);
+        }
+        "band-new" => {
+            let day = land.day(d.from.col());
+            app.borrow_mut().sel = None;
+            crate::navigate::set_cursor(app, day);
+            set_ghost(
+                app,
+                GridGhost {
+                    shown: true,
+                    band: true,
+                    col: to_int::<i32>(d.from.col()),
+                    span: 1,
+                    top: 0.0,
+                    len: 0.0,
+                    title: d.title.clone().into(),
+                    time: SharedString::new(),
+                    accent: d.accent,
+                    settle: false,
+                },
+            );
+            open_quick_card(app, Moment::Day(day), Moment::Day(day.add_days(1)), cx, cy);
+        }
+        "task" => {
+            app.borrow_mut().sel = Some(d.id.clone());
+            view::refresh_grid(app);
+        }
+        _ => {
+            open_event_card(app, &d.id, cx, cy);
+            card_clicked(app, &d.id, land.at.0, land.at.1);
+        }
+    }
+}
+
+/// A drag let go: a new event's card, or the event's new times.
+fn grid_dropped(app: &Shared, d: &Drag, land: &Landing) {
+    let (cx, cy) = land.card();
     match d.what.as_str() {
         "new" => {
             let (Spot::Time { col, min: m0 }, Spot::Time { min: m1, .. }) = (d.from, d.to) else {
@@ -498,7 +545,7 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 return;
             };
             let (lo, hi) = drag::create_range(m0, m1);
-            let day = day_of(col);
+            let day = land.day(col);
             let s = Wall::new(day, to_int::<u8>(lo / 60), to_int::<u8>(lo % 60));
             let e = Wall::new(day, 0, 0).add_secs(hi * 60);
             open_quick_card(app, Moment::At(s), Moment::At(e), cx, cy);
@@ -507,8 +554,8 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let (lo, hi) = drag::day_range(d.from.col(), d.to.col());
             open_quick_card(
                 app,
-                Moment::Day(day_of(lo)),
-                Moment::Day(day_of(hi).add_days(1)),
+                Moment::Day(land.day(lo)),
+                Moment::Day(land.day(hi).add_days(1)),
                 cx,
                 cy,
             );
@@ -519,14 +566,14 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             if let Some((s2, e2)) = drag::moved(s, e, d.from, d.to) {
                 app.borrow_mut().slot_shown = false;
                 let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
-                crate::edit_times(
+                crate::edit::edit_times(
                     app,
                     &d.id,
                     Some(s3),
                     Some(e3),
                     Some(tf("Moved to {}", &[&when_text(app, s2, e2)])),
                 );
-                crate::set_cursor(app, s2.date());
+                crate::navigate::set_cursor(app, s2.date());
             } else {
                 view::refresh_all(app);
             }
@@ -536,7 +583,7 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             let Some((s, e)) = d.times else { return };
             if let Some(e2) = drag::resized(s, e, d.from, d.to) {
                 let (_, e3) = to_stored(d.stored, (s, e), (s, e2));
-                crate::edit_times(
+                crate::edit::edit_times(
                     app,
                     &d.id,
                     None,
@@ -610,25 +657,16 @@ fn month_index(app: &Shared, d: glasslet_cal_core::Date) -> Option<i64> {
     glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
         .iter()
         .position(|x| *x == d)
-        .map(|i| to_int::<i64>(i))
+        .map(to_int::<i64>)
 }
 
 fn chip_room(ch: f32) -> i64 {
     to_int::<i64>(((ch - 42.0) / 16.0).floor()).max(0)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn month_press(
-    app: &Shared,
-    wx: f32,
-    wy: f32,
-    ox: f32,
-    oy: f32,
-    cw: f32,
-    ch: f32,
-    moving: bool,
-) {
+pub fn month_press(app: &Shared, press: Press, cell_size: (f32, f32), moving: bool) {
     close_cards(app);
+    let ((wx, wy), (ox, oy), (cw, ch)) = (press.at, press.origin, cell_size);
     let (x, y) = (wx - ox, wy - oy);
     let cell = drag::month_cell(x, y, cw, ch);
     let (lx, ly) = (x - to_f32(cell % 7) * cw, y - to_f32(cell / 7) * ch);
@@ -753,7 +791,7 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         return;
     }
     if d.moving_mode {
-        crate::cell_pressed(app, to_int::<i32>(cell));
+        crate::moving::cell_pressed(app, to_int::<i32>(cell));
         return;
     }
     let grid = {
@@ -766,16 +804,16 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         match d.what.as_str() {
             "month-day" => {
                 app.borrow_mut().cursor = day(cell);
-                crate::set_view(app, "day");
+                crate::navigate::set_view(app, "day");
             }
-            "month-more" => crate::cell_pressed(app, to_int::<i32>(cell)),
+            "month-more" => crate::moving::cell_pressed(app, to_int::<i32>(cell)),
             "month-move" => {
                 open_event_card(app, &d.id, cx, cy);
                 card_clicked(app, &d.id, wx, wy);
             }
             _ => {
                 app.borrow_mut().sel = None;
-                crate::set_cursor(app, day(cell));
+                crate::navigate::set_cursor(app, day(cell));
                 // A day of the next or last month turns the page: find it again.
                 let at = to_int::<i32>(month_index(app, day(cell)).unwrap_or(-1));
                 app.borrow().ui.set_month_ghost_a(at);
@@ -810,373 +848,18 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             match drag::moved_days(s, e, to - cell) {
                 Some((s2, e2)) => {
                     let (s3, e3) = to_stored(d.stored, (s, e), (s2, e2));
-                    crate::edit_times(
+                    crate::edit::edit_times(
                         app,
                         &d.id,
                         Some(s3),
                         Some(e3),
                         Some(tf("Moved to {}", &[&view::day_text(s2.date())])),
                     );
-                    crate::set_cursor(app, s2.date());
+                    crate::navigate::set_cursor(app, s2.date());
                 }
                 None => view::refresh_month(app),
             }
         }
         _ => {}
     }
-}
-
-// ---------------------------------------------------------------- cards
-
-fn qc_chips(app: &Shared) -> Vec<PickChip> {
-    let a = app.borrow();
-    let cal =
-        a.qc.as_ref()
-            .and_then(|q| q.cal.clone())
-            .or_else(|| a.store.default_cal().map(|c| c.id.clone()))
-            .unwrap_or_default();
-    a.store
-        .cals
-        .iter()
-        .filter(|c| !a.settings.hidden.contains(&c.id))
-        .map(|c| PickChip {
-            id: c.id.clone().into(),
-            label: c.name.clone().into(),
-            on: c.id == cal,
-            accent: view::accent(&a.ui, &view::cal_tint(&a, &c.id)),
-        })
-        .collect()
-}
-
-/// The quick-create card (M1, M2, `C`) for this time, by the pointer.
-pub fn open_quick_card(app: &Shared, start: Moment, end: Moment, x: f32, y: f32) {
-    close_event_card(app);
-    let when = when_text(app, start, end);
-    app.borrow_mut().qc = Some(QuickCard {
-        start,
-        end,
-        cal: None,
-    });
-    let chips = qc_chips(app);
-    let ui = app.borrow().ui.clone_strong();
-    ui.set_day_open(false);
-    ui.set_qc_when(when.into());
-    ui.set_qc_title(SharedString::new());
-    ui.set_qc_cals(model(chips));
-    ui.set_qc_x(x);
-    ui.set_qc_y(y);
-    ui.set_qc_open(true);
-    // At once (the card is visible from its first frame): a title typed
-    // right after `C` all goes in, none to the calendar (agy #4).
-    ui.invoke_focus_qc();
-}
-
-/// `C`: the card at the picked day and slot (all-day without a slot).
-/// The phone's + (and a tap on empty hours): the full editor at once, at
-/// the picked slot, else the next whole hour of the picked day (Google
-/// Calendar's new event).
-pub fn new_event_sheet(app: &Shared) {
-    let (day, slot, grid, minutes) = {
-        let a = app.borrow();
-        (
-            a.cursor,
-            a.slot_shown.then_some(a.slot_min),
-            view::is_grid(&a.settings.view),
-            a.settings.minutes,
-        )
-    };
-    let m = match (grid, slot) {
-        (true, Some(m)) => m,
-        _ if day == view::today() => (i64::from(crate::civil_now().h) + 1).min(23) * 60,
-        _ => 9 * 60,
-    };
-    let s = Wall::new(day, to_int::<u8>(m / 60), to_int::<u8>(m % 60));
-    crate::sheet::open_new(
-        app,
-        Moment::At(s),
-        Some(Moment::At(s.add_secs(minutes * 60))),
-        "",
-        None,
-    );
-}
-
-pub fn quick_card_on_cursor(app: &Shared) {
-    let (day, slot, grid, minutes, size) = {
-        let a = app.borrow();
-        let grid = view::grid_on(&a);
-        let size =
-            a.ui.window()
-                .size()
-                .to_logical(a.ui.window().scale_factor());
-        (
-            a.cursor,
-            a.slot_shown.then_some(a.slot_min),
-            grid,
-            a.settings.minutes,
-            (size.width, size.height),
-        )
-    };
-    let (x, y) = (size.0 / 2.0 - 160.0, size.1 / 3.0);
-    match (grid, slot) {
-        (true, Some(m)) => {
-            let s = Wall::new(day, to_int::<u8>(m / 60), to_int::<u8>(m % 60));
-            let (from_day, _) = view::grid_range(&app.borrow());
-            let col = day.days() - from_day.days();
-            let accent = default_accent(app, None);
-            set_ghost(
-                app,
-                GridGhost {
-                    shown: true,
-                    band: false,
-                    col: to_int::<i32>(col),
-                    span: 1,
-                    top: to_f32(m),
-                    len: to_f32(minutes),
-                    title: t("(No title)").into(),
-                    time: hm_range(app, m, m + minutes).into(),
-                    accent,
-                    settle: false,
-                },
-            );
-            open_quick_card(
-                app,
-                Moment::At(s),
-                Moment::At(s.add_secs(minutes * 60)),
-                x,
-                y,
-            );
-        }
-        _ => open_quick_card(app, Moment::Day(day), Moment::Day(day.add_days(1)), x, y),
-    }
-}
-
-fn close_quick_card(app: &Shared) {
-    let had = app.borrow_mut().qc.take().is_some();
-    let ui = app.borrow().ui.clone_strong();
-    ui.set_qc_open(false);
-    ui.set_month_ghost_a(-1);
-    ui.set_month_ghost_b(-1);
-    if had {
-        settle_ghost(app);
-    }
-}
-
-fn close_event_card(app: &Shared) {
-    app.borrow_mut().ev_card = None;
-    app.borrow().ui.set_ev_open(false);
-}
-
-/// The click that opens an event's details card, kept for a double click.
-fn card_clicked(app: &Shared, id: &str, wx: f32, wy: f32) {
-    app.borrow_mut().card_click = Some((id.to_string(), std::time::Instant::now(), wx, wy));
-}
-
-/// A press on the cards' backdrop (window coordinates). A double click on
-/// an event (M4): the first click opened its details card, whose backdrop
-/// takes the second, and Slint starts counting again on a new item, so it
-/// is counted here: the card goes and the event's sheet opens. True then.
-pub fn card_press(app: &Shared, wx: f32, wy: f32) -> bool {
-    let Some((id, at, x0, y0)) = app.borrow_mut().card_click.take() else {
-        return false;
-    };
-    if !drag::is_double(at.elapsed().as_millis(), wx - x0, wy - y0)
-        || app.borrow().ev_card.as_deref() != Some(id.as_str())
-    {
-        return false;
-    }
-    close_event_card(app);
-    crate::sheet::open_id(app, &id)
-}
-
-/// The cards show only over the calendar itself, for an event that is
-/// still there: not over a page or the sheet, not while `V` moves, and not
-/// after their event went (deleted, undone, changed outside). Checked on
-/// every redraw, so no path that changes these can leave one behind.
-pub fn check_cards(app: &Shared) {
-    let (blocked, gone) = {
-        let a = app.borrow();
-        let blocked = a.draft.open || a.moving.is_some() || !a.ui.get_page().is_empty();
-        (
-            blocked,
-            a.ev_card
-                .as_ref()
-                .is_some_and(|id| a.store.resolve(id).is_err()),
-        )
-    };
-    if blocked {
-        close_cards(app);
-    } else if gone {
-        close_event_card(app);
-    }
-}
-
-/// Both cards away (another press, a new period or view, the sheet).
-pub fn close_cards(app: &Shared) {
-    if app.borrow().qc.is_some() || app.borrow().ui.get_qc_open() {
-        close_quick_card(app);
-    }
-    if app.borrow().ui.get_ev_open() {
-        close_event_card(app);
-    }
-}
-
-pub fn qc_act(app: &Shared, act: &str) {
-    let Some((start, end, cal)) = app
-        .borrow()
-        .qc
-        .as_ref()
-        .map(|q| (q.start, q.end, q.cal.clone()))
-    else {
-        app.borrow().ui.set_qc_open(false);
-        return;
-    };
-    let title = app.borrow().ui.get_qc_title().to_string();
-    match act {
-        "save" => match crate::sheet::create_from(app, start, end, &title, cal) {
-            Ok(uid) => {
-                close_quick_card(app);
-                let note = tf("Saved: {}", &[&when_text_plain(&app.borrow(), start)]);
-                {
-                    let mut a = app.borrow_mut();
-                    a.sel = Some(crate::key_of(&a, &uid));
-                    a.toast(&note, 0, "undo");
-                }
-                view::refresh_all(app);
-                app.borrow().ui.invoke_focus_keys();
-            }
-            // Not written: the card stays with what was typed, and says why.
-            Err(e) => app.borrow_mut().toast(&crate::werr(&e), 1, ""),
-        },
-        "more" => {
-            close_quick_card(app);
-            crate::sheet::open_new(app, start, Some(end), &title, cal);
-        }
-        "close" => {
-            close_quick_card(app);
-            app.borrow().ui.invoke_focus_keys();
-        }
-        c if c.starts_with("cal:") => {
-            if let Some(q) = app.borrow_mut().qc.as_mut() {
-                q.cal = Some(c[4..].to_string());
-            }
-            let chips = qc_chips(app);
-            app.borrow().ui.set_qc_cals(model(chips));
-        }
-        _ => {}
-    }
-}
-
-fn when_text_plain(a: &crate::App, s: Moment) -> String {
-    match s {
-        Moment::Day(d) => view::day_text(d),
-        Moment::At(w) => format!(
-            "{} {}",
-            view::day_text(w.date),
-            view::hm(w.h, w.m, a.shared.h24)
-        ),
-    }
-}
-
-/// An event's details card (M3) by the pointer.
-pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
-    if id.starts_with("todo:") {
-        return;
-    }
-    close_quick_card(app);
-    let Some(o) = occurrence(app, id) else { return };
-    let (cal_name, accent, people, locked, note) = {
-        let a = app.borrow();
-        let Ok((it, _)) = a.store.resolve(id) else {
-            return;
-        };
-        let name = a
-            .store
-            .cal(&it.cal)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        // A file of several events (an exported calendar) is not written.
-        (
-            name,
-            view::accent(&a.ui, &view::cal_tint(&a, &it.cal)),
-            it.event.attendees(),
-            it.shared_file,
-            it.event.note.clone(),
-        )
-    };
-    let (s, e) = shown(&o);
-    let when = when_text(app, s, e);
-    {
-        let mut a = app.borrow_mut();
-        a.sel = Some(id.to_string());
-        a.ev_card = Some(id.to_string());
-    }
-    view::refresh_grid(app);
-    view::refresh_month(app);
-    let ui = app.borrow().ui.clone_strong();
-    ui.set_day_open(false);
-    ui.set_ev_title(o.title.into());
-    ui.set_ev_when(when.into());
-    ui.set_ev_cal(cal_name.into());
-    ui.set_ev_accent(accent);
-    ui.set_ev_place(o.location.into());
-    ui.set_ev_people(people.join(", ").into());
-    ui.set_ev_repeat(o.recurring);
-    ui.set_ev_locked(locked);
-    ui.set_ev_note(note.into());
-    ui.set_ev_x(x);
-    ui.set_ev_y(y);
-    ui.set_ev_open(true);
-    ui.invoke_focus_keys();
-}
-
-/// `C` on an empty day opens the card; `E` on an open card the sheet.
-pub fn card_id(app: &Shared) -> Option<String> {
-    app.borrow().ev_card.clone()
-}
-
-pub fn ev_act(app: &Shared, act: &str, x: f32, y: f32) {
-    let Some(id) = app.borrow().ev_card.clone() else {
-        app.borrow().ui.set_ev_open(false);
-        return;
-    };
-    match act {
-        "edit" => {
-            close_event_card(app);
-            crate::sheet::open_id(app, &id);
-        }
-        "delete" => {
-            close_event_card(app);
-            crate::delete(app, &id, None);
-        }
-        "menu" => crate::event_menu(app, &id, Some((x, y + 4.0))),
-        // The phone's details page: a copy on the same day (as the menu's).
-        "duplicate" => {
-            close_event_card(app);
-            app.borrow_mut().sel = Some(id);
-            if crate::copy(app) {
-                crate::paste(app);
-            }
-        }
-        _ => {
-            close_event_card(app);
-            app.borrow().ui.invoke_focus_keys();
-        }
-    }
-}
-
-/// For the CLI and `day ui`: the card of an event by id (centred).
-pub fn open_event_card_centred(app: &Shared, id: &str) -> bool {
-    let size = {
-        let a = app.borrow();
-        a.ui.window()
-            .size()
-            .to_logical(a.ui.window().scale_factor())
-    };
-    let Some(o) = occurrence(app, id) else {
-        return false;
-    };
-    crate::set_cursor(app, shown(&o).0.date());
-    // The occurrence's own id: its trash asks "only this one or all" (agy #22).
-    open_event_card(app, &o.id(), size.width / 2.0 - 160.0, size.height / 3.0);
-    true
 }

@@ -34,13 +34,6 @@ runs:
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld"
         } >> "$GITHUB_ENV"
 
-    # The weekly macOS run checks out another commit than github.sha.
-    - id: key
-      shell: bash
-      run: |
-        echo "prefix=${{ inputs.name }}-$RUNNER_OS-${{ steps.rust.outputs.cachekey }}-" >> "$GITHUB_OUTPUT"
-        echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
     # Only a branch saves (after the job's last step, if all passed). A pull
     # request reads the cache of its base branch; a tag's cache is of no use
     # to any other run.
@@ -51,8 +44,8 @@ runs:
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
           target
-        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.commit }}
-        restore-keys: ${{ steps.key.outputs.prefix }}
+        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
+        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
     - uses: actions/cache/restore@v4
       if: github.event_name == 'pull_request' || github.ref_type != 'branch'
       with:
@@ -60,8 +53,8 @@ runs:
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
           target
-        key: ${{ steps.key.outputs.prefix }}${{ steps.key.outputs.commit }}
-        restore-keys: ${{ steps.key.outputs.prefix }}
+        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
+        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
 
     # The repository's caches share 10 GB: of the earlier ones keep the newest.
     - name: Drop replaced caches

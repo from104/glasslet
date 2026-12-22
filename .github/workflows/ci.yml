@@ -1,7 +1,7 @@
 name: ci
 
-# Linux and Windows. macOS is in macos.yml. release.yml calls this for a tag
-# whose commit has no green run.
+# Linux and Windows; no macOS, which nobody here can test (docs/SUITE-PLAN.md).
+# release.yml calls this for a tag whose commit has no green run.
 on:
   push:
     branches: [devel]

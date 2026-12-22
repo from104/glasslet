@@ -64,7 +64,7 @@ See [DEVELOP-en.md](DEVELOP-en.md) for the code layout, the rules and how to tes
 
 ## Packages
 
-Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package; macOS builds from source. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP-en.md](DEVELOP-en.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
+Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package, and the macOS build is not checked: nobody here can test it. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP-en.md](DEVELOP-en.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
 
 ### One-line install
 

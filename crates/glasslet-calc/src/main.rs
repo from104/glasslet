@@ -785,7 +785,7 @@ impl App {
             );
         }
         app.calc.set_memory(app.prefs.memory.as_deref());
-        if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.init_panel) {
+        if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.behaviour.init_panel) {
             app.calc.load_number(&c);
         }
         if app.prefs.shift_locked {
@@ -851,7 +851,7 @@ impl App {
             return false;
         };
         let gui_memory = self.calc.memory();
-        let gui_current = (!self.prefs.init_panel).then(|| self.calc.current_number());
+        let gui_current = (!self.prefs.behaviour.init_panel).then(|| self.calc.current_number());
         self.prefs.memory = gui_memory;
         self.prefs.shift_locked = self.shift.locked;
         self.prefs.current = gui_current;
@@ -1106,7 +1106,7 @@ impl App {
     #[cfg(not(target_os = "android"))]
     fn apply_window(&mut self, ui: &AppWindow) {
         use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
-        let want = self.prefs.always_on_top;
+        let want = self.prefs.window_flags.always_on_top;
         if self.on_top_applied != Some(want) {
             // Before the window exists there is nothing to set yet.
             if glasslet_shell::native::exists(ui.window()) {
@@ -1277,15 +1277,15 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "toggle-added-label" => {
-            app.prefs.show_added_label = !app.prefs.show_added_label;
+            app.prefs.look.show_added_label = !app.prefs.look.show_added_label;
             None
         }
         "toggle-init" => {
-            app.prefs.init_panel = !app.prefs.init_panel;
+            app.prefs.behaviour.init_panel = !app.prefs.behaviour.init_panel;
             None
         }
         "toggle-per-mode" => {
-            app.prefs.per_mode = !app.prefs.per_mode;
+            app.prefs.behaviour.per_mode = !app.prefs.behaviour.per_mode;
             None
         }
         "quit" => {
@@ -1518,7 +1518,7 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "pin" => {
-            app.prefs.always_on_top = !app.prefs.always_on_top;
+            app.prefs.window_flags.always_on_top = !app.prefs.window_flags.always_on_top;
             app.apply_window(ui);
             // The pin in the glass bar shows the state (기현님: no toast).
             None
@@ -2276,7 +2276,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             "init",
             "Initialize panel at start (Alt+I)",
             1,
-            p.init_panel,
+            p.behaviour.init_panel,
             "",
             &[],
             0,
@@ -2287,7 +2287,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             "per-mode",
             "Apply number format per calculator (Alt+N)",
             1,
-            p.per_mode,
+            p.behaviour.per_mode,
             "",
             &[],
             0,
@@ -2328,7 +2328,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             "added-label",
             "Show button added label (;)",
             1,
-            p.show_added_label,
+            p.look.show_added_label,
             "",
             &[],
             0,
@@ -2338,7 +2338,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             "animations",
             "Screen transitions",
             1,
-            p.animations,
+            p.look.animations,
             "",
             &[],
             0,
@@ -2505,7 +2505,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
     let on = |b: bool| t(if b { "On" } else { "Off" }).to_string();
-    let scope = if p.per_mode {
+    let scope = if p.behaviour.per_mode {
         format!(" ({})", app.mode().name())
     } else {
         String::new()
@@ -2518,7 +2518,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
             "Light or dark",
             t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]).into(),
         ),
-        ("per-mode", "Number format per mode", on(p.per_mode)),
+        ("per-mode", "Number format per mode", on(p.behaviour.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         (
             "group-unit",
@@ -2538,11 +2538,11 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         (
             "added-label",
             "Show shift labels on keys (;)",
-            on(p.show_added_label),
+            on(p.look.show_added_label),
         ),
         ("opacity", "Glass opacity", format!("{}%", p.glass_opacity)),
-        ("top", "Always on top", on(p.always_on_top)),
-        ("init", "Start at 0", on(p.init_panel)),
+        ("top", "Always on top", on(p.window_flags.always_on_top)),
+        ("init", "Start at 0", on(p.behaviour.init_panel)),
         (
             "export",
             "Export settings and history",
@@ -2629,7 +2629,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
             app.lang_changed = true;
         }
-        "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
+        "per-mode" => app.prefs.behaviour.per_mode = !app.prefs.behaviour.per_mode,
         "grouping" => {
             let f = app.prefs.format_mut(mode);
             f.use_grouping = !f.use_grouping;
@@ -2647,10 +2647,10 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             };
         }
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
-        "animations" => app.prefs.animations = !app.prefs.animations,
+        "animations" => app.prefs.look.animations = !app.prefs.look.animations,
         "haptics" => app.prefs.haptics = !app.prefs.haptics,
-        "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
-        "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "added-label" => app.prefs.look.show_added_label = !app.prefs.look.show_added_label,
+        "top" => app.prefs.window_flags.always_on_top = !app.prefs.window_flags.always_on_top,
         "look" => look_next(),
         "opacity" => {
             use glasslet_calc_core::format::GLASS_OPACITY;
@@ -2660,7 +2660,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
                 .unwrap_or(0);
             app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
         }
-        "init" => app.prefs.init_panel = !app.prefs.init_panel,
+        "init" => app.prefs.behaviour.init_panel = !app.prefs.behaviour.init_panel,
         "export" => {
             app.export_settings();
             return None;
@@ -2915,7 +2915,7 @@ fn play_transitions(ui: &AppWindow, app: &App) {
 fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
     // Before the new mode shows, keep the old face for the swipe.
     let old_mode = ui.get_mode();
-    if app.prefs.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
+    if app.prefs.look.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
         ui.set_ghost_face(FaceData {
             line: ui.get_field_label(),
             op_icon: ui.get_op_icon(),
@@ -3054,7 +3054,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     // QCalc's added label: with it, keys keep their main label and show
     // the shift function small on top (bright while shifted); without it,
     // the shift swaps the labels.
-    let added = app.prefs.show_added_label;
+    let added = app.prefs.look.show_added_label;
     let base = keys::layout(mode, false);
     let top = keys::layout(mode, true);
     let act = app.act.take();
@@ -3138,10 +3138,10 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         })
         .collect();
     ui.set_doc_buttons(ModelRc::new(VecModel::from(buttons)));
-    ui.set_on_top(app.prefs.always_on_top);
+    ui.set_on_top(app.prefs.window_flags.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
-    ui.set_motion(app.prefs.animations);
-    glasslet_shell::shown::set_animations(app.prefs.animations);
+    ui.set_motion(app.prefs.look.animations);
+    glasslet_shell::shown::set_animations(app.prefs.look.animations);
     play_transitions(ui, app);
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
@@ -3215,7 +3215,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
     ui.set_records(ModelRc::new(VecModel::from(items)));
     ui.set_record_total(to_int::<i32>(calc.records().len()));
     ui.set_record_font_size(i32::from(app.prefs.record_font_size));
-    ui.set_history_open(app.prefs.history_open);
+    ui.set_history_open(app.prefs.window_flags.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
     if let Some(e) = error.filter(|e| !e.is_empty()) {
@@ -3526,7 +3526,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 && (if long {
                     !before.on
                 } else {
-                    before.on && !a.prefs.show_added_label
+                    before.on && !a.prefs.look.show_added_label
                 })
             {
                 let mode = a.mode();

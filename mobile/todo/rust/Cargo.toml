@@ -17,6 +17,7 @@ path = "../../../crates/glasslet-todo/src/main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 glasslet-cal-core = { path = "../../../crates/glasslet-cal-core" }
 glasslet-todo-core = { path = "../../../crates/glasslet-todo-core" }
 glasslet-todo-sync = { path = "../../../crates/glasslet-todo-sync", default-features = false, features = ["tls-rustls"] }

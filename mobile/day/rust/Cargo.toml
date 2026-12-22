@@ -17,6 +17,7 @@ path = "../../../crates/glasslet-day/src/main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 glasslet-cal-core = { path = "../../../crates/glasslet-cal-core" }
 glasslet-day-core = { path = "../../../crates/glasslet-day-core" }
 glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }

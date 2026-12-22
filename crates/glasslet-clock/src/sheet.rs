@@ -155,7 +155,7 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
                             d.day = r
                                 .by_month_day
                                 .first()
-                                .map_or(al.start.d, |x| to_int::<u8>(*x));
+                                .map_or(al.start.d, |x| x.cast_unsigned());
                         }
                     }
                 }
@@ -693,7 +693,7 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
             let mut r = Rule::daily();
             r.freq = Freq::Yearly;
             r.by_month = vec![d.month];
-            r.by_month_day = vec![to_int::<i8>(d.day)];
+            r.by_month_day = vec![d.day.cast_signed()];
             Some(r)
         }
         6 | 7 => {

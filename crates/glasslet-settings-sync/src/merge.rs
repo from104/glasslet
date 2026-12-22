@@ -64,6 +64,10 @@ pub fn strip(v: &Value, pointers: &[&str]) -> Value {
 }
 
 /// Only `pointers` of `v` (the rest left out).
+///
+/// # Panics
+///
+/// When a pointer is empty or goes through an array.
 #[must_use]
 pub fn pick(v: &Value, pointers: &[&str]) -> Value {
     let mut out = Value::Object(Map::new());

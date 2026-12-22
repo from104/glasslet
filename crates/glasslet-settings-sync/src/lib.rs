@@ -199,6 +199,11 @@ impl State {
                 .into(),
         }
     }
+    /// Write the sync settings to `dir`.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or the file cannot be written.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let base: Map<String, Value> = self
@@ -434,16 +439,9 @@ pub fn sync(
     rep
 }
 
-fn run(
-    config_root: &Path,
-    backup: &Path,
-    docs: &[Doc],
-    r: &mut dyn Remote,
-    st: &mut State,
-    state_dir: &Path,
-    rep: &mut Report,
-) -> Result<(), NetError> {
-    // Our items, one per name (the smallest id when two PCs made one at once).
+/// Our items on Drive, one per name (the smallest id when two PCs made one
+/// at once).
+fn our_items(r: &mut dyn Remote) -> Result<BTreeMap<String, RFile>, NetError> {
     let mut items: BTreeMap<String, RFile> = BTreeMap::new();
     for f in r.list()? {
         if f.props.get("k").map(String::as_str) != Some("cfg") || f.props.contains_key("gone") {
@@ -454,23 +452,53 @@ fn run(
             items.insert(f.name.clone(), f);
         }
     }
+    Ok(items)
+}
+
+/// A document's file here.
+enum LocalFile {
+    Missing,
+    Text(String),
+    /// To be left alone (noted in the report).
+    Skip,
+}
+
+/// Reads a document's file, noting what is skipped in `rep`.
+fn read_local(path: &Path, doc: &Doc, rep: &mut Report) -> LocalFile {
+    match std::fs::read(path) {
+        Ok(b) => {
+            if let Ok(t) = String::from_utf8(b) {
+                LocalFile::Text(t)
+            } else {
+                rep.skipped.push(doc.file.into());
+                LocalFile::Skip
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LocalFile::Missing,
+        Err(e) => {
+            rep.errors.push(format!("{}: {e}", doc.file));
+            LocalFile::Skip
+        }
+    }
+}
+
+fn run(
+    config_root: &Path,
+    backup: &Path,
+    docs: &[Doc],
+    r: &mut dyn Remote,
+    st: &mut State,
+    state_dir: &Path,
+    rep: &mut Report,
+) -> Result<(), NetError> {
+    let mut items = our_items(r)?;
     for doc in docs {
         let name = format!("cfg/{}", doc.file);
         let f = config_root.join(doc.file);
-        let local = match std::fs::read(&f) {
-            Ok(b) => {
-                if let Ok(t) = String::from_utf8(b) {
-                    Some(t)
-                } else {
-                    rep.skipped.push(doc.file.into());
-                    continue;
-                }
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                rep.errors.push(format!("{}: {e}", doc.file));
-                continue;
-            }
+        let local = match read_local(&f, doc, rep) {
+            LocalFile::Skip => continue,
+            LocalFile::Missing => None,
+            LocalFile::Text(t) => Some(t),
         };
         let here = match &local {
             Some(t) => {
@@ -630,6 +658,10 @@ pub fn clear_state(p: &Paths) {
 }
 
 /// Sync every document now with the signed-in account.
+///
+/// # Errors
+///
+/// A message when sync is off, no one is signed in, or a part's sync fails.
 pub fn sync_now(p: &Paths) -> Result<Report, String> {
     let c = Config::load(p);
     if !c.google || !c.settings {

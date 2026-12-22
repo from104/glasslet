@@ -442,3 +442,4 @@ fn settle_window(app: &Shared, pos: Option<(i32, i32)>, was_big: Option<Big>) {
         }
     });
 }
+// timing

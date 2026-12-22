@@ -28,7 +28,7 @@ Checked on: packages from the release CI test build (2c4d23e), installed and dri
 - Day: an event Google will not move, or a move to or from a read-only calendar, is put back in its calendar and reported as an error. Before, moving to a read-only calendar deleted the event on Google and left it on this device only.
 - Day: moving an event to another calendar counted as a change of its text, which could leave a needless conflict copy.
 - Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds and syncs a new or reconnected account at once.
-- Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for.
+- Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for. The ⌫ of the time keypad has its Korean name.
 - Clock: with the short tips open, after the window lost and regained the focus, keys went nowhere and Esc did not close the tips (since 0.4.4).
 
 ### Changed

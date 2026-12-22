@@ -164,7 +164,12 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
         let _ = f.set_permissions(m.permissions());
     }
     // On disk before the rename: a power cut must not leave an empty file.
-    let written = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
+    // An empty text has nothing to lose, and a busy disk takes seconds.
+    let written = if text.is_empty() {
+        Ok(())
+    } else {
+        f.write_all(text.as_bytes()).and_then(|()| f.sync_all())
+    };
     drop(f);
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);

@@ -116,6 +116,7 @@ pub struct Store {
     touched: std::time::Instant,
     /// A write on the writing thread, and what came of the last one.
     saving: Option<Saving>,
+    placing: Option<Placing>,
     saved: Option<(String, io::Result<bool>)>,
 }
 
@@ -251,6 +252,16 @@ struct Saving {
     done: Receiver<io::Result<Option<(u64, u64)>>>,
 }
 
+/// A new memo's card on its way into its board's file, and that file's new
+/// stamp (`None`: someone else changed it, nothing written).
+#[derive(Debug)]
+struct Placing {
+    folder: String,
+    name: String,
+    card: Card,
+    done: Receiver<io::Result<Option<(u64, u64)>>>,
+}
+
 /// Writes `text` over the memo `was`, unless the file is another one by now:
 /// its time and size, then its bytes.
 fn write_over(root: &Path, abs: &Path, was: &Memo, text: &str) -> io::Result<Option<(u64, u64)>> {
@@ -282,6 +293,7 @@ impl Store {
             vault: lock::Vault::default(),
             touched: std::time::Instant::now(),
             saving: None,
+            placing: None,
             saved: None,
         };
         s.scan();
@@ -330,6 +342,7 @@ impl Store {
     /// is taken in first.
     fn write_lock(&mut self) -> io::Result<glasslet_shell::paths::DirLock> {
         self.settle();
+        self.placed(true);
         crate::write_lock(&self.root)
     }
 
@@ -493,11 +506,13 @@ impl Store {
     }
 
     /// Make a memo in `folder`, its file named by a new id (memos have no
-    /// names; see [`Store::save_as`]). Its card takes `card` (place, tint).
+    /// names; see [`Store::save_as`]). Its card takes `card` (place, tint),
+    /// written on the writing thread: the new window does not wait for it,
+    /// and `glasslet_shell::later::flush` does before the app ends.
     ///
     /// # Errors
     ///
-    /// When the memo file or its board layout cannot be written.
+    /// When the memo file cannot be written.
     pub fn create(
         &mut self,
         folder: &str,
@@ -505,7 +520,71 @@ impl Store {
         _fallback: &str,
         card: Option<Card>,
     ) -> io::Result<String> {
-        self.create_at(folder, text, card, None)
+        let path = self.create_at(folder, text, None, None)?;
+        if let Some(c) = card {
+            self.place_later(&path, c);
+        }
+        Ok(path)
+    }
+
+    /// Puts a new memo's card in its board, the file written later.
+    fn place_later(&mut self, path: &str, card: Card) {
+        self.placed(true);
+        let folder = parent_of(path).to_string();
+        let name = path.rsplit('/').next().unwrap_or(path).to_string();
+        let board = self.board_mut(&folder);
+        board.cards.insert(name.clone(), card.clone());
+        let text = board.to_json();
+        let (root, file) = (self.root.clone(), self.board_file(&folder));
+        let was = self.layout_stamps.get(&folder).copied();
+        let (tell, done) = channel();
+        self.placing = Some(Placing {
+            folder,
+            name,
+            card,
+            done,
+        });
+        self.touched = std::time::Instant::now();
+        glasslet_shell::later::run(&file.clone(), move || {
+            let write = || {
+                let _lock = crate::write_lock(&root)?;
+                if was != Some(file_stamp(&file)) {
+                    return Ok(None);
+                }
+                crate::write_atomic(&file, &text)?;
+                Ok(Some(file_stamp(&file)))
+            };
+            let _ = tell.send(write());
+        });
+    }
+
+    /// Takes in a [`Store::place_later`] that ended (`wait`: until it does).
+    fn placed(&mut self, wait: bool) {
+        let Some(p) = self.placing.take() else { return };
+        let r = if wait {
+            p.done.recv().map_err(io::Error::other)
+        } else {
+            match p.done.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    self.placing = Some(p);
+                    return;
+                }
+                r => r.map_err(io::Error::other),
+            }
+        };
+        self.touched = std::time::Instant::now();
+        if let Ok(Ok(Some(st))) = r {
+            self.layout_stamps.insert(p.folder, st);
+            return;
+        }
+        // Changed by someone else meanwhile (or not written): the card goes
+        // on top of what is there now.
+        self.layouts.remove(&p.folder);
+        self.board_mut(&p.folder)
+            .cards
+            .entry(p.name)
+            .or_insert(p.card);
+        let _ = self.save_board(&p.folder);
     }
 
     /// [`Store::create`] made at `at_ms` (an import keeps a note's own
@@ -1876,12 +1955,15 @@ impl Store {
     ///
     /// Never in practice: the layout is inserted just before it is read back.
     pub fn board_mut(&mut self, folder: &str) -> &mut Board {
+        self.placed(false);
         // Changed on disk since (a sync, the CLI): read it again first, so
-        // a change here lands on top of theirs instead of undoing it.
-        if self
-            .layout_stamps
-            .get(folder)
-            .is_some_and(|st| *st != file_stamp(&self.board_file(folder)))
+        // a change here lands on top of theirs instead of undoing it. While
+        // a new card is written, what is in memory is the newest.
+        if self.placing.as_ref().is_none_or(|p| p.folder != folder)
+            && self
+                .layout_stamps
+                .get(folder)
+                .is_some_and(|st| *st != file_stamp(&self.board_file(folder)))
         {
             self.layouts.remove(folder);
         }
@@ -1923,9 +2005,12 @@ impl Store {
     /// Read again every loaded board.json another program changed (a sync
     /// from another PC, the CLI); true when one was.
     pub fn reload_changed_boards(&mut self) -> bool {
+        self.placed(false);
+        let writing = self.placing.as_ref().map(|p| p.folder.as_str());
         let stale: Vec<String> = self
             .layout_stamps
             .iter()
+            .filter(|(f, _)| writing != Some(f.as_str()))
             .filter(|(f, st)| file_stamp(&self.board_file(f)) != **st)
             .map(|(f, _)| f.clone())
             .collect();
@@ -2040,6 +2125,24 @@ mod tests {
 
     fn opens(password: &str, text: &str) -> bool {
         lock::Vault::with_password(password, text).is_ok()
+    }
+
+    #[test]
+    fn a_new_memos_card_lands_on_an_outside_board_change() {
+        let t = Tmp::new();
+        let (mut s, mut cli) = (t.open(), t.open());
+        let card = |x| Some(Card::new(x, 0.0, "azalea"));
+        let mine = s.create("", "", "", card(10.0)).unwrap();
+        glasslet_shell::later::flush();
+        // The app has not looked at that write yet when the CLI adds one.
+        let theirs = cli.create_at("", "cli", card(20.0), None).unwrap();
+        let last = s.create("", "", "", card(30.0)).unwrap();
+        glasslet_shell::later::flush();
+        s.placed(true);
+        let mut again = t.open();
+        for (p, x) in [(mine, 10.0), (theirs, 20.0), (last, 30.0)] {
+            assert_eq!(again.card(&p).map(|c| c.x), Some(x), "{p}");
+        }
     }
 
     #[test]

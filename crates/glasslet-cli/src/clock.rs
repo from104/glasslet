@@ -15,6 +15,7 @@ use glasslet_clock_core::{cmd, fmt, parse, zone};
 use glasslet_num::to_int;
 use glasslet_shell::reminders;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 pub const EXIT_NOT_RUNNING: i32 = 3;
 
@@ -93,7 +94,10 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "history" => history(&ctx, rest),
         "snooze-all" => quiet(&ctx, rest.first().map(String::as_str)),
         "resume-all" => quiet(&ctx, None),
-        "doctor" => doctor(&ctx),
+        "doctor" => {
+            doctor(&ctx);
+            Ok(())
+        }
         "face" => face(&ctx, rest),
         other => Err(CliError::usage(format!(
             "unknown clock command '{other}' (try `glasslet-cli clock --help`)"
@@ -204,12 +208,13 @@ fn now(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             zone::offset_text(p.offset)
         );
         if with_lunar && let Some(l) = l {
-            line.push_str(&format!(
+            let _ = write!(
+                line,
                 "  lunar {}{}.{}",
                 if l.leap { "leap " } else { "" },
                 l.month,
                 l.day
-            ));
+            );
         }
         text.push(line);
         rows.push(json!({
@@ -222,17 +227,17 @@ fn now(ctx: &Ctx, args: &[String]) -> CliResult<()> {
 }
 
 fn lunar_cmd(ctx: &Ctx, args: &[String]) -> CliResult<()> {
-    let mut a = args.to_vec();
-    if let Some(md) = take_opt(&mut a, "--to-solar")? {
-        let year = take_opt(&mut a, "--year")?
+    let mut args = args.to_vec();
+    if let Some(md) = take_opt(&mut args, "--to-solar")? {
+        let year = take_opt(&mut args, "--year")?
             .map(|y| {
                 y.parse::<i32>()
                     .map_err(|_| CliError::usage("--year needs a number"))
             })
             .transpose()?
             .unwrap_or(today().y);
-        let leap = take_flag(&mut a, "--leap");
-        no_more(&a)?;
+        let leap = take_flag(&mut args, "--leap");
+        no_more(&args)?;
         let (m, d) = month_day(&md)?;
         let l = LunarDate {
             year,
@@ -253,12 +258,12 @@ fn lunar_cmd(ctx: &Ctx, args: &[String]) -> CliResult<()> {
         );
         return Ok(());
     }
-    let d = match a.first() {
+    let d = match args.first() {
         Some(s) => date_arg(s)?,
         None => today(),
     };
-    if a.len() > 1 {
-        return Err(CliError::usage(format!("unexpected '{}'", a[1])));
+    if args.len() > 1 {
+        return Err(CliError::usage(format!("unexpected '{}'", args[1])));
     }
     let l = lunar::to_lunar(d).ok_or_else(|| {
         CliError::err(format!(
@@ -428,176 +433,187 @@ fn alarm(ctx: &Ctx, args: &[String]) -> CliResult<()> {
                 .ok_or_else(|| CliError::usage("clock alarm edit ID [options]"))?;
             alarm_add(ctx, &rest[1..], Some(id))
         }
-        "on" | "off" | "rm" | "skip" => {
-            if rest.is_empty() {
-                return Err(CliError::usage(format!("clock alarm {sub} ID...")));
-            }
-            let (mut alarms, h) = load(ctx)?;
-            let mut ids = Vec::new();
-            for q in rest {
-                ids.push(one(&alarms, q)?.id.clone());
-            }
-            match sub.as_str() {
-                "rm" => {
-                    let gone: Vec<Alarm> = alarms
-                        .list
-                        .iter()
-                        .filter(|a| ids.contains(&a.id))
-                        .cloned()
-                        .collect();
-                    store::trash(&ctx.paths, &gone, now_ms())
-                        .map_err(|e| CliError::err(e.to_string()))?;
-                    alarms.list.retain(|a| !ids.contains(&a.id));
-                }
-                "skip" => {
-                    for id in &ids {
-                        if let Some(a) = alarms.get_mut(id) {
-                            a.skip_next = if a.skip_next.is_some() {
-                                None
-                            } else {
-                                let mut probe = a.clone();
-                                probe.skip_next = None;
-                                probe.next_after(now_ms(), &h).map(|x| x.1)
-                            };
-                        }
-                    }
-                }
-                _ => {
-                    for id in &ids {
-                        if let Some(a) = alarms.get_mut(id) {
-                            a.on = sub == "on";
-                        }
-                    }
-                }
-            }
-            save(ctx, &alarms, &h)?;
-            let rows: Vec<Value> = ids
-                .iter()
-                .map(|id| json!({"id": id, "done": sub}))
-                .collect();
-            let text = match sub.as_str() {
-                "rm" => format!(
-                    "{} alarm(s) to the trash (restore with `clock alarm restore ID`)",
-                    ids.len()
-                ),
-                "skip" => ids
-                    .iter()
-                    .filter_map(|id| alarms.get(id))
-                    .map(|a| match a.skip_next {
-                        Some(d) => format!("{}: skips {d}", a.id),
-                        None => format!("{}: no skip", a.id),
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                _ => format!("{} alarm(s) {sub}", ids.len()),
-            };
-            print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text);
-            Ok(())
-        }
-        "restore" => {
-            if rest.is_empty() {
-                return Err(CliError::usage("clock alarm restore ID..."));
-            }
-            let (mut alarms, h) = load(ctx)?;
-            let back = store::untrash(&ctx.paths, rest, now_ms())
-                .map_err(|e| CliError::err(e.to_string()))?;
-            if back.is_empty() {
-                return Err(CliError::err("nothing like that in the trash"));
-            }
-            let ids: Vec<String> = back.iter().map(|a| a.id.clone()).collect();
-            alarms.list.extend(back);
-            save(ctx, &alarms, &h)?;
-            print_out(
-                ctx.opts,
-                &json!({"v": 1, "items": ids}),
-                &format!("restored: {}", ids.join(", ")),
-            );
-            Ok(())
-        }
-        "next" => {
-            let mut a = rest.to_vec();
-            let n: usize = take_opt(&mut a, "--count")?
-                .map(|c| {
-                    c.parse()
-                        .map_err(|_| CliError::usage("--count needs a number"))
-                })
-                .transpose()?
-                .unwrap_or(5);
-            let (alarms, h) = load(ctx)?;
-            let list: Vec<&Alarm> = match a.first() {
-                Some(q) => vec![one(&alarms, q)?],
-                None => alarms.list.iter().filter(|x| x.on).collect(),
-            };
-            let mut all: Vec<(i64, &Alarm)> = list
-                .iter()
-                .flat_map(|al| {
-                    al.upcoming(now_ms(), n, &h)
-                        .into_iter()
-                        .map(move |(t, _)| (t, *al))
-                })
-                .collect();
-            all.sort_by_key(|x| x.0);
-            all.truncate(n);
-            let rows: Vec<Value> = all.iter().map(|(t, al)| json!({"id": al.id, "at": reminders::rfc3339_local(*t), "label": al.label})).collect();
-            let text: Vec<String> = all
-                .iter()
-                .map(|(t, al)| format!("{}  {} {}", when_text(ctx, *t, &al.tz), al.id, al.label))
-                .collect();
-            print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text.join("\n"));
-            Ok(())
-        }
-        "export" => {
-            let mut a = rest.to_vec();
-            if take_flag(&mut a, "--ics") {
-                return Err(CliError::err(
-                    ".ics export comes in the second step (CLOCK-DESIGN §12); use JSON for now",
-                ));
-            }
-            no_more(&a)?;
-            let (alarms, h) = load(ctx)?;
-            let items: Vec<reminders::Item> = alarms
-                .list
-                .iter()
-                .map(|al| al.to_item(al.next_after(now_ms(), &h).map(|x| x.0)))
-                .collect();
-            print!("{}", reminders::to_text(&items));
-            Ok(())
-        }
-        "import" => {
-            let f = rest
-                .first()
-                .ok_or_else(|| CliError::usage("clock alarm import FILE.json"))?;
-            if f.ends_with(".ics") {
-                return Err(CliError::err(
-                    ".ics import comes in the second step (CLOCK-DESIGN §12)",
-                ));
-            }
-            let text =
-                std::fs::read_to_string(f).map_err(|e| CliError::err(format!("{f}: {e}")))?;
-            let items = reminders::parse(&text).map_err(|e| CliError::err(format!("{f}: {e}")))?;
-            let (mut alarms, h) = load(ctx)?;
-            let mut n = 0;
-            for it in items {
-                let Some(mut al) = Alarm::from_item(&it) else {
-                    continue;
-                };
-                if alarms.get(&al.id).is_some() {
-                    al.id =
-                        glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some());
-                }
-                alarms.list.push(al);
-                n += 1;
-            }
-            save(ctx, &alarms, &h)?;
-            print_out(
-                ctx.opts,
-                &json!({"imported": n}),
-                &format!("{n} alarm(s) imported"),
-            );
-            Ok(())
-        }
+        "on" | "off" | "rm" | "skip" => alarm_change(ctx, sub, rest),
+        "restore" => alarm_restore(ctx, rest),
+        "next" => alarm_next(ctx, rest),
+        "export" => alarm_export(ctx, rest),
+        "import" => alarm_import(ctx, rest),
         other => Err(CliError::usage(format!("unknown: clock alarm {other}"))),
     }
+}
+
+/// `on`, `off`, `rm` and `skip`: `sub` on every alarm named.
+fn alarm_change(ctx: &Ctx, sub: &str, args: &[String]) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(CliError::usage(format!("clock alarm {sub} ID...")));
+    }
+    let (mut alarms, h) = load(ctx)?;
+    let mut ids = Vec::new();
+    for q in args {
+        ids.push(one(&alarms, q)?.id.clone());
+    }
+    match sub {
+        "rm" => {
+            let gone: Vec<Alarm> = alarms
+                .list
+                .iter()
+                .filter(|a| ids.contains(&a.id))
+                .cloned()
+                .collect();
+            store::trash(&ctx.paths, &gone, now_ms()).map_err(|e| CliError::err(e.to_string()))?;
+            alarms.list.retain(|a| !ids.contains(&a.id));
+        }
+        "skip" => {
+            for id in &ids {
+                if let Some(a) = alarms.get_mut(id) {
+                    a.skip_next = if a.skip_next.is_some() {
+                        None
+                    } else {
+                        let mut probe = a.clone();
+                        probe.skip_next = None;
+                        probe.next_after(now_ms(), &h).map(|x| x.1)
+                    };
+                }
+            }
+        }
+        _ => {
+            for id in &ids {
+                if let Some(a) = alarms.get_mut(id) {
+                    a.on = sub == "on";
+                }
+            }
+        }
+    }
+    save(ctx, &alarms, &h)?;
+    let rows: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"id": id, "done": sub}))
+        .collect();
+    let text = match sub {
+        "rm" => format!(
+            "{} alarm(s) to the trash (restore with `clock alarm restore ID`)",
+            ids.len()
+        ),
+        "skip" => ids
+            .iter()
+            .filter_map(|id| alarms.get(id))
+            .map(|a| match a.skip_next {
+                Some(d) => format!("{}: skips {d}", a.id),
+                None => format!("{}: no skip", a.id),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => format!("{} alarm(s) {sub}", ids.len()),
+    };
+    print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text);
+    Ok(())
+}
+
+fn alarm_restore(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    if args.is_empty() {
+        return Err(CliError::usage("clock alarm restore ID..."));
+    }
+    let (mut alarms, h) = load(ctx)?;
+    let back =
+        store::untrash(&ctx.paths, args, now_ms()).map_err(|e| CliError::err(e.to_string()))?;
+    if back.is_empty() {
+        return Err(CliError::err("nothing like that in the trash"));
+    }
+    let ids: Vec<String> = back.iter().map(|a| a.id.clone()).collect();
+    alarms.list.extend(back);
+    save(ctx, &alarms, &h)?;
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": ids}),
+        &format!("restored: {}", ids.join(", ")),
+    );
+    Ok(())
+}
+
+fn alarm_next(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let n: usize = take_opt(&mut a, "--count")?
+        .map(|c| {
+            c.parse()
+                .map_err(|_| CliError::usage("--count needs a number"))
+        })
+        .transpose()?
+        .unwrap_or(5);
+    let (alarms, h) = load(ctx)?;
+    let list: Vec<&Alarm> = match a.first() {
+        Some(q) => vec![one(&alarms, q)?],
+        None => alarms.list.iter().filter(|x| x.on).collect(),
+    };
+    let mut all: Vec<(i64, &Alarm)> = list
+        .iter()
+        .flat_map(|al| {
+            al.upcoming(now_ms(), n, &h)
+                .into_iter()
+                .map(move |(t, _)| (t, *al))
+        })
+        .collect();
+    all.sort_by_key(|x| x.0);
+    all.truncate(n);
+    let rows: Vec<Value> = all
+        .iter()
+        .map(|(t, al)| json!({"id": al.id, "at": reminders::rfc3339_local(*t), "label": al.label}))
+        .collect();
+    let text: Vec<String> = all
+        .iter()
+        .map(|(t, al)| format!("{}  {} {}", when_text(ctx, *t, &al.tz), al.id, al.label))
+        .collect();
+    print_out(ctx.opts, &json!({"v": 1, "items": rows}), &text.join("\n"));
+    Ok(())
+}
+
+fn alarm_export(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    if take_flag(&mut a, "--ics") {
+        return Err(CliError::err(
+            ".ics export comes in the second step (CLOCK-DESIGN §12); use JSON for now",
+        ));
+    }
+    no_more(&a)?;
+    let (alarms, h) = load(ctx)?;
+    let items: Vec<reminders::Item> = alarms
+        .list
+        .iter()
+        .map(|al| al.to_item(al.next_after(now_ms(), &h).map(|x| x.0)))
+        .collect();
+    print!("{}", reminders::to_text(&items));
+    Ok(())
+}
+
+fn alarm_import(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let f = args
+        .first()
+        .ok_or_else(|| CliError::usage("clock alarm import FILE.json"))?;
+    if std::path::Path::new(f).extension() == Some("ics".as_ref()) {
+        return Err(CliError::err(
+            ".ics import comes in the second step (CLOCK-DESIGN §12)",
+        ));
+    }
+    let text = std::fs::read_to_string(f).map_err(|e| CliError::err(format!("{f}: {e}")))?;
+    let items = reminders::parse(&text).map_err(|e| CliError::err(format!("{f}: {e}")))?;
+    let (mut alarms, h) = load(ctx)?;
+    let mut n = 0;
+    for it in items {
+        let Some(mut al) = Alarm::from_item(&it) else {
+            continue;
+        };
+        if alarms.get(&al.id).is_some() {
+            al.id = glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some());
+        }
+        alarms.list.push(al);
+        n += 1;
+    }
+    save(ctx, &alarms, &h)?;
+    print_out(
+        ctx.opts,
+        &json!({"imported": n}),
+        &format!("{n} alarm(s) imported"),
+    );
+    Ok(())
 }
 
 fn alarm_ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
@@ -660,60 +676,232 @@ fn alarm_ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-/// `add` and `edit`: the options make (or change) an alarm.
-fn alarm_add(ctx: &Ctx, args: &[String], edit: Option<&String>) -> CliResult<()> {
-    let mut a = args.to_vec();
-    let (mut alarms, h) = load(ctx)?;
-    let dry = take_flag(&mut a, "--dry-run");
-    let mut al = if let Some(id) = edit {
-        one(&alarms, id)?.clone()
-    } else {
-        let t = a
-            .first()
-            .filter(|x| !x.starts_with("--"))
-            .cloned()
-            .ok_or_else(|| CliError::usage("clock alarm add TIME [options]"))?;
-        a.remove(0);
-        let (hh, mm) =
-            parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
-        let mut al = Alarm::new(
-            glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some()),
-            hh,
-            mm,
-            today(),
-        );
-        al.created = now_ms();
-        al
-    };
-    if edit.is_some()
-        && let Some(t) = take_opt(&mut a, "--time")?
-    {
-        let (hh, mm) =
-            parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
-        al.hour = hh;
-        al.minute = mm;
+/// The repeat options of `alarm add` and `alarm edit`, as typed.
+struct Repeat {
+    days: Option<String>,
+    date: Option<String>,
+    every: Option<String>,
+    monthly: Option<String>,
+    yearly: Option<String>,
+    lunar: Option<String>,
+    leap: Option<String>,
+    rrule: Option<String>,
+    until: Option<String>,
+    count: Option<String>,
+}
+
+impl Repeat {
+    /// Taken out of `args`, which must then be empty.
+    fn take(args: &mut Vec<String>) -> CliResult<Self> {
+        let repeat = Self {
+            days: take_opt(args, "--days")?,
+            date: take_opt(args, "--date")?,
+            every: take_opt(args, "--every")?,
+            monthly: take_opt(args, "--monthly")?,
+            yearly: take_opt(args, "--yearly")?,
+            lunar: take_opt(args, "--lunar")?,
+            leap: take_opt(args, "--leap")?,
+            rrule: take_opt(args, "--rrule")?,
+            until: take_opt(args, "--until")?,
+            count: take_opt(args, "--count")?,
+        };
+        no_more(args)?;
+        let kinds = [
+            repeat.days.is_some() && repeat.every.is_none(),
+            repeat.date.is_some(),
+            repeat.every.is_some(),
+            repeat.monthly.is_some(),
+            repeat.yearly.is_some(),
+            repeat.lunar.is_some(),
+            repeat.rrule.is_some(),
+        ]
+        .iter()
+        .filter(|x| **x)
+        .count();
+        if kinds > 1 {
+            return Err(CliError::usage(
+                "one repeat kind at a time (--days, --date, --every, --monthly, --yearly, --lunar, --rrule)",
+            ));
+        }
+        Ok(repeat)
     }
-    if let Some(l) = take_opt(&mut a, "--label")? {
+
+    /// The alarm's rule and start as asked (at most one kind, see `take`);
+    /// none given leaves them.
+    fn apply(&self, al: &mut Alarm) -> CliResult<()> {
+        let week_days = self
+            .days
+            .as_ref()
+            .map(|d| parse::days(d).ok_or_else(|| CliError::usage(format!("--days: {d}"))))
+            .transpose()?;
+        let rule = if let Some(e) = &self.every {
+            Some(every_rule(e, week_days.as_deref())?)
+        } else if let Some(days) = &week_days {
+            Some(if days.len() == 7 {
+                Rule::daily()
+            } else {
+                Rule::weekly(days)
+            })
+        } else if let Some(m) = &self.monthly {
+            Some(monthly_rule(m)?)
+        } else if let Some(y) = &self.yearly {
+            let (m, d) = month_day(y)?;
+            let mut r = Rule::daily();
+            r.freq = Freq::Yearly;
+            r.by_month = vec![m];
+            r.by_month_day = vec![to_int::<i8>(d)];
+            Some(r)
+        } else if let Some(l) = &self.lunar {
+            Some(lunar_rule(l, self.leap.as_deref())?)
+        } else if let Some(rr) = &self.rrule {
+            Some(Rule::parse(rr).map_err(|e| CliError::usage(format!("--rrule: {e}")))?)
+        } else {
+            None
+        };
+        if let Some(d) = &self.date {
+            al.start = date_arg(d)?;
+            al.rule = None;
+        } else if rule.is_some() {
+            // A new rule starts today (a one-time --date keeps its date).
+            al.start = today();
+            al.rule = rule;
+        }
+        if self.until.is_some() || self.count.is_some() {
+            let Some(r) = al.rule.as_mut() else {
+                return Err(CliError::usage("--until/--count need a repeat"));
+            };
+            r.until = self.until.as_deref().map(date_arg).transpose()?;
+            r.count = self
+                .count
+                .as_ref()
+                .map(|c| {
+                    c.parse::<u32>()
+                        .map_err(|_| CliError::usage("--count needs a number"))
+                })
+                .transpose()?;
+        }
+        Ok(())
+    }
+}
+
+/// `--every 2w|3d`, on `week_days` when given.
+fn every_rule(e: &str, week_days: Option<&[u8]>) -> CliResult<Rule> {
+    let (weeks, n) =
+        parse::every(e).ok_or_else(|| CliError::usage(format!("--every 2w|3d, not {e}")))?;
+    let mut r = if weeks {
+        Rule::weekly(week_days.unwrap_or(&[today().weekday()]))
+    } else {
+        Rule::daily()
+    };
+    r.interval = n;
+    Ok(r)
+}
+
+/// `--monthly 15`, `last`, `"3rd tue"` or `"last fri"`.
+fn monthly_rule(m: &str) -> CliResult<Rule> {
+    let mut r = Rule::daily();
+    r.freq = Freq::Monthly;
+    let ml = m.trim().to_lowercase();
+    if ml == "last" {
+        r.by_month_day = vec![-1];
+    } else if let Ok(d) = ml.parse::<i8>() {
+        if !(1..=31).contains(&d) {
+            return Err(CliError::usage("--monthly 1..31 or last"));
+        }
+        r.by_month_day = vec![d];
+    } else {
+        let mut it = ml.split_whitespace();
+        let (Some(n), Some(w)) = (it.next(), it.next()) else {
+            return Err(CliError::usage("--monthly \"3rd tue\" or \"last fri\""));
+        };
+        let n: i8 = match n {
+            "last" | "마지막" => -1,
+            "1st" | "first" | "첫째" => 1,
+            "2nd" | "second" | "둘째" => 2,
+            "3rd" | "third" | "셋째" => 3,
+            "4th" | "fourth" | "넷째" => 4,
+            "5th" | "fifth" | "다섯째" => 5,
+            _ => return Err(CliError::usage(format!("--monthly: which week? {n}"))),
+        };
+        let w =
+            parse::weekday(w).ok_or_else(|| CliError::usage(format!("--monthly: weekday? {w}")))?;
+        r.by_day = vec![(n, w)];
+    }
+    Ok(r)
+}
+
+/// `--lunar 03-15` (yearly) or `15` (monthly).
+fn lunar_rule(l: &str, leap: Option<&str>) -> CliResult<Rule> {
+    let leap = match leap {
+        None | Some("normal") => LeapMode::Normal,
+        Some("both") => LeapMode::Both,
+        Some(x) => return Err(CliError::usage(format!("--leap normal|both, not {x}"))),
+    };
+    let mut r = Rule::daily();
+    if l.contains(['-', '.', '/']) {
+        let (m, d) = month_day(l)?;
+        r.freq = Freq::Yearly;
+        r.lunar = Some(LunarRule {
+            month: Some(m),
+            day: d,
+            leap,
+        });
+    } else {
+        let d: u8 = l
+            .parse()
+            .map_err(|_| CliError::usage("--lunar MM-DD (yearly) or DD (monthly)"))?;
+        r.freq = Freq::Monthly;
+        r.lunar = Some(LunarRule {
+            month: None,
+            day: d.clamp(1, 30),
+            leap,
+        });
+    }
+    Ok(r)
+}
+
+/// `alarm add TIME`: a new alarm at the time that `args` starts with.
+fn new_alarm(args: &mut Vec<String>, alarms: &store::Alarms) -> CliResult<Alarm> {
+    let t = args
+        .first()
+        .filter(|x| !x.starts_with("--"))
+        .cloned()
+        .ok_or_else(|| CliError::usage("clock alarm add TIME [options]"))?;
+    args.remove(0);
+    let (hh, mm) = parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
+    let mut al = Alarm::new(
+        glasslet_clock_core::alarm::new_id(now_ms(), &|s| alarms.get(s).is_some()),
+        hh,
+        mm,
+        today(),
+    );
+    al.created = now_ms();
+    Ok(al)
+}
+
+/// The options that are not about the repeat.
+fn alarm_options(args: &mut Vec<String>, al: &mut Alarm) -> CliResult<()> {
+    if let Some(l) = take_opt(args, "--label")? {
         al.label = l;
     }
-    if let Some(z) = take_opt(&mut a, "--tz")? {
+    if let Some(z) = take_opt(args, "--tz")? {
         if !z.is_empty() && !zone::valid(&z) {
             return Err(CliError::usage(format!("unknown time zone: {z}")));
         }
         al.tz = z;
     }
-    if let Some(s) = take_opt(&mut a, "--sound")? {
+    if let Some(s) = take_opt(args, "--sound")? {
         if !SOUNDS.contains(&s.as_str()) {
             return Err(CliError::usage(format!("--sound {}", SOUNDS.join("|"))));
         }
         al.sound = s;
     }
-    if let Some(s) = take_opt(&mut a, "--snooze")? {
+    if let Some(s) = take_opt(args, "--snooze")? {
         al.snooze = s
             .parse()
             .map_err(|_| CliError::usage("--snooze needs minutes"))?;
     }
-    if let Some(m) = take_opt(&mut a, "--memo")? {
+    if let Some(m) = take_opt(args, "--memo")? {
         let o = reminders::Open {
             app: "memo".into(),
             id: m.clone(),
@@ -725,170 +913,44 @@ fn alarm_add(ctx: &Ctx, args: &[String], edit: Option<&String>) -> CliResult<()>
         }
         al.memo = (!m.is_empty()).then_some(m);
     }
-    if take_flag(&mut a, "--off") {
+    if take_flag(args, "--off") {
         al.on = false;
     }
-    if take_flag(&mut a, "--on") {
+    if take_flag(args, "--on") {
         al.on = true;
     }
-    if take_flag(&mut a, "--skip-holidays") {
+    if take_flag(args, "--skip-holidays") {
         al.skip_holidays = true;
     }
-    if take_flag(&mut a, "--no-skip-holidays") {
+    if take_flag(args, "--no-skip-holidays") {
         al.skip_holidays = false;
     }
-    // The repeat.
-    let days = take_opt(&mut a, "--days")?;
-    let date = take_opt(&mut a, "--date")?;
-    let every = take_opt(&mut a, "--every")?;
-    let monthly = take_opt(&mut a, "--monthly")?;
-    let yearly = take_opt(&mut a, "--yearly")?;
-    let lunar_on = take_opt(&mut a, "--lunar")?;
-    let leap = take_opt(&mut a, "--leap")?;
-    let rrule = take_opt(&mut a, "--rrule")?;
-    let until = take_opt(&mut a, "--until")?;
-    let count = take_opt(&mut a, "--count")?;
-    no_more(&a)?;
-    let kinds = [
-        days.is_some() && every.is_none(),
-        date.is_some(),
-        every.is_some(),
-        monthly.is_some(),
-        yearly.is_some(),
-        lunar_on.is_some(),
-        rrule.is_some(),
-    ]
-    .iter()
-    .filter(|x| **x)
-    .count();
-    if kinds > 1 {
-        return Err(CliError::usage(
-            "one repeat kind at a time (--days, --date, --every, --monthly, --yearly, --lunar, --rrule)",
-        ));
-    }
-    let week_days = days
-        .as_ref()
-        .map(|d| parse::days(d).ok_or_else(|| CliError::usage(format!("--days: {d}"))))
-        .transpose()?;
-    let mut rule: Option<Option<Rule>> = None;
-    if let Some(d) = &date {
-        al.start = date_arg(d)?;
-        rule = Some(None);
-    }
-    if let Some(wd) = &week_days
-        && every.is_none()
+    Ok(())
+}
+
+/// `add` and `edit`: the options make (or change) an alarm.
+fn alarm_add(ctx: &Ctx, args: &[String], edit: Option<&String>) -> CliResult<()> {
+    let mut args = args.to_vec();
+    let (mut alarms, h) = load(ctx)?;
+    let dry = take_flag(&mut args, "--dry-run");
+    let mut al = match edit {
+        Some(id) => one(&alarms, id)?.clone(),
+        None => new_alarm(&mut args, &alarms)?,
+    };
+    if edit.is_some()
+        && let Some(t) = take_opt(&mut args, "--time")?
     {
-        rule = Some(Some(if wd.len() == 7 {
-            Rule::daily()
-        } else {
-            Rule::weekly(wd)
-        }));
+        let (hh, mm) =
+            parse::time(&t).ok_or_else(|| CliError::usage(format!("not a time: {t}")))?;
+        al.hour = hh;
+        al.minute = mm;
     }
-    if let Some(e) = &every {
-        let (weeks, n) =
-            parse::every(e).ok_or_else(|| CliError::usage(format!("--every 2w|3d, not {e}")))?;
-        let mut r = if weeks {
-            Rule::weekly(week_days.as_deref().unwrap_or(&[today().weekday()]))
-        } else {
-            Rule::daily()
-        };
-        r.interval = n;
-        rule = Some(Some(r));
-    }
-    if let Some(m) = &monthly {
-        let mut r = Rule::daily();
-        r.freq = Freq::Monthly;
-        let ml = m.trim().to_lowercase();
-        if ml == "last" {
-            r.by_month_day = vec![-1];
-        } else if let Ok(d) = ml.parse::<i8>() {
-            if !(1..=31).contains(&d) {
-                return Err(CliError::usage("--monthly 1..31 or last"));
-            }
-            r.by_month_day = vec![d];
-        } else {
-            let mut it = ml.split_whitespace();
-            let (Some(n), Some(w)) = (it.next(), it.next()) else {
-                return Err(CliError::usage("--monthly \"3rd tue\" or \"last fri\""));
-            };
-            let n: i8 = match n {
-                "last" | "마지막" => -1,
-                "1st" | "first" | "첫째" => 1,
-                "2nd" | "second" | "둘째" => 2,
-                "3rd" | "third" | "셋째" => 3,
-                "4th" | "fourth" | "넷째" => 4,
-                "5th" | "fifth" | "다섯째" => 5,
-                _ => return Err(CliError::usage(format!("--monthly: which week? {n}"))),
-            };
-            let w = parse::weekday(w)
-                .ok_or_else(|| CliError::usage(format!("--monthly: weekday? {w}")))?;
-            r.by_day = vec![(n, w)];
-        }
-        rule = Some(Some(r));
-    }
-    if let Some(y) = &yearly {
-        let (m, d) = month_day(y)?;
-        let mut r = Rule::daily();
-        r.freq = Freq::Yearly;
-        r.by_month = vec![m];
-        r.by_month_day = vec![to_int::<i8>(d)];
-        rule = Some(Some(r));
-    }
-    if let Some(l) = &lunar_on {
-        let leap = match leap.as_deref() {
-            None | Some("normal") => LeapMode::Normal,
-            Some("both") => LeapMode::Both,
-            Some(x) => return Err(CliError::usage(format!("--leap normal|both, not {x}"))),
-        };
-        let mut r = Rule::daily();
-        if l.contains(['-', '.', '/']) {
-            let (m, d) = month_day(l)?;
-            r.freq = Freq::Yearly;
-            r.lunar = Some(LunarRule {
-                month: Some(m),
-                day: d,
-                leap,
-            });
-        } else {
-            let d: u8 = l
-                .parse()
-                .map_err(|_| CliError::usage("--lunar MM-DD (yearly) or DD (monthly)"))?;
-            r.freq = Freq::Monthly;
-            r.lunar = Some(LunarRule {
-                month: None,
-                day: d.clamp(1, 30),
-                leap,
-            });
-        }
-        rule = Some(Some(r));
-    }
-    if let Some(rr) = &rrule {
-        rule = Some(Some(
-            Rule::parse(rr).map_err(|e| CliError::usage(format!("--rrule: {e}")))?,
-        ));
-    }
-    if let Some(r) = rule {
-        // A new rule starts today (a one-time --date keeps its date).
-        if r.is_some() && date.is_none() {
-            al.start = today();
-        }
-        al.rule = r;
-    }
-    if until.is_some() || count.is_some() {
-        let Some(r) = al.rule.as_mut() else {
-            return Err(CliError::usage("--until/--count need a repeat"));
-        };
-        r.until = until.as_deref().map(date_arg).transpose()?;
-        r.count = count
-            .map(|c| {
-                c.parse::<u32>()
-                    .map_err(|_| CliError::usage("--count needs a number"))
-            })
-            .transpose()?;
-    }
+    alarm_options(&mut args, &mut al)?;
+    let repeat = Repeat::take(&mut args)?;
+    repeat.apply(&mut al)?;
     // A one-time alarm whose time passed today rings tomorrow.
     if al.rule.is_none()
-        && date.is_none()
+        && repeat.date.is_none()
         && edit.is_none()
         && al.next_after(now_ms(), &h).is_none()
     {
@@ -1171,121 +1233,132 @@ fn timer(ctx: &Ctx, args: &[String]) -> CliResult<()> {
             "clock timer start|ls|pause|resume|stop|reset|add-time",
         ));
     };
-    let mut a = args[1..].to_vec();
+    let rest = &args[1..];
     match sub.as_str() {
-        "ls" | "list" => {
-            no_more(&a)?;
-            let s = State::load(&ctx.paths);
-            let rows: Vec<Value> = s.timers.iter().map(timer_json).collect();
-            let text: Vec<String> = s.timers.iter().map(timer_line).collect();
-            print_out(
-                ctx.opts,
-                &json!({"v": 1, "items": rows}),
-                &if text.is_empty() {
-                    "no timers".into()
-                } else {
-                    text.join("\n")
-                },
-            );
-            Ok(())
-        }
-        "start" => {
-            let label = take_opt(&mut a, "--label")?.unwrap_or_default();
-            let repeat = take_flag(&mut a, "--repeat");
-            let start_app = take_flag(&mut a, "--start-app");
-            let link = take_opt(&mut a, "--link")?;
-            let dur = a
-                .first()
-                .cloned()
-                .ok_or_else(|| CliError::usage("clock timer start 25m"))?;
-            a.remove(0);
-            no_more(&a)?;
-            let ms = parse::duration(&dur)
-                .ok_or_else(|| CliError::usage(format!("not a length: {dur}")))?;
-            let link = link
-                .map(|l| {
-                    let (app, id) = l
-                        .split_once(':')
-                        .ok_or_else(|| CliError::usage("--link app:ID"))?;
-                    let o = reminders::Open {
-                        app: app.into(),
-                        id: id.into(),
-                    };
-                    if reminders::valid_open(&o) {
-                        Ok((o.app, o.id))
-                    } else {
-                        Err(CliError::usage("--link: memo|day|todo:ID"))
-                    }
-                })
-                .transpose()?;
-            need_running(ctx, start_app)?;
-            let before: Vec<String> = State::load(&ctx.paths)
-                .timers
-                .into_iter()
-                .map(|t| t.id)
-                .collect();
-            let s = send_and_wait(
-                ctx,
-                &cmd::timer_start(
-                    ms,
-                    &label,
-                    repeat,
-                    link.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
-                ),
-                |s| s.timers.iter().any(|t| !before.contains(&t.id)),
-            )?;
-            let new = s.timers.iter().find(|t| !before.contains(&t.id));
-            match new {
-                Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
-                None => print_out(ctx.opts, &json!({"sent": true}), "sent to Glasslet Clock"),
-            }
-            Ok(())
-        }
+        "ls" | "list" => timer_ls(ctx, rest),
+        "start" => timer_start(ctx, rest),
         "pause" | "resume" | "stop" | "reset" | "rm" | "remove" | "delete" | "add-time" => {
-            let q = a
-                .first()
-                .cloned()
-                .ok_or_else(|| CliError::usage(format!("clock timer {sub} ID")))?;
-            a.remove(0);
-            let add = if sub == "add-time" {
-                let v = a.first().cloned().unwrap_or_else(|| "+1m".into());
-                if !a.is_empty() {
-                    a.remove(0);
-                }
-                Some(
-                    parse::duration(v.trim_start_matches('+'))
-                        .ok_or_else(|| CliError::usage(format!("not a length: {v}")))?,
-                )
-            } else {
-                None
-            };
-            no_more(&a)?;
-            need_running(ctx, false)?;
-            let s = State::load(&ctx.paths);
-            let id = find_id(s.timers.iter().map(|t| &t.id), &q)?;
-            let text = if let Some(ms) = add {
-                cmd::timer_add(&id, ms)
-            } else {
-                let verb = match sub.as_str() {
-                    "remove" | "delete" => "rm",
-                    s => s,
-                };
-                cmd::on(&format!("timer.{verb}"), &id)
-            };
-            let old = timer_of(&s, &id);
-            let s = send_and_wait(ctx, &text, |s| timer_of(s, &id) != old)?;
-            match s.timers.iter().find(|t| t.id == id) {
-                Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
-                None => print_out(
-                    ctx.opts,
-                    &json!({"id": id, "removed": true}),
-                    &format!("{id} removed"),
-                ),
-            }
-            Ok(())
+            timer_change(ctx, sub, rest)
         }
         other => Err(CliError::usage(format!("unknown: clock timer {other}"))),
     }
+}
+
+fn timer_ls(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    no_more(args)?;
+    let s = State::load(&ctx.paths);
+    let rows: Vec<Value> = s.timers.iter().map(timer_json).collect();
+    let text: Vec<String> = s.timers.iter().map(timer_line).collect();
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "items": rows}),
+        &if text.is_empty() {
+            "no timers".into()
+        } else {
+            text.join("\n")
+        },
+    );
+    Ok(())
+}
+
+fn timer_start(ctx: &Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let label = take_opt(&mut a, "--label")?.unwrap_or_default();
+    let repeat = take_flag(&mut a, "--repeat");
+    let start_app = take_flag(&mut a, "--start-app");
+    let link = take_opt(&mut a, "--link")?;
+    let dur = a
+        .first()
+        .cloned()
+        .ok_or_else(|| CliError::usage("clock timer start 25m"))?;
+    a.remove(0);
+    no_more(&a)?;
+    let ms =
+        parse::duration(&dur).ok_or_else(|| CliError::usage(format!("not a length: {dur}")))?;
+    let link = link
+        .map(|l| {
+            let (app, id) = l
+                .split_once(':')
+                .ok_or_else(|| CliError::usage("--link app:ID"))?;
+            let o = reminders::Open {
+                app: app.into(),
+                id: id.into(),
+            };
+            if reminders::valid_open(&o) {
+                Ok((o.app, o.id))
+            } else {
+                Err(CliError::usage("--link: memo|day|todo:ID"))
+            }
+        })
+        .transpose()?;
+    need_running(ctx, start_app)?;
+    let before: Vec<String> = State::load(&ctx.paths)
+        .timers
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    let s = send_and_wait(
+        ctx,
+        &cmd::timer_start(
+            ms,
+            &label,
+            repeat,
+            link.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
+        ),
+        |s| s.timers.iter().any(|t| !before.contains(&t.id)),
+    )?;
+    let new = s.timers.iter().find(|t| !before.contains(&t.id));
+    match new {
+        Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
+        None => print_out(ctx.opts, &json!({"sent": true}), "sent to Glasslet Clock"),
+    }
+    Ok(())
+}
+
+/// `sub` on the timer that `args` names.
+fn timer_change(ctx: &Ctx, sub: &str, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let q = a
+        .first()
+        .cloned()
+        .ok_or_else(|| CliError::usage(format!("clock timer {sub} ID")))?;
+    a.remove(0);
+    let add = if sub == "add-time" {
+        let v = a.first().cloned().unwrap_or_else(|| "+1m".into());
+        if !a.is_empty() {
+            a.remove(0);
+        }
+        Some(
+            parse::duration(v.trim_start_matches('+'))
+                .ok_or_else(|| CliError::usage(format!("not a length: {v}")))?,
+        )
+    } else {
+        None
+    };
+    no_more(&a)?;
+    need_running(ctx, false)?;
+    let s = State::load(&ctx.paths);
+    let id = find_id(s.timers.iter().map(|t| &t.id), &q)?;
+    let text = if let Some(ms) = add {
+        cmd::timer_add(&id, ms)
+    } else {
+        let verb = match sub {
+            "remove" | "delete" => "rm",
+            s => s,
+        };
+        cmd::on(&format!("timer.{verb}"), &id)
+    };
+    let old = timer_of(&s, &id);
+    let s = send_and_wait(ctx, &text, |s| timer_of(s, &id) != old)?;
+    match s.timers.iter().find(|t| t.id == id) {
+        Some(t) => print_out(ctx.opts, &timer_json(t), &timer_line(t)),
+        None => print_out(
+            ctx.opts,
+            &json!({"id": id, "removed": true}),
+            &format!("{id} removed"),
+        ),
+    }
+    Ok(())
 }
 
 fn stopwatch(ctx: &Ctx, args: &[String]) -> CliResult<()> {
@@ -1437,7 +1510,7 @@ fn face(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn doctor(ctx: &Ctx) -> CliResult<()> {
+fn doctor(ctx: &Ctx) {
     let running = glasslet_shell::instance::running(&ctx.paths.state);
     let player = ["pw-play", "paplay", "aplay"]
         .iter()
@@ -1483,5 +1556,4 @@ fn doctor(ctx: &Ctx) -> CliResult<()> {
         lunar::MAX_YEAR
     );
     print_out(ctx.opts, &v, &text);
-    Ok(())
 }

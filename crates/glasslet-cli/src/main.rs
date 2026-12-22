@@ -68,7 +68,7 @@ Examples:
 
 fn main() {
     // Errors and panics to the log file (glasslet_shell::logfile).
-    glasslet_shell::logfile::init("cli");
+    let _ = glasslet_shell::logfile::init("cli");
     init_console();
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let (opts, args) = match extract_global_opts(&raw_args) {

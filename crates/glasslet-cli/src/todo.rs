@@ -4,6 +4,7 @@
 //! no list from an `@name`), and neither does `--dry-run`.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::cli::{CliError, CliResult, EXIT_USAGE, GlobalOpts, is_help, print_out, read_stdin_all};
@@ -176,7 +177,8 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "due" => due(&mut ctx, rest),
         "doctor" => {
             no_more(rest)?;
-            doctor(&mut ctx)
+            doctor(&mut ctx);
+            Ok(())
         }
         other => Err(CliError::usage(format!(
             "unknown todo command '{other}' (try `glasslet-cli todo --help`)"
@@ -358,7 +360,10 @@ fn task_line(ctx: &Ctx, li: usize, t: &Task) -> String {
     let star = if t.star { " ★" } else { "" };
     let rep = if t.recurring() { " ↻" } else { "" };
     let due = t.due.map(|d| rel_due(ctx, d)).unwrap_or_default();
-    let tags: String = t.tags.iter().map(|x| format!(" #{x}")).collect();
+    let tags = t.tags.iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, " #{x}");
+        s
+    });
     format!(
         "{mark} {}{star}{rep}  {due}  [{}]{tags}  {}",
         t.title,
@@ -605,10 +610,51 @@ fn added_line(ctx: &Ctx, title: &str, due: Option<Due>, list: &str, dry: bool) -
         (false, true) => format!("would add: {title}"),
     };
     if let Some(d) = due {
-        s.push_str(&format!(" · {}", human_due(ctx, d)));
+        let _ = write!(s, " · {}", human_due(ctx, d));
     }
-    s.push_str(&format!(" · @{list}"));
+    let _ = write!(s, " · @{list}");
     s
+}
+
+/// The name of the list a planned task goes to.
+fn target_name(ctx: &Ctx, p: &Plan) -> String {
+    match &p.target {
+        Target::Existing(id) => ctx
+            .store
+            .list(id)
+            .map(|l| l.name.clone())
+            .unwrap_or_default(),
+        Target::New(n) => n.clone(),
+        Target::Default => ctx
+            .store
+            .list(glasslet_todo_core::store::DEFAULT_LIST)
+            .map_or_else(|| ctx.store.default_name.clone(), |l| l.name.clone()),
+    }
+}
+
+/// Makes the planned tasks; an `@name` no list has is made once.
+fn create_all(ctx: &mut Ctx, plans: Vec<Plan>) -> CliResult<Vec<String>> {
+    let mut made: BTreeMap<String, String> = BTreeMap::new();
+    let mut ids = Vec::new();
+    for p in plans {
+        let lid = match &p.target {
+            Target::Default => None,
+            Target::Existing(id) => Some(id.clone()),
+            Target::New(name) => Some(if let Some(id) = made.get(name) {
+                id.clone()
+            } else {
+                let id = ctx.store.list_add(name, None, ctx.now).map_err(werr)?;
+                made.insert(name.clone(), id.clone());
+                id
+            }),
+        };
+        ids.push(
+            ctx.store
+                .create(lid.as_deref(), p.new, ctx.now)
+                .map_err(werr)?,
+        );
+    }
+    Ok(ids)
 }
 
 fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
@@ -656,18 +702,6 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             p.new.parent = Some(pid.clone());
         }
     }
-    let target_name = |ctx: &Ctx, p: &Plan| match &p.target {
-        Target::Existing(id) => ctx
-            .store
-            .list(id)
-            .map(|l| l.name.clone())
-            .unwrap_or_default(),
-        Target::New(n) => n.clone(),
-        Target::Default => ctx
-            .store
-            .list(glasslet_todo_core::store::DEFAULT_LIST)
-            .map_or_else(|| ctx.store.default_name.clone(), |l| l.name.clone()),
-    };
     if dry {
         let items: Vec<Value> = plans.iter().map(|p| dry_json(ctx, p)).collect();
         let plain = plans
@@ -683,26 +717,7 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         print_out(ctx.opts, &v, &plain);
         return Ok(());
     }
-    let mut made: BTreeMap<String, String> = BTreeMap::new();
-    let mut ids = Vec::new();
-    for p in plans {
-        let lid = match &p.target {
-            Target::Default => None,
-            Target::Existing(id) => Some(id.clone()),
-            Target::New(name) => Some(if let Some(id) = made.get(name) {
-                id.clone()
-            } else {
-                let id = ctx.store.list_add(name, None, ctx.now).map_err(werr)?;
-                made.insert(name.clone(), id.clone());
-                id
-            }),
-        };
-        ids.push(
-            ctx.store
-                .create(lid.as_deref(), p.new, ctx.now)
-                .map_err(werr)?,
-        );
-    }
+    let ids = create_all(ctx, plans)?;
     let items: Vec<Value> = ids
         .iter()
         .map(|id| item(ctx, id))
@@ -725,58 +740,43 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
-    let mut a = args.to_vec();
-    let dry = take_flag(&mut a, "--dry-run");
-    let (no_due, no_remind, no_repeat, unstar) = (
-        take_flag(&mut a, "--no-due"),
-        take_flag(&mut a, "--no-remind"),
-        take_flag(&mut a, "--no-repeat"),
-        take_flag(&mut a, "--unstar"),
-    );
-    let untag = take_all(&mut a, "--untag")?;
-    let q = first_arg(&mut a, "todo edit ID [options]")?;
-    let f = fields(ctx, &mut a, false)?;
-    no_more(&a)?;
-    let id = ctx.store.resolve_loading(&q).map_err(werr)?;
-    let t = ctx.task(&id)?.clone();
-    let mut ch = Change {
-        title: f.title.clone(),
-        note: f.note.clone(),
-        ..Change::default()
-    };
-    if no_due {
-        ch.due = Some(None);
-    } else if let Some(d) = f.due {
+/// The change that `todo edit`'s options make to `t`; what `ch` already
+/// takes away (`--no-due` …) stays.
+fn change_fields(ch: &mut Change, t: &Task, f: &Fields, untag: &[String]) -> CliResult<()> {
+    ch.title.clone_from(&f.title);
+    ch.note.clone_from(&f.note);
+    if ch.due.is_none()
+        && let Some(d) = f.due
+    {
         ch.due = Some(Some(d));
     }
-    if no_remind {
-        ch.remind = Some(None);
-    } else if let Some(r) = &f.remind {
+    if ch.remind.is_none()
+        && let Some(r) = &f.remind
+    {
         ch.remind = Some(Some(r.clone()));
     }
-    let due_after = ch.due.unwrap_or(t.due);
-    if no_repeat {
-        ch.repeat = Some(None);
-    } else if let Some(r) = &f.repeat {
-        let d = due_after.ok_or_else(|| CliError::usage("--repeat needs a due (--due WHEN)"))?;
-        ch.repeat = Some(Some(Repeat::new(
-            &repeat_rule(r, d)?,
-            f.repeat_from.unwrap_or(RepeatFrom::Due),
-            None,
-        )));
-    } else if let Some(from) = f.repeat_from {
-        let mut r = t
-            .repeat
-            .clone()
-            .ok_or_else(|| CliError::usage("--repeat-from: the task does not repeat"))?;
-        r.from = from;
-        ch.repeat = Some(Some(r));
+    if ch.repeat.is_none() {
+        if let Some(rule) = &f.repeat {
+            let due = ch
+                .due
+                .unwrap_or(t.due)
+                .ok_or_else(|| CliError::usage("--repeat needs a due (--due WHEN)"))?;
+            ch.repeat = Some(Some(Repeat::new(
+                &repeat_rule(rule, due)?,
+                f.repeat_from.unwrap_or(RepeatFrom::Due),
+                None,
+            )));
+        } else if let Some(from) = f.repeat_from {
+            let mut repeat = t
+                .repeat
+                .clone()
+                .ok_or_else(|| CliError::usage("--repeat-from: the task does not repeat"))?;
+            repeat.from = from;
+            ch.repeat = Some(Some(repeat));
+        }
     }
     if f.star {
         ch.star = Some(true);
-    } else if unstar {
-        ch.star = Some(false);
     }
     if !f.tags.is_empty() || !untag.is_empty() {
         let mut tags: Vec<String> = t
@@ -797,49 +797,81 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
         links.extend(f.links.iter().filter(|l| !t.links.contains(l)).cloned());
         ch.links = Some(links);
     }
+    Ok(())
+}
+
+/// The task as it would be (`--dry-run`), refused as the real edit does.
+fn dry_edit(ctx: &Ctx, t: &Task, ch: &Change, to_list: Option<&str>) -> CliResult<Value> {
+    let mut n = t.clone();
+    if let Some(x) = &ch.title {
+        n.title.clone_from(x);
+    }
+    if let Some(x) = &ch.note {
+        n.note.clone_from(x);
+    }
+    // The same rules as the real edit (ops::edit): no due, no reminder
+    // or repeat; an empty title or a reminder without a due is refused.
+    if ch.title.as_deref().is_some_and(|x| x.trim().is_empty()) {
+        return Err(CliError::usage("a task needs a title"));
+    }
+    if let Some(x) = ch.due {
+        n.due = x;
+        if x.is_none() {
+            n.remind = None;
+            n.repeat = None;
+        }
+    }
+    if let Some(x) = &ch.remind {
+        n.remind.clone_from(x);
+    }
+    if let Some(x) = &ch.repeat {
+        n.repeat.clone_from(x);
+    }
+    if n.due.is_none() && (n.remind.is_some() || n.repeat.is_some()) {
+        return Err(CliError::usage("a reminder or a repeat needs a due"));
+    }
+    if let Some(x) = ch.star {
+        n.star = x;
+    }
+    if let Some(x) = &ch.tags {
+        n.tags.clone_from(x);
+    }
+    if let Some(x) = &ch.links {
+        n.links.clone_from(x);
+    }
+    let mut v = task_json(&ctx.store, &n);
+    if let Some(l) = to_list.and_then(|l| ctx.store.list(l)) {
+        v["list"] = json!({"id": l.id, "name": l.name});
+    }
+    Ok(v)
+}
+
+fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
+    let mut a = args.to_vec();
+    let dry = take_flag(&mut a, "--dry-run");
+    let mut ch = Change::default();
+    if take_flag(&mut a, "--no-due") {
+        ch.due = Some(None);
+    }
+    if take_flag(&mut a, "--no-remind") {
+        ch.remind = Some(None);
+    }
+    if take_flag(&mut a, "--no-repeat") {
+        ch.repeat = Some(None);
+    }
+    if take_flag(&mut a, "--unstar") {
+        ch.star = Some(false);
+    }
+    let untag = take_all(&mut a, "--untag")?;
+    let q = first_arg(&mut a, "todo edit ID [options]")?;
+    let f = fields(ctx, &mut a, false)?;
+    no_more(&a)?;
+    let id = ctx.store.resolve_loading(&q).map_err(werr)?;
+    let task = ctx.task(&id)?.clone();
+    change_fields(&mut ch, &task, &f, &untag)?;
     let to_list = f.list.as_deref().map(|q| ctx.list_id(q)).transpose()?;
     if dry {
-        let mut n = t.clone();
-        if let Some(x) = &ch.title {
-            n.title.clone_from(x);
-        }
-        if let Some(x) = &ch.note {
-            n.note.clone_from(x);
-        }
-        // The same rules as the real edit (ops::edit): no due, no reminder
-        // or repeat; an empty title or a reminder without a due is refused.
-        if ch.title.as_deref().is_some_and(|x| x.trim().is_empty()) {
-            return Err(CliError::usage("a task needs a title"));
-        }
-        if let Some(x) = ch.due {
-            n.due = x;
-            if x.is_none() {
-                n.remind = None;
-                n.repeat = None;
-            }
-        }
-        if let Some(x) = &ch.remind {
-            n.remind.clone_from(x);
-        }
-        if let Some(x) = &ch.repeat {
-            n.repeat.clone_from(x);
-        }
-        if n.due.is_none() && (n.remind.is_some() || n.repeat.is_some()) {
-            return Err(CliError::usage("a reminder or a repeat needs a due"));
-        }
-        if let Some(x) = ch.star {
-            n.star = x;
-        }
-        if let Some(x) = &ch.tags {
-            n.tags.clone_from(x);
-        }
-        if let Some(x) = &ch.links {
-            n.links.clone_from(x);
-        }
-        let mut v = task_json(&ctx.store, &n);
-        if let Some(l) = to_list.as_deref().and_then(|l| ctx.store.list(l)) {
-            v["list"] = json!({"id": l.id, "name": l.name});
-        }
+        let v = dry_edit(ctx, &task, &ch, to_list.as_deref())?;
         print_out(
             ctx.opts,
             &json!({"v": 1, "dry_run": true, "item": v}),
@@ -861,6 +893,60 @@ fn edit(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
 }
 
 // ---------------------------------------------------------------- reading
+
+/// What `todo ls` narrows its rows to.
+struct Wanted {
+    list: Option<String>,
+    star: bool,
+    /// Lower case, without `#`.
+    tags: Vec<String>,
+    period: Option<(Date, Date)>,
+}
+
+/// The finished occurrence a row stands for.
+fn history_of<'a>(ctx: &'a Ctx, r: &Row) -> Option<&'a History> {
+    match r.at {
+        At::History(i) => ctx.store.lists[r.list]
+            .done
+            .as_ref()
+            .and_then(|d| d.data.history.get(i)),
+        _ => None,
+    }
+}
+
+fn matching(ctx: &Ctx, rows: Vec<Row>, want: &Wanted) -> Vec<Row> {
+    let in_period = |due: Option<Due>| {
+        want.period
+            .is_none_or(|(from, to)| due.is_some_and(|d| d.date >= from && d.date <= to))
+    };
+    let mut kept: Vec<Row> = Vec::new();
+    for r in rows {
+        if want
+            .list
+            .as_ref()
+            .is_some_and(|l| ctx.store.lists[r.list].list.id != *l)
+            || kept.contains(&r)
+        {
+            continue;
+        }
+        let ok = match (ctx.store.task_of(r), history_of(ctx, &r)) {
+            (Some(t), _) => {
+                (!want.star || t.star)
+                    && want
+                        .tags
+                        .iter()
+                        .all(|q| t.tags.iter().any(|x| x.to_lowercase() == *q))
+                    && in_period(t.due)
+            }
+            (None, Some(h)) => !want.star && want.tags.is_empty() && in_period(h.split().1),
+            _ => false,
+        };
+        if ok {
+            kept.push(r);
+        }
+    }
+    kept
+}
 
 fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
@@ -904,47 +990,19 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             .collect(),
         None => in_view,
     };
-    let history = |r: &Row| match r.at {
-        At::History(i) => ctx.store.lists[r.list]
-            .done
-            .as_ref()
-            .and_then(|d| d.data.history.get(i)),
-        _ => None,
-    };
-    let tags_l: Vec<String> = tags
-        .iter()
-        .map(|t| t.trim_start_matches('#').to_lowercase())
-        .collect();
-    let mut kept: Vec<Row> = Vec::new();
-    for r in rows {
-        if lid
-            .as_ref()
-            .is_some_and(|l| ctx.store.lists[r.list].list.id != *l)
-            || kept.contains(&r)
-        {
-            continue;
-        }
-        let ok = match (ctx.store.task_of(r), history(&r)) {
-            (Some(t), _) => {
-                (!star || t.star)
-                    && tags_l
-                        .iter()
-                        .all(|q| t.tags.iter().any(|x| x.to_lowercase() == *q))
-                    && per.is_none_or(|(f, to)| t.due.is_some_and(|d| d.date >= f && d.date <= to))
-            }
-            (None, Some(h)) => {
-                !star
-                    && tags_l.is_empty()
-                    && per.is_none_or(|(f, to)| {
-                        h.split().1.is_some_and(|d| d.date >= f && d.date <= to)
-                    })
-            }
-            _ => false,
-        };
-        if ok {
-            kept.push(r);
-        }
-    }
+    let mut kept = matching(
+        ctx,
+        rows,
+        &Wanted {
+            list: lid,
+            star,
+            tags: tags
+                .iter()
+                .map(|t| t.trim_start_matches('#').to_lowercase())
+                .collect(),
+            period: per,
+        },
+    );
     // Subtasks sit under their parent (a list or the all view; --sort picks the order).
     let mut subs = vec![false; kept.len()];
     let as_tree = sort.is_some() || (search.is_none() && matches!(view, None | Some(View::All)));
@@ -965,7 +1023,7 @@ fn ls(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             let line = task_line(ctx, r.list, t);
             lines.push(if subs[i] { format!("    {line}") } else { line });
             tasks.push(t);
-        } else if let Some(h) = history(r) {
+        } else if let Some(h) = history_of(ctx, r) {
             js.push(history_json(ctx, r.list, h));
             lines.push(history_line(ctx, r.list, h));
         }
@@ -1670,69 +1728,77 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
+fn list_json(ctx: &Ctx, id: &str) -> Value {
+    let counts = glasslet_todo_core::due::open_counts(&ctx.store);
+    match ctx.store.list_index(id) {
+        Some(i) => {
+            let e = &ctx.store.lists[i];
+            json!({"id": e.list.id, "name": e.list.name, "tint": glasslet_shell::tint::canonical(&e.list.tint).unwrap_or("forest"), "open": counts.get(&e.list.id).copied().unwrap_or(0), "read_only": e.read_only(), "default": e.list.id == glasslet_todo_core::store::DEFAULT_LIST})
+        }
+        None => json!({"id": id}),
+    }
+}
+
+fn list_ls(ctx: &Ctx) {
+    let js: Vec<Value> = ctx
+        .store
+        .lists
+        .iter()
+        .map(|e| list_json(ctx, &e.list.id))
+        .collect();
+    let counts = glasslet_todo_core::due::open_counts(&ctx.store);
+    let plain = ctx
+        .store
+        .lists
+        .iter()
+        .map(|e| {
+            format!(
+                "{}  {}  ({}) {}",
+                short(&e.list.id),
+                e.list.name,
+                e.list.tint,
+                counts.get(&e.list.id).copied().unwrap_or(0)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+}
+
+fn list_add(ctx: &mut Ctx, mut args: Vec<String>) -> CliResult<()> {
+    let tint = take_opt(&mut args, "--tint")?;
+    let name = first_arg(&mut args, "todo list add NAME [--tint T]")?;
+    no_more(&args)?;
+    if let Some(t) = &tint
+        && glasslet_shell::tint::canonical(t).is_none()
+    {
+        return Err(CliError::usage(format!(
+            "--tint {}",
+            glasslet_shell::tint::TINTS.join("|")
+        )));
+    }
+    let id = ctx
+        .store
+        .list_add(&name, tint.as_deref(), ctx.now)
+        .map_err(werr)?;
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "item": list_json(ctx, &id)}),
+        &format!("added list {name} ({id})"),
+    );
+    Ok(())
+}
+
 fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let sub = args.first().map_or("ls", String::as_str);
     let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let now = ctx.now;
-    let list_json = |ctx: &Ctx, id: &str| -> Value {
-        let counts = glasslet_todo_core::due::open_counts(&ctx.store);
-        match ctx.store.list_index(id) {
-            Some(i) => {
-                let e = &ctx.store.lists[i];
-                json!({"id": e.list.id, "name": e.list.name, "tint": glasslet_shell::tint::canonical(&e.list.tint).unwrap_or("forest"), "open": counts.get(&e.list.id).copied().unwrap_or(0), "read_only": e.read_only(), "default": e.list.id == glasslet_todo_core::store::DEFAULT_LIST})
-            }
-            None => json!({"id": id}),
-        }
-    };
     match sub {
         "ls" | "list" => {
             no_more(&rest)?;
-            let js: Vec<Value> = ctx
-                .store
-                .lists
-                .iter()
-                .map(|e| list_json(ctx, &e.list.id))
-                .collect();
-            let counts = glasslet_todo_core::due::open_counts(&ctx.store);
-            let plain = ctx
-                .store
-                .lists
-                .iter()
-                .map(|e| {
-                    format!(
-                        "{}  {}  ({}) {}",
-                        short(&e.list.id),
-                        e.list.name,
-                        e.list.tint,
-                        counts.get(&e.list.id).copied().unwrap_or(0)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+            list_ls(ctx);
         }
-        "add" => {
-            let tint = take_opt(&mut rest, "--tint")?;
-            let name = first_arg(&mut rest, "todo list add NAME [--tint T]")?;
-            no_more(&rest)?;
-            if let Some(t) = &tint
-                && glasslet_shell::tint::canonical(t).is_none()
-            {
-                return Err(CliError::usage(format!(
-                    "--tint {}",
-                    glasslet_shell::tint::TINTS.join("|")
-                )));
-            }
-            let id = ctx
-                .store
-                .list_add(&name, tint.as_deref(), now)
-                .map_err(werr)?;
-            print_out(
-                ctx.opts,
-                &json!({"v": 1, "item": list_json(ctx, &id)}),
-                &format!("added list {name} ({id})"),
-            );
-        }
+        "add" => list_add(ctx, rest)?,
         "rename" => {
             let (Some(l), Some(n)) = (rest.first(), rest.get(1)) else {
                 return Err(CliError::usage("todo list rename L NAME"));
@@ -1803,7 +1869,7 @@ fn list(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn doctor(ctx: &mut Ctx) -> CliResult<()> {
+fn doctor(ctx: &mut Ctx) {
     // The done files too: one that cannot be read is a problem.
     ctx.store.load_done();
     let s = &ctx.store;
@@ -1905,5 +1971,4 @@ fn doctor(ctx: &mut Ctx) -> CliResult<()> {
         lines.push(format!("unreadable: {} ({e})", f.display()));
     }
     print_out(ctx.opts, &v, &lines.join("\n"));
-    Ok(())
 }

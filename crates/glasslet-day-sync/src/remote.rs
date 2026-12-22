@@ -52,6 +52,23 @@ impl RemoteError {
     pub fn is_offline(&self) -> bool {
         matches!(self, RemoteError::Net(e) if e.is_offline())
     }
+
+    /// The server understood and will not do it to this event: asking again
+    /// gives the same answer. Not what Google also sends as 403 for the whole
+    /// account (a rate limit, a missing scope), nor a proxy's page.
+    #[must_use]
+    pub fn is_refusal(&self) -> bool {
+        const ACCOUNT: [&str; 6] = [
+            "LimitExceeded",
+            "quotaExceeded",
+            "insufficientPermissions",
+            "accessNotConfigured",
+            "SERVICE_DISABLED",
+            "ACCESS_TOKEN_SCOPE",
+        ];
+        matches!(self, RemoteError::Net(NetError::Status(400 | 403, body))
+            if body.contains("\"error\"") && !ACCOUNT.iter().any(|r| body.contains(r)))
+    }
 }
 
 impl From<NetError> for RemoteError {
@@ -113,7 +130,7 @@ pub trait Remote {
     ///
     /// # Errors
     ///
-    /// `RemoteError` when the server cannot be reached or refuses.
+    /// `RemoteError::Gone` when it is in neither calendar, else when the server cannot be reached or refuses.
     fn move_to(
         &mut self,
         _from: &str,

@@ -111,6 +111,10 @@ PATH=$HOME/Android/Sdk/platform-tools:$PATH python3 tools/e2e/android/e2e-androi
 
 함정:
 - e2e는 모두 격리 안에서 돈다(컨테이너, `tools/iso/iso.sh`, 별도 `FLATPAK_USER_DIR`). 사용자 데스크톱·UNIM에 닿지 않게 한다. 끝나면 띄운 프로세스를 PID로 끄고 `pgrep -a unim` 확인.
+- 디스크가 바쁘면(`/proc/pressure/io`의 `some avg60`이 90 안팎, syncoid 백업 등) 처음 뜨는 앱이 늦어 Calc 항목이 실패한다. 앱 순서를 바꿔(`run.sh … memo clock calc …`) 다시 돌려 앱 탓인지 가린다.
+- `pointer.calc` 실패는 먼저 `tools/vp/build.sh`를 돌렸는지 본다.
+- 에뮬레이터 glasslet35에는 시험용 잠금이 있다. 화면이 검거나 앱을 못 띄우면 잠금 상태다. APK 폴더의 파일 이름은 `calc.apk`처럼 앱 이름이어야 한다.
+- Windows VM: 다른 시험(UNIM)이 돌고 있지 않은지 먼저 본다. 한글 상태면 `win.todo.add`가 한글로 저장되어 FAIL로 나온다.
 - KDE 런타임 첫 복사는 15분 넘게 걸린다.
 - Windows VM: 꺼져 있으면 `virsh start win11`. PIN 잠금 화면으로 뜨고 로그인은 기현님만 한다. 로그인 전에는 설치와 CLI만 통과하고 앱 실행은 모두 FAIL(`starts and stays []`)이다. 켜자마자 기현님께 로그인을 요청한다. 데스크톱에 기현님 스티커 메모가 있다(스크립트가 창을 최소화).
 - wtype는 호출이 끝날 때마다 창의 포커스를 뺏고 돌려준다. 돌아온 포커스는 대화 상자(팁 등)가 아니라 창으로 가서, 다음 호출의 Esc가 대화 상자에 닿지 않는다. 한 대화 상자 안의 키는 한 번의 `keys()`에 넣는다.

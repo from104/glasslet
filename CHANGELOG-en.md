@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Changes since 0.4.5. Fixed: Esc and other keys lost right after a dialog opened, the 403 on moving an event between Google calendars, and accounts added outside the window not being seen. Tab makes a subtask in Todo. Code cleanup (clippy pedantic, split modules). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-Checked on: (filled in after the tests)
+Checked on: packages from the release CI test build (2c4d23e), installed and driven (`docs/E2E-TEST.md`). deb in Ubuntu containers (Korean and English, 89/89 each), rpm in Fedora containers (sway 89/89, KWin 16/16), Flatpak in a separate installation (five apps start, Calc 12×3=36, Todo N saves), MSI in a Windows 11 VM (install, five apps start, CLI, Todo typing saved), five APKs built with the release key in an Android API 35 emulator (no failure). Tab in Todo while Korean is composed: UNIM in the Windows VM and fcitx5 in a Linux container. The built-in Google client is in the deb, Flatpak, MSI and APKs. Not checked: sync and moving events between calendars on a real Google account, real phones and Windows PCs, real GNOME and KDE sessions.
 
 ### Fixed
 - All five apps: right after the short tips, a menu, a confirmation or a sheet opened, the keyboard focus could be lost, so Esc and other keys did nothing (nearly always in Day when the tips were opened with F6 right after closing the search).
@@ -24,8 +24,10 @@ Checked on: (filled in after the tests)
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
 - Calc: with a busy disk the window froze for 2 to 3 seconds after a key. The save that runs for nearly every key now has its own thread. Quitting still waits for it.
 - Calc: on a screen under 1020 px high the window opened at 680 and then shrank to 604 or stayed at 680 (seen on Linux Wayland). It now opens at the height that fits the screen. With several screens of different heights it opens within the limit of the largest (before, it could take the limit of another screen).
-- Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. A refused move neither creates nor deletes anything that round, so the event on the server is not lost. A change made on Google before the move comes down with it.
-- Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds.
+- Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. When the move fails on the way, nothing is created or deleted and the next sync moves it. A change made on Google before the move comes down with it.
+- Day: an event Google will not move, or a move to or from a read-only calendar, is put back in its calendar and reported as an error. Before, moving to a read-only calendar deleted the event on Google and left it on this device only.
+- Day: moving an event to another calendar counted as a change of its text, which could leave a needless conflict copy.
+- Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds and syncs a new or reconnected account at once.
 - Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for.
 - Clock: with the short tips open, after the window lost and regained the focus, keys went nowhere and Esc did not close the tips (since 0.4.4).
 

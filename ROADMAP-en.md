@@ -109,7 +109,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Todo: Tab and Shift+Tab make and undo a subtask, also while Korean is being composed (container, fcitx5 hangul)
 - [x] Day: moves between Google calendars use `events.move` and keep a change made on Google meanwhile. Accounts added outside the window are seen
 - [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`
-- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [x] Release steps 1 to 6: version, docs, CI test build (2c4d23e), install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync on a real account, move an event between calendars
 - [ ] Release steps 8 to 9: tag and publish, one-line install, site
 

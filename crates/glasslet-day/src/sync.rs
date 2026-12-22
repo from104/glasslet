@@ -42,6 +42,8 @@ pub struct Sync {
     rx: Option<Receiver<Msg>>,
     /// Accounts that are on (0: nothing to do, no indicator).
     accounts: usize,
+    /// How each of them signs in, to see a change made elsewhere.
+    signs: Vec<String>,
     next: i64,
     fails: u32,
     writes: u64,
@@ -76,10 +78,21 @@ pub fn load(app: &Shared) {
         .max()
         .unwrap_or(0);
     let mut a = app.borrow_mut();
-    // An account that was not there before syncs at once.
-    if on.len() > a.sync.accounts {
+    // An account that was not there before, or signs in another way now,
+    // syncs at once. Not the calendars: every sync writes those.
+    let sign: Vec<_> = on
+        .iter()
+        .map(|a| {
+            [&a.id, &a.suite, &a.email, &a.url, &a.user]
+                .map(String::as_str)
+                .join("\n")
+        })
+        .collect();
+    if sign.iter().any(|s| !a.sync.signs.contains(s)) {
         a.sync.next = 0;
+        a.sync.fails = 0;
     }
+    a.sync.signs = sign;
     a.sync.accounts = on.len();
     a.sync.last_ok = a.sync.last_ok.max(last_ok);
     a.sync.seen = accounts_time(&config);
@@ -288,6 +301,10 @@ fn finished(app: &Shared, m: Msg) {
                     1,
                     "",
                 );
+            } else if !manual && out.iter().any(|(_, r)| r.kind == Some(ErrorKind::PutBack)) {
+                // The next sync clears the error: say why it is back.
+                app.borrow_mut()
+                    .toast(error_text(ErrorKind::PutBack), 1, "");
             } else if manual {
                 let note = if !errors.is_empty() {
                     tf("Sync failed: {}", &[&errors[0]])
@@ -461,6 +478,7 @@ fn error_text(k: ErrorKind) -> &'static str {
         ErrorKind::SignIn => "Sign in again",
         ErrorKind::Server => "The server answered with an error",
         ErrorKind::Changed => "Changed on the server; synced again next time",
+        ErrorKind::PutBack => "An event cannot move to that calendar; put back",
         ErrorKind::Local => "Could not write the event files here",
         ErrorKind::Other => "Could not sync",
     })

@@ -109,7 +109,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Todo: Tab·Shift+Tab으로 하위 할 일 만들기·되돌리기. 한글 조합 중에도 동작(컨테이너, fcitx5 한글)
 - [x] Day: 구글 캘린더 사이 이동을 `events.move`로. 그 사이 구글에서 바뀐 내용도 받음. 창 밖에서 추가한 계정 감지
 - [x] 코드 정리(docs/MODERNIZE-PLAN.md): clippy pedantic, 모듈 분할, `cargo deny`
-- [ ] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드(2c4d23e), 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화, 캘린더 사이 일정 이동
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
 

@@ -1472,7 +1472,8 @@ impl Store {
         Ok(())
     }
 
-    /// Moves an event to another calendar (its file moves too).
+    /// Moves an event to another calendar: its file moves, the text as it is,
+    /// so a sync sees a move and not a change.
     ///
     /// # Errors
     ///
@@ -1497,19 +1498,19 @@ impl Store {
                 "this event is already in that calendar".into(),
             ));
         }
-        let cur = fs::read_to_string(&it.file)
-            .map(|t| Seen::of(&t, &it.file))
-            .ok();
-        if cur != Some(it.seen) {
+        let Some(text) = fs::read_to_string(&it.file)
+            .ok()
+            .filter(|t| Seen::of(t, &it.file) == it.seen)
+        else {
             return Err(self.changed(uid));
-        }
-        let mut ev = it.event.clone();
-        ev.touch(now);
+        };
+        fs::create_dir_all(&dir)?;
         let dest = free_name(&dir, &it.file);
-        let seen = self.put(&dest, &ev, None, now)?;
+        write_atomic(&dest, &text)?;
+        let seen = Seen::of(&text, &dest);
         fs::remove_file(&it.file)?;
         self.items[i] = Item {
-            event: ev,
+            event: it.event,
             cal: cal.to_string(),
             file: dest,
             seen,

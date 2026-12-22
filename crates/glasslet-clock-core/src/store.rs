@@ -467,7 +467,7 @@ pub fn load_presets(p: &Paths) -> Vec<i64> {
         .unwrap_or_else(|| DEFAULT_PRESETS.to_vec())
 }
 
-/// Writes the timer presets., on the writing thread.
+/// Writes the timer presets, on the writing thread.
 pub fn save_presets(p: &Paths, presets: &[i64]) {
     glasslet_shell::later::write(
         p.presets(),
@@ -505,7 +505,7 @@ pub fn load_cities(p: &Paths) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Writes the world clock cities., on the writing thread.
+/// Writes the world clock cities, on the writing thread.
 pub fn save_cities(p: &Paths, zones: &[String]) {
     glasslet_shell::later::write(
         p.cities(),

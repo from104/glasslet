@@ -138,6 +138,7 @@ pub struct App {
 pub type Shared = Rc<RefCell<App>>;
 
 impl App {
+    #[must_use]
     pub fn steady(&self) -> i64 {
         self.wall0 + boot_ms() - self.boot0
     }
@@ -418,9 +419,9 @@ pub fn remember_geometry(app: &Shared) {
 
 // ---------------------------------------------------------------- the beat
 
-/// A phone kills a closed app: what is to ring next goes to AlarmManager
+/// A phone kills a closed app: what is to ring next goes to `AlarmManager`
 /// (mobile/shared Alarms.java), which rings through a notice and brings the
-/// app up; the app then rings as on the desktop (late, within late_min).
+/// app up; the app then rings as on the desktop (late, within `late_min`).
 /// Sent only when the list changes.
 #[cfg(target_os = "android")]
 static PHONE_FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -1011,7 +1012,7 @@ fn main() -> Result<(), slint::PlatformError> {
 /// The phone build's entry (mobile/clock builds this file as its library).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-fn android_main(android: slint::android::AndroidApp) {
+extern "Rust" fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
     let cat = android_logger::AndroidLogger::new(

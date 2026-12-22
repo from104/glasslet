@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- All five apps: right after the short tips, a menu, a confirmation or a sheet opened, the keyboard focus could be lost, so Esc and other keys did nothing (nearly always in Day when the tips were opened with F6 right after closing the search).
 - Todo: Tab did not make a subtask. Tab now puts the picked task under the task above and Shift+Tab returns it to the top level, also while its title is typed. With nothing picked (Esc), Tab moves between buttons as before.
 - Day, Memo: the keys shown in the ≡ menu match the other apps: Settings Ctrl+, (Day showed `S`, Memo nothing), Day's Sync now F5 and Help F1. `S`, `R` and `?` still work in Day.
 - Memo: choosing "Open N memos" from the menu with several memos picked in the list crashed the app.

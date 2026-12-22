@@ -688,7 +688,7 @@ export component ListWindow inherits Window {
                         x: root.page == "" ? 0px : -24px * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: root.page == "" ? 1 : 0;
-                        visible: self.opacity > 0.01;
+                        visible: (root.page == "") || self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
                         spacing: 8px;
                         search := SearchField {

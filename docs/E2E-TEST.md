@@ -54,6 +54,7 @@ tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kw
 | `day` | D W M X A 보기, C 카드 → Enter → .ics 생성, CLI `day ls`, Z 되돌리기, F11, 설정 |
 | `todo` | N → 제목 → 저장(첫 실행, 목록 없음), Space 완료, U, CLI로 추가한 할 일이 열린 앱에 보임, `glasslet-todo --add`, F11 |
 | `pointer` | Calc 단추를 가상 포인터로 눌러 `78×9=702` |
+| `tipsesc` | 다섯 앱에서 Esc 직후 F6으로 연 팁이 Esc로 닫히는지 5회씩 확인 |
 | `looks` | 다섯 앱을 밝은·어두운 모양으로 띄워 화면만 남김 |
 | `cli` | `calc 2^10`, `--version` |
 

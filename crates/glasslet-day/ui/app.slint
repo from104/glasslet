@@ -1573,7 +1573,7 @@ export component DayWindow inherits Window {
                 // A closed sheet stays unseen as the window crosses 520 px.
                 opacity: root.mobile || root.sheet-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01 && self.x < root.width;
+                visible: root.sheet-open || (self.opacity > 0.01 && self.x < root.width);
                 border-radius: root.mobile ? 0px : 18px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.985);
                 border-width: 1px;
@@ -1764,7 +1764,7 @@ export component DayWindow inherits Window {
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.dp-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01;
+                visible: root.dp-open || self.opacity > 0.01;
                 cells: root.dp-cells;
                 title: root.dp-title;
                 weekdays: root.weekdays;
@@ -1784,7 +1784,7 @@ export component DayWindow inherits Window {
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.tk-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01;
+                visible: root.tk-open || self.opacity > 0.01;
                 border-radius: 14px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(root.touch ? 1 : 0.98);
                 border-width: 1px;

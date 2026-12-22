@@ -810,7 +810,7 @@ export component ClockWindow inherits Window {
                         x: here ? 0px : (root.tab > 1 ? -30px : 30px) * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
-                        visible: self.opacity > 0.01;
+                        visible: here || self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
                         width: parent.width;
                         height: parent.height;
@@ -1258,7 +1258,7 @@ export component ClockWindow inherits Window {
                 animate y { duration: Motion.move; easing: Ease.out; }
                 opacity: open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01 && self.y < parent.height - 1px;
+                visible: open || (self.opacity > 0.01 && self.y < parent.height - 1px);
                 border-radius: 16px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)) 100%);
                 border-width: 1px;

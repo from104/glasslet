@@ -871,7 +871,7 @@ export component TodoWindow inherits Window {
                   // A page covers the list: the list fades out under it.
                   opacity: !root.on-page ? 1 : 0;
                   animate opacity { duration: Motion.pop; }
-                  visible: self.opacity > 0.01;
+                  visible: !root.on-page || self.opacity > 0.01;
                   // A finger: a sideways swipe opens the panel (right) or closes it (left), §25.5.
                   SwipeGestureHandler {
                     width: parent.width;
@@ -1180,7 +1180,7 @@ export component TodoWindow inherits Window {
                         animate x { duration: Motion.move; easing: root.panel-open ? Ease.out : Ease.both; }
                         opacity: !as-panel || root.panel-open ? 1 : 0;
                         animate opacity { duration: Motion.pop; }
-                        visible: self.opacity > 0.01;
+                        visible: !as-panel || root.panel-open || self.opacity > 0.01;
                         clip: true;
                         border-radius: as-panel ? 12px : 0px;
                         background: as-panel ? Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) : transparent;
@@ -1245,7 +1245,7 @@ export component TodoWindow inherits Window {
                             height: 32px;
                             opacity: root.side-edit-id != "" ? 1 : 0;
                             animate opacity { duration: Motion.pop; }
-                            visible: self.opacity > 0.01;
+                            visible: (root.side-edit-id != "") || self.opacity > 0.01;
                             border-radius: 9px;
                             background: Look.well(0.2);
                             border-width: 1px;
@@ -1296,7 +1296,7 @@ export component TodoWindow inherits Window {
                 height: root.mobile ? keys.height + root.inset-top : body.height;
                 opacity: here ? 1 : 0;
                 animate opacity { duration: Motion.pop; }
-                visible: self.opacity > 0.01;
+                visible: here || self.opacity > 0.01;
                 border-radius: root.mobile ? 0px : 14px;
                 background: as-panel ? Look.well(0.12) : root.mobile ? @linear-gradient(170deg, Look.paper(root.tint.top, root.tint.note) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)) 100%) : Look.paper(root.tint.top, root.tint.note).with-alpha(0.97);
                 border-width: root.mobile ? 0px : 1px;
@@ -1639,7 +1639,7 @@ export component TodoWindow inherits Window {
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.dp-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01;
+                visible: root.dp-open || self.opacity > 0.01;
                 cells: root.dp-cells;
                 title: root.dp-title;
                 weekdays: root.weekdays;
@@ -1659,7 +1659,7 @@ export component TodoWindow inherits Window {
                 animate y { duration: Motion.pop; easing: Ease.out; }
                 opacity: root.tk-open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
-                visible: self.opacity > 0.01;
+                visible: root.tk-open || self.opacity > 0.01;
                 border-radius: 14px;
                 background: Look.paper(root.tint.top, root.tint.note).with-alpha(0.98);
                 border-width: 1px;

@@ -39,7 +39,10 @@ export component TipsDialog inherits Rectangle {
         y: max(40px, (parent.height - self.height) / 2) + (root.open ? 0px : 12px * Motion.shift);
         animate y { duration: root.fade; easing: Ease.out; }
         opacity: root.open ? 1 : 0;
-        visible: self.opacity > 0.01;
+        // Shown from the moment it opens, not from the first faded-in frame:
+        // Slint drops the focus of an item that is not visible, and the keys
+        // (Esc) then reached nothing. The same in every dialog that takes the keys.
+        visible: root.open || self.opacity > 0.01;
         animate opacity { duration: root.fade; easing: Ease.out; }
         width: root.wide ? root.width * 0.5 : min(root.width - 32px, 380px);
         height: min(root.height - 80px, col.preferred-height);

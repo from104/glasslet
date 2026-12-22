@@ -856,7 +856,7 @@ export component MemoBody inherits Rectangle {
                 width: parent.width - 20px;
                 height: 70px;
                 opacity: root.saving-as ? 1 : 0;
-                visible: self.opacity > 0.01;
+                visible: root.saving-as || self.opacity > 0.01;
                 animate opacity { duration: root.fade; easing: Ease.out; }
                 border-radius: 12px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note).with-alpha(0.98) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)).with-alpha(0.98) 100%);

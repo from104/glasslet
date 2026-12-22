@@ -671,7 +671,7 @@ export component WindowMenu inherits FocusScope {
     width: touch ? 260px : 220px;
     height: menu-col.preferred-height;
     opacity: open ? 1 : 0;
-    visible: self.opacity > 0.01;
+    visible: open || self.opacity > 0.01;
     animate opacity { duration: root.fade; easing: Ease.out; }
 
     capture-key-pressed(event) => {
@@ -771,7 +771,7 @@ export component PopupMenu inherits Rectangle {
     x: min(max(8px, at-x - self.width), area-width - self.width - 8px);
     y: min(at-y + 6px, area-height - self.height - 8px);
     opacity: open ? 1 : 0;
-    visible: self.opacity > 0.01;
+    visible: open || self.opacity > 0.01;
     animate opacity { duration: root.fade; easing: Ease.out; }
     // Grows a little from the corner at the pointer (its top right).
     transform-origin: { x: self.width, y: 0px };
@@ -858,7 +858,7 @@ export component ModalDialog inherits Rectangle {
     in property <bool> touch;
     callback close;
 
-    visible: card.opacity > 0.01;
+    visible: root.open || card.opacity > 0.01;
     Scrim {
         y: root.top;
         height: root.height - root.top;
@@ -930,7 +930,7 @@ export component ConfirmDialog inherits Rectangle {
     y: (area-height - self.height) / 2 + (open ? 0px : 12px * Motion.shift);
     animate y { duration: root.fade; easing: Ease.out; }
     opacity: open ? 1 : 0;
-    visible: self.opacity > 0.01;
+    visible: open || self.opacity > 0.01;
     animate opacity { duration: root.fade; easing: Ease.out; }
 
     width: min(area-width - 48px, 320px);

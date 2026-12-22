@@ -6,7 +6,7 @@ compositor, a private D-Bus and AT-SPI bus, scratch GLASSLET_* folders. Keys go
 in through wtype, state comes back from the AT-SPI tree and the data files,
 and every step leaves a screenshot for a person to look at.
 
-    e2e.py OUT_DIR [app...]      calc memo clock day todo cli pointer clockui memolock looks
+    e2e.py OUT_DIR [app...]      calc memo clock day todo cli shortcuts tipsesc pointer clockui memolock looks
 
 Writes OUT_DIR/results.tsv (id, app, PASS|FAIL|NOTE, what, detail),
 OUT_DIR/shots/*.png and OUT_DIR/logs/*.log. Exit status 1 when a check failed.
@@ -27,7 +27,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 OUT = sys.argv[1]
-APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "pointer", "clockui", "memolock", "looks"]
+APPS = sys.argv[2:] or ["calc", "memo", "clock", "day", "todo", "cli", "shortcuts", "tipsesc", "pointer", "clockui", "memolock", "looks"]
 BIN = os.environ.get("GLASSLET_BIN", "/usr/bin")
 for d in ("shots", "logs"):
     os.makedirs(os.path.join(OUT, d), exist_ok=True)
@@ -602,6 +602,35 @@ def shortcuts():
         log_errors(a)
 
 
+def tips_esc():
+    """Esc closes the tips however soon they were opened.
+
+    The keys were given to a card that its fade-in still hid; Slint drops the
+    focus of a hidden item, so Esc reached nothing. Search closed right before
+    (the frames are busy then) made it near certain in Day."""
+    def tips(app):
+        return find(app, "Short tips") or find(app, "짧은 팁")
+
+    for app, args, search in (("calc", (), False), ("memo", ("--list",), True), ("clock", (), False), ("day", (), True), ("todo", (), True)):
+        rounds = 5
+        shown = closed = 0
+        for _ in range(rounds):
+            p = start(app, *args, wait=4)
+            if search:
+                keys(("m", "ctrl", "f"))
+                time.sleep(0.5)
+            keys(("k", "Escape"), ("k", "F6"))
+            time.sleep(0.6)
+            shown += bool(tips(app))
+            keys(("k", "Escape"))
+            time.sleep(0.6)
+            closed += not tips(app)
+            alive(app, p)
+            stop(p)
+        check(f"tips.{app}-esc", app, "Esc closes the tips opened right after another Esc", shown == closed == rounds, f"shown {shown}, closed {closed} of {rounds}")
+        log_errors(app)
+
+
 def cli_only():
     rc, out, err = cli("calc", "2^10")
     check("cli.calc", "cli", "cli calc 2^10 = 1024", "1024" in out, out + err)
@@ -628,7 +657,7 @@ def smoke(app):
     log_errors(app)
 
 
-SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts}
+SCEN = {"pointer": pointer, "looks": looks, "clockui": clock_ui, "memolock": memo_lock_ui, "calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "cli": cli_only, "shortcuts": shortcuts, "tipsesc": tips_esc}
 for a in APPS:
     try:
         if E.get("E2E_MODE") != "smoke":

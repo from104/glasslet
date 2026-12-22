@@ -73,11 +73,24 @@ impl std::fmt::Display for RemoteError {
 }
 
 pub trait Remote {
+    /// The account's calendars.
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError` when the server cannot be reached or refuses.
     fn calendars(&mut self) -> Result<Vec<RemoteCal>, RemoteError>;
     /// Changes since `token` (None: everything).
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError::TokenExpired` when `token` is too old, else when the server cannot be reached or refuses.
     fn changes(&mut self, cal: &str, token: Option<&str>) -> Result<Changes, RemoteError>;
     /// Creates (`href` None) or replaces (`etag` = what was seen) an event.
     /// Returns its href and new etag.
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError::Conflict` when the event changed since `etag`, else when the server cannot be reached or refuses.
     fn put(
         &mut self,
         cal: &str,
@@ -86,10 +99,19 @@ pub trait Remote {
         uid: &str,
         ics: &str,
     ) -> Result<(String, String), RemoteError>;
+    /// Deletes an event.
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError::Gone` when it is not there, `Conflict` when it changed since `etag`, else when the server cannot be reached or refuses.
     fn delete(&mut self, cal: &str, href: &str, etag: Option<&str>) -> Result<(), RemoteError>;
     /// Moves an event to another calendar of the account, so it stays one
     /// event. Returns its href and etag there; `None` where the server has
     /// no move (the event is then created there and deleted here).
+    ///
+    /// # Errors
+    ///
+    /// `RemoteError` when the server cannot be reached or refuses.
     fn move_to(
         &mut self,
         _from: &str,

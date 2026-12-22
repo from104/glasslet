@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use glasslet_day_core::store::{Scope, Store, key, tint_of_color};
 
 use crate::account::{Account, CalState, Link, State, hash};
-use crate::remote::{Remote, RemoteError};
+use crate::remote::{Changes, Remote, RemoteError};
 use glasslet_google::http::NetError;
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -120,6 +120,10 @@ impl Report {
 
 /// Links every remote calendar not linked yet to a new local calendar
 /// (named as on the server, the nearest tint to its colour).
+///
+/// # Errors
+///
+/// `RemoteError` when the calendar list cannot be read, or a local calendar cannot be added.
 pub fn link_calendars(
     store: &mut Store,
     acc: &mut Account,
@@ -217,7 +221,31 @@ pub fn sync_calendar(
     };
     // Something here must be looked at again next time: list everything then.
     let mut again = false;
-    // ---- the server's changes
+    let listed = pull_items(store, link, cs, &mut changes, now, &mut rep, &mut again);
+    let gone = gone_uids(cs, &changes, &listed);
+    remove_gone(store, link, cs, gone, now, &mut rep, &mut again);
+    if !link.read_only {
+        push_local(store, remote, link, cs, hold, &mut rep, &mut again);
+    }
+    // The token moves on only when everything in this round is settled.
+    cs.token = if again {
+        None
+    } else {
+        changes.token.or(cs.token.take())
+    };
+    rep
+}
+
+/// The server's changes, written here. Returns the hrefs listed.
+fn pull_items(
+    store: &mut Store,
+    link: &Link,
+    cs: &mut CalState,
+    changes: &mut Changes,
+    now: i64,
+    rep: &mut Report,
+    again: &mut bool,
+) -> BTreeSet<String> {
     let mut listed: BTreeSet<String> = BTreeSet::new();
     for item in &mut changes.items {
         if item.uid.is_empty() {
@@ -277,12 +305,16 @@ pub fn sync_calendar(
             }
             Err(e) => {
                 rep.fail(ErrorKind::Local, format!("{}: {e}", item.uid));
-                again = true;
+                *again = true;
             }
         }
     }
-    // ---- gone on the server
-    let gone: Vec<String> = if changes.full {
+    listed
+}
+
+/// The UIDs of items gone on the server.
+fn gone_uids(cs: &CalState, changes: &Changes, listed: &BTreeSet<String>) -> Vec<String> {
+    if changes.full {
         cs.items
             .iter()
             .filter(|(_, s)| !listed.contains(&s.href))
@@ -294,7 +326,19 @@ pub fn sync_calendar(
             .filter(|(_, s)| changes.deleted.contains(&s.href))
             .map(|(u, _)| u.clone())
             .collect()
-    };
+    }
+}
+
+/// Items gone on the server, removed here when unchanged here.
+fn remove_gone(
+    store: &mut Store,
+    link: &Link,
+    cs: &mut CalState,
+    gone: Vec<String>,
+    now: i64,
+    rep: &mut Report,
+    again: &mut bool,
+) {
     for uid in gone {
         let st = cs.items.remove(&uid).unwrap_or_default();
         if let Some(text) = text_in(store, &uid, &link.local)
@@ -305,122 +349,123 @@ pub fn sync_calendar(
                 Err(e) => {
                     rep.fail(ErrorKind::Local, format!("{uid}: {e}"));
                     cs.items.insert(uid, st);
-                    again = true;
+                    *again = true;
                 }
             }
         }
         // Changed here meanwhile: kept, and sent again as new below.
     }
-    // ---- local changes
-    if !link.read_only {
-        let local: Vec<(String, String)> = store
-            .items
-            .iter()
-            .filter(|i| i.cal == link.local && !i.shared_file)
-            .filter_map(|i| {
-                Some((
-                    i.event.uid.clone(),
-                    store.text_of(&key(&i.cal, &i.event.uid))?,
-                ))
-            })
-            .collect();
-        let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
-        for (uid, text) in local {
-            if hold.contains(&uid) {
-                again = true;
-                continue;
-            }
-            let h = hash(&text);
-            let st = cs.items.get(&uid).cloned();
-            if st.as_ref().is_some_and(|s| s.hash == h) {
-                continue;
-            }
-            let r = match &st {
-                None => remote.put(&link.remote, None, None, &uid, &text),
-                Some(s) => remote.put(&link.remote, Some(&s.href), Some(&s.etag), &uid, &text),
-            };
-            match r {
-                Ok((href, etag)) => {
-                    cs.items.insert(
-                        uid,
-                        crate::account::ItemState {
-                            href,
-                            etag,
-                            hash: h,
-                        },
-                    );
-                    rep.pushed += 1;
-                }
-                Err(RemoteError::Conflict) => {
-                    // Changed there meanwhile: the next sync lists all and keeps both.
-                    again = true;
-                    rep.fail(
-                        ErrorKind::Changed,
-                        format!("{uid}: changed on the server meanwhile; synced again next time"),
-                    );
-                }
-                Err(e) => {
-                    again = true;
-                    rep.remote_error(&uid, &e);
-                }
-            }
+}
+
+/// Local changes sent, and local deletions sent as deletions.
+fn push_local(
+    store: &Store,
+    remote: &mut dyn Remote,
+    link: &Link,
+    cs: &mut CalState,
+    hold: &BTreeSet<String>,
+    rep: &mut Report,
+    again: &mut bool,
+) {
+    let local: Vec<(String, String)> = store
+        .items
+        .iter()
+        .filter(|i| i.cal == link.local && !i.shared_file)
+        .filter_map(|i| {
+            Some((
+                i.event.uid.clone(),
+                store.text_of(&key(&i.cal, &i.event.uid))?,
+            ))
+        })
+        .collect();
+    let here: BTreeSet<String> = local.iter().map(|(u, _)| u.clone()).collect();
+    for (uid, text) in local {
+        if hold.contains(&uid) {
+            *again = true;
+            continue;
         }
-        // Deleted here (in the trash, or moved to another calendar): deleted
-        // there. Never for an event this store could not show: a duplicate
-        // UID (a conflict) or a calendar with unreadable files.
-        let unsure = |uid: &str| {
-            store.is_conflict(&link.local, uid)
-                || store
-                    .items
-                    .iter()
-                    .any(|i| i.event.uid == uid && i.cal == link.local)
+        let h = hash(&text);
+        let st = cs.items.get(&uid).cloned();
+        if st.as_ref().is_some_and(|s| s.hash == h) {
+            continue;
+        }
+        let r = match &st {
+            None => remote.put(&link.remote, None, None, &uid, &text),
+            Some(s) => remote.put(&link.remote, Some(&s.href), Some(&s.etag), &uid, &text),
         };
-        let cal_dir = store.cal(&link.local).map(|c| c.dir.clone());
-        let unreadable =
-            cal_dir.is_some_and(|d| store.problems.iter().any(|(f, _)| f.starts_with(&d)));
-        let gone_here: Vec<String> = cs
-            .items
-            .keys()
-            .filter(|u| !here.contains(*u))
-            .cloned()
-            .collect();
-        for uid in gone_here {
-            if unreadable || unsure(&uid) {
-                continue;
+        match r {
+            Ok((href, etag)) => {
+                cs.items.insert(
+                    uid,
+                    crate::account::ItemState {
+                        href,
+                        etag,
+                        hash: h,
+                    },
+                );
+                rep.pushed += 1;
             }
-            if hold.contains(&uid) {
-                again = true;
-                continue;
+            Err(RemoteError::Conflict) => {
+                // Changed there meanwhile: the next sync lists all and keeps both.
+                *again = true;
+                rep.fail(
+                    ErrorKind::Changed,
+                    format!("{uid}: changed on the server meanwhile; synced again next time"),
+                );
             }
-            let st = cs.items.get(&uid).cloned().unwrap_or_default();
-            match remote.delete(&link.remote, &st.href, Some(&st.etag)) {
-                Ok(()) | Err(RemoteError::Gone) => {
-                    cs.items.remove(&uid);
-                    rep.removed_there += 1;
-                }
-                Err(RemoteError::Conflict) => {
-                    // Changed there: it comes back here on the next full listing.
-                    again = true;
-                    cs.items.remove(&uid);
-                    rep.fail(
-                        ErrorKind::Changed,
-                        format!("{uid}: changed on the server meanwhile; kept"),
-                    );
-                }
-                Err(e) => {
-                    again = true;
-                    rep.remote_error(&uid, &e);
-                }
+            Err(e) => {
+                *again = true;
+                rep.remote_error(&uid, &e);
             }
         }
     }
-    // The token moves on only when everything in this round is settled.
-    cs.token = if again {
-        None
-    } else {
-        changes.token.or(cs.token.take())
+    // Deleted here (in the trash, or moved to another calendar): deleted
+    // there. Never for an event this store could not show: a duplicate
+    // UID (a conflict) or a calendar with unreadable files.
+    let unsure = |uid: &str| {
+        store.is_conflict(&link.local, uid)
+            || store
+                .items
+                .iter()
+                .any(|i| i.event.uid == uid && i.cal == link.local)
     };
-    rep
+    let cal_dir = store.cal(&link.local).map(|c| c.dir.clone());
+    let unreadable = cal_dir.is_some_and(|d| store.problems.iter().any(|(f, _)| f.starts_with(&d)));
+    let gone_here: Vec<String> = cs
+        .items
+        .keys()
+        .filter(|u| !here.contains(*u))
+        .cloned()
+        .collect();
+    for uid in gone_here {
+        if unreadable || unsure(&uid) {
+            continue;
+        }
+        if hold.contains(&uid) {
+            *again = true;
+            continue;
+        }
+        let st = cs.items.get(&uid).cloned().unwrap_or_default();
+        match remote.delete(&link.remote, &st.href, Some(&st.etag)) {
+            Ok(()) | Err(RemoteError::Gone) => {
+                cs.items.remove(&uid);
+                rep.removed_there += 1;
+            }
+            Err(RemoteError::Conflict) => {
+                // Changed there: it comes back here on the next full listing.
+                *again = true;
+                cs.items.remove(&uid);
+                rep.fail(
+                    ErrorKind::Changed,
+                    format!("{uid}: changed on the server meanwhile; kept"),
+                );
+            }
+            Err(e) => {
+                *again = true;
+                rep.remote_error(&uid, &e);
+            }
+        }
+    }
 }
 
 /// Events moved here from one calendar of the account to another go as
@@ -894,6 +939,15 @@ mod tests {
     /// One account, the same event (one iCalUID) in two of its calendars,
     /// as Google does for an invitation: both come down with no error, and
     /// a change or deletion of one copy leaves the other alone.
+    fn local_of(acc: &Account, remote: &str) -> String {
+        acc.calendars
+            .iter()
+            .find(|l| l.remote == remote)
+            .unwrap()
+            .local
+            .clone()
+    }
+
     #[test]
     fn same_uid_in_two_calendars() {
         let base =
@@ -911,14 +965,7 @@ mod tests {
         assert_eq!((r.new_calendars, r.pulled), (2, 2));
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert_eq!(state.last_error, "");
-        let local = |acc: &Account, c: &str| {
-            acc.calendars
-                .iter()
-                .find(|l| l.remote == c)
-                .unwrap()
-                .local
-                .clone()
-        };
+        let local = local_of;
         let (home, work) = (local(&acc, "home"), local(&acc, "work"));
         assert_eq!(
             store.conflicts,

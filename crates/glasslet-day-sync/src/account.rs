@@ -137,6 +137,11 @@ impl Accounts {
         Accounts { list }
     }
 
+    /// Write the accounts to `config_day`.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or the file cannot be written.
     pub fn save(&self, config_day: &Path) -> std::io::Result<()> {
         let v = json!({
             "v": 1,
@@ -269,6 +274,11 @@ impl State {
         }
     }
 
+    /// Write one account's sync state under `state_day`.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or the file cannot be written.
     pub fn save(&self, state_day: &Path, account: &str) -> std::io::Result<()> {
         let cals: serde_json::Map<String, Value> = self
             .cals

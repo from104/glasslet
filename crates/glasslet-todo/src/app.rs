@@ -52,7 +52,6 @@ pub struct App {
     pub settings: Settings,
     pub win: WindowState,
     pub shared: glasslet_shell::shared::Shared,
-    pub config: PathBuf,
     pub config_root: PathBuf,
     pub clock_state: PathBuf,
     pub at: Where,
@@ -275,7 +274,7 @@ pub fn werr(e: &WriteError) -> String {
     }
 }
 
-pub fn look_into(g: Look<'_>) {
+pub fn look_into(g: &Look<'_>) {
     let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
@@ -283,7 +282,7 @@ pub fn look_into(g: Look<'_>) {
     g.set_system_contrast(crate::platform::look::high_contrast());
 }
 
-pub fn ui_words(g: UiTxt<'_>) {
+pub fn ui_words(g: &UiTxt<'_>) {
     g.set_close(t("Close").into());
     g.set_menu(t("Menu").into());
     g.set_minimize(t("Minimize").into());
@@ -300,7 +299,7 @@ pub fn ui_words(g: UiTxt<'_>) {
 
 pub fn words(app: &Shared) {
     let a = app.borrow();
-    ui_words(a.ui.global::<UiTxt>());
+    ui_words(&a.ui.global::<UiTxt>());
     a.ui.set_quick_example(t("Report tomorrow 3pm @work #weekly !").into());
     a.ui.set_weekdays(model(
         (0..7)

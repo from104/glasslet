@@ -137,11 +137,7 @@ pub fn rows_of<'a>(a: &'a App, list: &str) -> &'a [Built] {
     if current_list(a) == Some(list) {
         return &a.built;
     }
-    a.board
-        .built
-        .get(list)
-        .map(std::vec::Vec::as_slice)
-        .unwrap_or(&[])
+    a.board.built.get(list).map_or(&[], Vec::as_slice)
 }
 
 /// The board's columns placed: every row (a list is short), each list in

@@ -20,32 +20,8 @@ pub fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("glasslet-todo: key {k:?}");
     }
-    // V: arrows move the task, Enter or Esc end.
     if app.borrow().moving.is_some() {
-        match k {
-            "up" | "alt-up" => {
-                shift_order(app, -1);
-            }
-            "down" | "alt-down" => {
-                shift_order(app, 1);
-            }
-            "home" | "move-top" => {
-                shift_order(app, -100_000);
-            }
-            "end" | "move-bottom" => {
-                shift_order(app, 100_000);
-            }
-            "enter" | "v" => end_move(app),
-            // Esc: back where it was (§10.7).
-            "move-end" | "escape" => cancel_move(app),
-            // Help and settings still open (the move ends where it is).
-            "help" | "settings" => {
-                end_move(app);
-                return key(app, k);
-            }
-            _ => {}
-        }
-        return true;
+        return move_key(app, k);
     }
     match k {
         "look" => crate::platform::look::set_mode(crate::platform::look::next(
@@ -112,31 +88,62 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "move-bottom" => return shift_order(app, 100_000),
         "v" => return start_move(app),
         "g" => list_menu(app, "goto", vec![], None),
-        _ => {
-            // The rest act on the picked tasks.
-            let ids = targets(&app.borrow());
-            if ids.is_empty() {
-                return false;
-            }
-            match k {
-                // Google Tasks: Enter edits the title in its row (T1);
-                // E opens the details (as Day's E opens the sheet).
-                "enter" | "rename" => tree_ui::start_edit(app, &ids[0]),
-                "e" => open_detail(app, &ids[0]),
-                "indent" => tree_ui::indent(app, ids, true),
-                "outdent" => tree_ui::indent(app, ids, false),
-                "a" | "add-sub" => tree_ui::add_sub(app, &ids[0]),
-                "star-on" | "star-off" => set_star(app, ids, k == "star-on"),
-                "space" => check_targets(app),
-                "delete" => delete(app, ids),
-                "s" => star(app, ids),
-                "d" => dp_open(app, "due", ids),
-                "b" => remind_menu(app, ids, None),
-                "m" => list_menu(app, "move", ids, None),
-                "o" => row_menu(app, None),
-                _ => return false,
-            }
+        _ => return picked_key(app, k),
+    }
+    true
+}
+
+/// V: arrows move the task, Enter or Esc end.
+fn move_key(app: &Shared, k: &str) -> bool {
+    match k {
+        "up" | "alt-up" => {
+            shift_order(app, -1);
         }
+        "down" | "alt-down" => {
+            shift_order(app, 1);
+        }
+        "home" | "move-top" => {
+            shift_order(app, -100_000);
+        }
+        "end" | "move-bottom" => {
+            shift_order(app, 100_000);
+        }
+        "enter" | "v" => end_move(app),
+        // Esc: back where it was (§10.7).
+        "move-end" | "escape" => cancel_move(app),
+        // Help and settings still open (the move ends where it is).
+        "help" | "settings" => {
+            end_move(app);
+            return key(app, k);
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The keys that act on the picked tasks.
+fn picked_key(app: &Shared, k: &str) -> bool {
+    let ids = targets(&app.borrow());
+    if ids.is_empty() {
+        return false;
+    }
+    match k {
+        // Google Tasks: Enter edits the title in its row (T1);
+        // E opens the details (as Day's E opens the sheet).
+        "enter" | "rename" => tree_ui::start_edit(app, &ids[0]),
+        "e" => open_detail(app, &ids[0]),
+        "indent" => tree_ui::indent(app, &ids, true),
+        "outdent" => tree_ui::indent(app, &ids, false),
+        "a" | "add-sub" => tree_ui::add_sub(app, &ids[0]),
+        "star-on" | "star-off" => set_star(app, &ids, k == "star-on"),
+        "space" => check_targets(app),
+        "delete" => delete(app, &ids),
+        "s" => star(app, &ids),
+        "d" => dp_open(app, "due", ids),
+        "b" => remind_menu(app, &ids, None),
+        "m" => list_menu(app, "move", ids, None),
+        "o" => row_menu(app, None),
+        _ => return false,
     }
     true
 }
@@ -164,7 +171,7 @@ pub fn row_act(app: &Shared, act: &str, id: &str) {
         "due" | "star" if !is_task_row(&app.borrow(), id) => {}
         "due" => dp_open(app, "due", vec![id.to_string()]),
         "rename" if is_task_row(&app.borrow(), id) => tree_ui::start_edit(app, id),
-        "star" => star(app, vec![id.to_string()]),
+        "star" => star(app, &[id.to_string()]),
         "aside" => {
             let r = app.borrow_mut().store.put_aside(std::path::Path::new(id));
             match r {

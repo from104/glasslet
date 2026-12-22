@@ -95,7 +95,7 @@ pub fn dp_pick(app: &Shared, d: Option<Date>) {
         a.ui.set_dp_open(false);
         a.targets.clone()
     };
-    set_due(app, ids, d);
+    set_due(app, &ids, d);
     refocus(app);
 }
 
@@ -155,7 +155,7 @@ pub fn tk_key(app: &Shared, k: &str) {
                 }
                 "remind" => {
                     if let Some((h, m)) = hm {
-                        set_remind(app, ids, &format!("0d@{h:02}:{m:02}"));
+                        set_remind(app, &ids, &format!("0d@{h:02}:{m:02}"));
                     }
                 }
                 _ => {}

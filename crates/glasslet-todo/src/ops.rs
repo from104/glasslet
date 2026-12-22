@@ -25,7 +25,6 @@ pub enum Op {
     Order(String, Place),
     /// A new parent (`None`: top level) and a place among the new siblings.
     Parent(String, Option<String>, Place),
-    ListAdd(String),
     ListRemove(String),
     ListRestore(String),
     ListName(String, String),
@@ -74,7 +73,6 @@ fn run(store: &mut Store, op: &Op, now: i64) -> Result<(), WriteError> {
         Op::Move(id, l) => store.move_to(id, l, now),
         Op::Order(id, p) => store.reorder(id, p.clone(), now),
         Op::Parent(id, p, at) => store.set_parent(id, p.as_deref(), at.clone(), now),
-        Op::ListAdd(name) => store.list_add(name, None, now).map(|_| ()),
         Op::ListRemove(l) => store.list_remove(l, now).map(|_| ()),
         Op::ListRestore(l) => store.list_restore(l, now),
         Op::ListName(l, n) => store.list_rename(l, n, now),
@@ -231,7 +229,7 @@ fn inverse(store: &Store, op: &Op, batch: &std::collections::BTreeSet<String>) -
 
 fn inverse_one(store: &Store, op: &Op) -> Option<Op> {
     Some(match op {
-        Op::Create { .. } | Op::ListAdd(_) => return None,
+        Op::Create { .. } => return None,
         Op::Done(id, d) => Op::Undone(id.clone(), *d),
         Op::Undone(id, d) => Op::Done(id.clone(), *d),
         Op::Delete(id) => Op::Restore(id.clone()),
@@ -510,10 +508,10 @@ mod undo_tests {
         .unwrap()
     }
     /// One step as `apply_r` runs it, then its undo as `run_step` does.
-    fn step_and_undo(s: &mut Store, ops: Vec<Op>) {
+    fn step_and_undo(s: &mut Store, ops: &[Op]) {
         let batch = ops.iter().map(|op| op_id(op).to_string()).collect();
         let mut undo = Vec::new();
-        for op in &ops {
+        for op in ops {
             let inv = run_undoable(s, op, NOW, &batch).unwrap();
             undo.splice(0..0, inv);
         }
@@ -528,7 +526,7 @@ mod undo_tests {
         let p = add(&mut s, "p", None);
         let c1 = add(&mut s, "c1", Some(&p));
         let c2 = add(&mut s, "c2", Some(&p));
-        step_and_undo(&mut s, vec![Op::Delete(p.clone())]);
+        step_and_undo(&mut s, &[Op::Delete(p.clone())]);
         for c in [&c1, &c2] {
             assert_eq!(
                 s.parent_of(c).as_deref(),
@@ -537,13 +535,13 @@ mod undo_tests {
             );
         }
         assert!(s.trash.is_empty());
-        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
         for id in [&p, &c1, &c2] {
             assert!(!s.get(id).unwrap().done, "{id} open again");
         }
         // Reopening a subtask reopened its parent; undo finishes both again.
         s.done(&p, Expect::Any, NOW).unwrap();
-        step_and_undo(&mut s, vec![Op::Undone(c1.clone(), None)]);
+        step_and_undo(&mut s, &[Op::Undone(c1.clone(), None)]);
         assert!(s.get(&p).unwrap().done && s.get(&c1).unwrap().done);
         s.undone(&p, Expect::Any, NOW).unwrap();
         for c in [&c1, &c2] {
@@ -551,7 +549,7 @@ mod undo_tests {
         }
         // A subtask finished before stays finished.
         s.done(&c2, Expect::Any, NOW).unwrap();
-        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
         assert!(!s.get(&c1).unwrap().done && s.get(&c2).unwrap().done);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -580,7 +578,7 @@ mod undo_tests {
             ..NewTask::default()
         };
         let c = s.create(None, new, NOW).unwrap();
-        step_and_undo(&mut s, vec![Op::Done(p.clone(), None)]);
+        step_and_undo(&mut s, &[Op::Done(p.clone(), None)]);
         assert!(!s.get(&p).unwrap().done);
         assert_eq!(s.get(&c).unwrap().due, due, "the repeat is back at its due");
         let _ = std::fs::remove_dir_all(dir);
@@ -602,7 +600,7 @@ mod undo_tests {
         s.done(&p, Expect::Any, NOW).unwrap();
         step_and_undo(
             &mut s,
-            vec![Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)],
+            &[Op::Undone(p.clone(), None), Op::Undone(c.clone(), None)],
         );
         assert!(s.get(&p).unwrap().done && s.get(&c).unwrap().done);
         let _ = std::fs::remove_dir_all(dir);
@@ -616,7 +614,7 @@ mod undo_tests {
         let c1 = add(&mut s, "c1", Some(&p));
         let c2 = add(&mut s, "c2", Some(&p));
         let c3 = add(&mut s, "c3", Some(&p));
-        step_and_undo(&mut s, vec![Op::Move(c2.clone(), other.clone())]);
+        step_and_undo(&mut s, &[Op::Move(c2.clone(), other.clone())]);
         assert_eq!(
             s.list_of(&c2).unwrap().id,
             glasslet_todo_core::store::DEFAULT_LIST
@@ -625,7 +623,7 @@ mod undo_tests {
         // Two moved in one step come back in place too.
         step_and_undo(
             &mut s,
-            vec![
+            &[
                 Op::Move(c1.clone(), other.clone()),
                 Op::Move(c2.clone(), other.clone()),
             ],

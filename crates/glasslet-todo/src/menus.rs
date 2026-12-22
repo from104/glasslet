@@ -163,7 +163,7 @@ pub fn list_menu(app: &Shared, kind: &str, ids: Vec<String>, at: Option<(f32, f3
     show_popup(app, kind, "", items, at);
 }
 
-pub fn remind_menu(app: &Shared, ids: Vec<String>, at: Option<(f32, f32)>) {
+pub fn remind_menu(app: &Shared, ids: &[String], at: Option<(f32, f32)>) {
     // Only tasks with a due can ring; minute offsets only when every one has a time
     // (a date-only due starts at 00:00, so −10 min would ring the night before).
     let (ids, timed): (Vec<String>, bool) = {
@@ -228,26 +228,26 @@ pub fn popup_chose(app: &Shared, choice: &str) {
         "row" => match choice {
             "check" => check_targets(app),
             "due" => dp_open(app, "due", ids),
-            "remind" => remind_menu(app, ids, None),
-            "star" => star(app, ids),
+            "remind" => remind_menu(app, &ids, None),
+            "star" => star(app, &ids),
             "move" => list_menu(app, "move", ids, None),
             "open" => open_detail(app, &pid),
             "rename" => tree_ui::start_edit(app, &pid),
             "sub" => tree_ui::add_sub(app, &pid),
-            "indent" => tree_ui::indent(app, ids, true),
-            "outdent" => tree_ui::indent(app, ids, false),
+            "indent" => tree_ui::indent(app, &ids, true),
+            "outdent" => tree_ui::indent(app, &ids, false),
             "top" => reorder_to(app, ids, true),
             "bottom" => reorder_to(app, ids, false),
-            "delete" => delete(app, ids),
+            "delete" => delete(app, &ids),
             _ => {}
         },
-        "move" => move_to_list(app, ids, choice),
+        "move" => move_to_list(app, &ids, choice),
         "goto" => go(app, Where::List(choice.to_string())),
         "remind" => match choice {
             "custom" => tk_open(app, "remind", ids, t("Remind at (on the due day)")),
-            "off" => set_remind(app, ids, ""),
+            "off" => set_remind(app, &ids, ""),
             "start-clock" => start_clock(app),
-            r => set_remind(app, ids, r),
+            r => set_remind(app, &ids, r),
         },
         "side" => side_chose(app, &pid, choice),
         "sort" => {

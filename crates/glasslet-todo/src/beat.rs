@@ -78,7 +78,7 @@ fn absorb_settings(app: &Shared) {
         if old.lang != a.settings.lang {
             let l = crate::i18n::set_lang(&a.settings.lang);
             let _ = slint::select_bundled_translation(l);
-            ui_words(a.ui.global::<UiTxt>());
+            ui_words(&a.ui.global::<UiTxt>());
         }
         if old.motion != a.settings.motion {
             a.ui.set_motion(a.settings.motion);

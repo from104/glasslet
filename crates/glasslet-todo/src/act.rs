@@ -171,7 +171,7 @@ pub fn check_targets(app: &Shared) {
     view::fill_detail(app);
 }
 
-pub fn delete(app: &Shared, ids: Vec<String>) {
+pub fn delete(app: &Shared, ids: &[String]) {
     // A subtask whose parent goes too goes with it (the cascade): no
     // second delete that finds it gone (agy review #8).
     let ids: Vec<String> = {
@@ -228,7 +228,7 @@ pub fn delete(app: &Shared, ids: Vec<String>) {
     }
 }
 
-pub fn set_star(app: &Shared, ids: Vec<String>, on: bool) {
+pub fn set_star(app: &Shared, ids: &[String], on: bool) {
     let ops: Vec<Op> = {
         let a = app.borrow();
         ids.iter()
@@ -251,7 +251,7 @@ pub fn set_star(app: &Shared, ids: Vec<String>, on: bool) {
     view::fill_detail(app);
 }
 
-pub fn star(app: &Shared, ids: Vec<String>) {
+pub fn star(app: &Shared, ids: &[String]) {
     let ops: Vec<Op> = {
         let a = app.borrow();
         let on = ids
@@ -274,7 +274,7 @@ pub fn star(app: &Shared, ids: Vec<String>) {
     view::fill_detail(app);
 }
 
-pub fn move_to_list(app: &Shared, ids: Vec<String>, list: &str) {
+pub fn move_to_list(app: &Shared, ids: &[String], list: &str) {
     let ops: Vec<Op> = {
         let a = app.borrow();
         // A subtask whose parent moves too goes along with it, still its
@@ -305,7 +305,7 @@ pub fn move_to_list(app: &Shared, ids: Vec<String>, list: &str) {
     view::fill_detail(app);
 }
 
-pub fn set_due(app: &Shared, ids: Vec<String>, date: Option<Date>) {
+pub fn set_due(app: &Shared, ids: &[String], date: Option<Date>) {
     let ops: Vec<Op> = {
         let a = app.borrow();
         ids.iter()
@@ -373,7 +373,7 @@ pub fn set_time(app: &Shared, id: &str, time: Option<(u8, u8)>) {
     view::fill_detail(app);
 }
 
-pub fn set_remind(app: &Shared, ids: Vec<String>, r: &str) {
+pub fn set_remind(app: &Shared, ids: &[String], r: &str) {
     let ops: Vec<Op> = ids
         .iter()
         .map(|i| {

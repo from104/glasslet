@@ -154,7 +154,7 @@ pub fn detail_act(app: &Shared, act: &str) {
             flush_detail(app);
             view::fill_detail(app);
         }
-        "star" => star(app, vec![id]),
+        "star" => star(app, &[id]),
         "check" => check(app, &id),
         "due" => dp_open(app, "due", vec![id]),
         "time" => {
@@ -167,9 +167,9 @@ pub fn detail_act(app: &Shared, act: &str) {
                 tk_open(app, "time", vec![id], t("Due time (empty = all day)"));
             }
         }
-        "remind" => remind_menu(app, vec![id], None),
+        "remind" => remind_menu(app, &[id], None),
         "list" => list_menu(app, "move", vec![id], None),
-        "delete" => delete(app, vec![id]),
+        "delete" => delete(app, &[id]),
         // A phone's detail: a new subtask under this one, typed in its row.
         // Not while the detail stays (its write is asked about), and the
         // new row is drawn in the list, not in search results (agy Todo #10).

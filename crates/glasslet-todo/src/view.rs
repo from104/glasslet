@@ -62,118 +62,127 @@ pub fn empty_text(app: &App) -> String {
     }
 }
 
+/// The ticked boxes, the list shown and the panel hold to lists and tasks
+/// that still exist.
+fn settle_focus(a: &mut App) {
+    // One box stays ticked, and only boxes of lists that exist (§25.3).
+    let order: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
+    let keep = match &a.at {
+        Where::List(l) => Some(l.clone()),
+        Where::View(_) => None,
+    };
+    let before = a.hidden.len();
+    glasslet_todo_core::ticks::repair(&order, &mut a.hidden, keep.as_deref());
+    let mut moved = a.hidden.len() != before;
+    match a.at.clone() {
+        // The list shown went (trash, undo of its making, removed
+        // outside): its neighbour on the board takes the focus.
+        Where::List(l) if a.store.list(&l).is_none() => {
+            let place = a.at_place;
+            let next = glasslet_todo_core::ticks::focus_after(&order, &a.hidden, &l, place)
+                .or_else(|| order.first().cloned());
+            a.at = match next {
+                Some(n) => Where::List(n),
+                None => Where::View(a.filter),
+            };
+            a.cursor = None;
+            a.sel.clear();
+            moved = true;
+        }
+        // No list yet (a first run) and now one: show it.
+        Where::View(_) if !order.is_empty() => {
+            let first = order
+                .iter()
+                .find(|o| !a.hidden.contains(o))
+                .unwrap_or(&order[0])
+                .clone();
+            a.at = Where::List(first);
+            moved = true;
+        }
+        _ => {}
+    }
+    if let Where::List(l) = &a.at {
+        a.at_place = order.iter().position(|o| o == l).unwrap_or(0);
+    }
+    if moved {
+        a.save_view();
+    }
+    // The task in the panel went: no ghost panel whose buttons all fail.
+    if a.detail
+        .as_deref()
+        .is_some_and(|d| a.store.get(d).is_none())
+    {
+        a.detail = None;
+        a.detail_dirty.clear();
+        a.detail_timer.stop();
+        a.ui.set_detail_open(false);
+        a.ui.invoke_focus_keys();
+    }
+}
+
+/// The cursor, selection and anchor hold to the rows of `built`. False when
+/// the row being edited is not among them.
+fn keep_picked(a: &mut App, built: &[Built]) -> bool {
+    // The cursor and selection only hold tasks still shown.
+    let ids: std::collections::HashSet<&str> =
+        built.iter().filter_map(|b| b.task.as_deref()).collect();
+    // A cursor whose row went (done, deleted, moved) goes to the row now at its place.
+    let lost = a.cursor.as_deref().is_some_and(|c| !ids.contains(c));
+    if lost {
+        let old: Vec<&str> = a
+            .built
+            .iter()
+            .filter(|b| b.row.kind == 0)
+            .filter_map(|b| b.task.as_deref())
+            .collect();
+        let i = a
+            .cursor
+            .as_deref()
+            .and_then(|c| old.iter().position(|x| *x == c))
+            .unwrap_or(0);
+        let new: Vec<&str> = built
+            .iter()
+            .filter(|b| b.row.kind == 0)
+            .filter_map(|b| b.task.as_deref())
+            .collect();
+        let next = new
+            .get(i)
+            .or(new.last())
+            .map(std::string::ToString::to_string);
+        a.sel.clear();
+        if let Some(n) = &next {
+            a.sel.insert(n.clone());
+        }
+        a.cursor = next;
+    }
+    let keep: Vec<String> = a
+        .sel
+        .iter()
+        .filter(|s| ids.contains(s.as_str()))
+        .cloned()
+        .collect();
+    a.sel = keep.into_iter().collect();
+    if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {
+        a.cursor = None;
+    }
+    // Shift+↑↓ extends from the anchor: one that went is the cursor now.
+    if a.anchor.as_deref().is_some_and(|c| !ids.contains(c)) {
+        let c = a.cursor.clone();
+        a.anchor = c;
+    }
+    // The row being edited is not drawn any more (done, moved, filtered
+    // out): its edit ends with what was typed, not left open with no
+    // field (agy 2차 #9). flush_inline refreshes again with no edit.
+    a.edit.as_deref().is_none_or(|e| ids.contains(e))
+}
+
 /// The rows again from the store, then placed.
 pub fn refresh(app: &Shared) {
-    {
-        let mut a = app.borrow_mut();
-        // One box stays ticked, and only boxes of lists that exist (§25.3).
-        let order: Vec<String> = a.store.lists.iter().map(|e| e.list.id.clone()).collect();
-        let keep = match &a.at {
-            Where::List(l) => Some(l.clone()),
-            Where::View(_) => None,
-        };
-        let before = a.hidden.len();
-        glasslet_todo_core::ticks::repair(&order, &mut a.hidden, keep.as_deref());
-        let mut moved = a.hidden.len() != before;
-        match a.at.clone() {
-            // The list shown went (trash, undo of its making, removed
-            // outside): its neighbour on the board takes the focus.
-            Where::List(l) if a.store.list(&l).is_none() => {
-                let place = a.at_place;
-                let next = glasslet_todo_core::ticks::focus_after(&order, &a.hidden, &l, place)
-                    .or_else(|| order.first().cloned());
-                a.at = match next {
-                    Some(n) => Where::List(n),
-                    None => Where::View(a.filter),
-                };
-                a.cursor = None;
-                a.sel.clear();
-                moved = true;
-            }
-            // No list yet (a first run) and now one: show it.
-            Where::View(_) if !order.is_empty() => {
-                let first = order
-                    .iter()
-                    .find(|o| !a.hidden.contains(o))
-                    .unwrap_or(&order[0])
-                    .clone();
-                a.at = Where::List(first);
-                moved = true;
-            }
-            _ => {}
-        }
-        if let Where::List(l) = &a.at {
-            a.at_place = order.iter().position(|o| o == l).unwrap_or(0);
-        }
-        if moved {
-            a.save_view();
-        }
-        // The task in the panel went: no ghost panel whose buttons all fail.
-        if a.detail
-            .as_deref()
-            .is_some_and(|d| a.store.get(d).is_none())
-        {
-            a.detail = None;
-            a.detail_dirty.clear();
-            a.detail_timer.stop();
-            a.ui.set_detail_open(false);
-            a.ui.invoke_focus_keys();
-        }
-    }
+    settle_focus(&mut app.borrow_mut());
     let built = build(&mut app.borrow_mut());
     {
         let mut a = app.borrow_mut();
-        // The cursor and selection only hold tasks still shown.
-        let ids: std::collections::HashSet<&str> =
-            built.iter().filter_map(|b| b.task.as_deref()).collect();
-        // A cursor whose row went (done, deleted, moved) goes to the row now at its place.
-        let lost = a.cursor.as_deref().is_some_and(|c| !ids.contains(c));
-        if lost {
-            let old: Vec<&str> = a
-                .built
-                .iter()
-                .filter(|b| b.row.kind == 0)
-                .filter_map(|b| b.task.as_deref())
-                .collect();
-            let i = a
-                .cursor
-                .as_deref()
-                .and_then(|c| old.iter().position(|x| *x == c))
-                .unwrap_or(0);
-            let new: Vec<&str> = built
-                .iter()
-                .filter(|b| b.row.kind == 0)
-                .filter_map(|b| b.task.as_deref())
-                .collect();
-            let next = new
-                .get(i)
-                .or(new.last())
-                .map(std::string::ToString::to_string);
-            a.sel.clear();
-            if let Some(n) = &next {
-                a.sel.insert(n.clone());
-            }
-            a.cursor = next;
-        }
-        let keep: Vec<String> = a
-            .sel
-            .iter()
-            .filter(|s| ids.contains(s.as_str()))
-            .cloned()
-            .collect();
-        a.sel = keep.into_iter().collect();
-        if a.cursor.as_deref().is_some_and(|c| !ids.contains(c)) {
-            a.cursor = None;
-        }
-        // Shift+↑↓ extends from the anchor: one that went is the cursor now.
-        if a.anchor.as_deref().is_some_and(|c| !ids.contains(c)) {
-            a.anchor = a.cursor.clone();
-        }
-        // The row being edited is not drawn any more (done, moved, filtered
-        // out): its edit ends with what was typed, not left open with no
-        // field (agy 2차 #9). flush_inline refreshes again with no edit.
-        let gone = a.edit.as_deref().is_some_and(|e| !ids.contains(e));
-        if gone {
+        if !keep_picked(&mut a, &built) {
             drop(a);
             crate::tree_ui::flush_inline(app);
             return;

@@ -99,11 +99,6 @@ impl Settings {
             .map(|t| Settings::parse(&t))
             .unwrap_or_default()
     }
-
-    pub fn save(&self, dir: &Path) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = glasslet_shell::paths::write_atomic(&dir.join("settings.json"), &self.to_text());
-    }
 }
 
 /// The window on this device: place, size, tint, opacity, always on top.

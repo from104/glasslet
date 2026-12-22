@@ -51,35 +51,36 @@ pub mod native {
 /// is closed (MOBILE-DESIGN §4.2; on a desktop Clock rings them from
 /// `reminders/todo.json`). Cheap to call often: an unchanged list is not
 /// sent again.
-#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+#[cfg(target_os = "android")]
 pub fn post_reminders(store: &glasslet_todo_core::Store, now: i64) {
-    #[cfg(target_os = "android")]
-    {
-        use glasslet_mobile_shell::reminders::{Action, GRACE_MS, MAX, Reminder, schedule};
-        // Just-due ones stay a while: an alarm Android delays must still
-        // find its text, and is not taken back (agy Todo #1).
-        let after = now - GRACE_MS;
-        let list: Vec<Reminder> = glasslet_todo_core::reminders::items(store, after, &[])
-            .into_iter()
-            .filter_map(|it| {
-                let at = it.at_ms().filter(|at| *at > after)?;
-                Some(Reminder {
-                    id: it.id,
-                    at_ms: at,
-                    title: it.title,
-                    body: it.note,
-                    payload: it.open.map(|o| o.id).unwrap_or_default(),
-                })
+    use glasslet_mobile_shell::reminders::{Action, GRACE_MS, MAX, Reminder, schedule};
+    // Just-due ones stay a while: an alarm Android delays must still
+    // find its text, and is not taken back (agy Todo #1).
+    let after = now - GRACE_MS;
+    let list: Vec<Reminder> = glasslet_todo_core::reminders::items(store, after, &[])
+        .into_iter()
+        .filter_map(|it| {
+            let at = it.at_ms().filter(|at| *at > after)?;
+            Some(Reminder {
+                id: it.id,
+                at_ms: at,
+                title: it.title,
+                body: it.note,
+                payload: it.open.map(|o| o.id).unwrap_or_default(),
             })
-            .take(MAX)
-            .collect();
-        let done = Action {
-            id: "done".into(),
-            label: crate::i18n::t("Done").into(),
-        };
-        schedule("todo", crate::i18n::t("Task reminders"), &list, Some(&done));
-    }
+        })
+        .take(MAX)
+        .collect();
+    let done = Action {
+        id: "done".into(),
+        label: crate::i18n::t("Done").into(),
+    };
+    schedule("todo", crate::i18n::t("Task reminders"), &list, Some(&done));
 }
+
+/// A desktop posts none: Clock rings them.
+#[cfg(not(target_os = "android"))]
+pub fn post_reminders(_store: &glasslet_todo_core::Store, _now: i64) {}
 
 /// Phone: taps ("open") and Done presses ("done") on reminder notices since
 /// the last call, with the task occurrence (`<id>@<due>`). None on a desktop.

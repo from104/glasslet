@@ -1,5 +1,7 @@
 //! The rows of what the window shows, built from the core's views.
 
+use std::fmt::Write as _;
+
 use glasslet_cal_core::Date;
 use glasslet_num::{to_f32, to_int};
 use glasslet_todo_core::{At, Head, Row, Sort, Task, View};
@@ -53,9 +55,8 @@ pub fn height(kind: i32) -> f32 {
     match (kind, crate::platform::MOBILE) {
         (1, false) => 30.0,
         (2, false) => 34.0,
-        (4, false) => 40.0,
+        (1, true) | (4, false) => 40.0,
         (_, false) => 46.0,
-        (1, true) => 40.0,
         (2, true) => 48.0,
         (4, true) => 52.0,
         (_, true) => 60.0,
@@ -103,23 +104,28 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         .join(" ");
     let mut spoken = t0.title.clone();
     if !sub.is_empty() {
-        spoken += &format!(", {} {sub}", t("due"));
+        let _ = write!(spoken, ", {} {sub}", t("due"));
     }
     if overdue {
-        spoken += &format!(", {}", t("overdue"));
+        let _ = write!(spoken, ", {}", t("overdue"));
     }
     if t0.star {
-        spoken += &format!(", {}", t("starred"));
+        let _ = write!(spoken, ", {}", t("starred"));
     }
-    spoken += &format!(", {}", if t0.done { t("done") } else { t("not done") });
+    let _ = write!(
+        spoken,
+        ", {}",
+        if t0.done { t("done") } else { t("not done") }
+    );
     let remind = t0.remind.is_some() && !t0.done;
     // What the row shows under the title, said too: a screen reader user
     // does not see the steps, the list or the tags (the texts are hidden).
     if remind {
-        spoken += &format!(", {}", t("reminder"));
+        let _ = write!(spoken, ", {}", t("reminder"));
     }
     if all > 0 {
-        spoken += &format!(
+        let _ = write!(
+            spoken,
             ", {}",
             tf(
                 "Steps {} of {} done",
@@ -128,10 +134,10 @@ pub fn task_row(app: &App, li: usize, t0: &Task, today: Date, now: i64) -> Built
         );
     }
     if show_list {
-        spoken += &format!(", {}", list.name);
+        let _ = write!(spoken, ", {}", list.name);
     }
     if !tags.is_empty() {
-        spoken += &format!(", {tags}");
+        let _ = write!(spoken, ", {tags}");
     }
     let meta = remind || !steps.is_empty() || !tags.is_empty() || show_list;
     let h = task_height(notes.len(), meta, !chip.is_empty());
@@ -204,14 +210,10 @@ pub fn conflict_name(app: &App, list: Option<&str>, file: &std::path::Path) -> S
     )
 }
 
-/// Every row of what the window shows now (before lingering rows).
-pub fn build(app: &mut App) -> Vec<Built> {
-    let now = crate::app::now_ms();
-    let today = today(app);
-    let mut out: Vec<Built> = Vec::new();
-    // Conflict copies: a notice until the user puts them aside (§13.3).
-    let notices: Vec<(String, String)> = app
-        .store
+/// Conflict copies: `(file, words)` for a notice until the user puts them
+/// aside (§13.3).
+fn notices(app: &App) -> Vec<(String, String)> {
+    app.store
         .conflicts
         .iter()
         .filter(|c| match (&app.at, &c.list) {
@@ -229,7 +231,15 @@ pub fn build(app: &mut App) -> Vec<Built> {
                 ),
             )
         })
-        .collect();
+        .collect()
+}
+
+/// Every row of what the window shows now (before lingering rows).
+pub fn build(app: &mut App) -> Vec<Built> {
+    let now = crate::app::now_ms();
+    let today = today(app);
+    let mut out: Vec<Built> = Vec::new();
+    let notices = notices(app);
     // The board filters its columns (filters and lists at once, §24.3).
     app.filter_ids = filter_ids(app, now);
     if let Some(q) = app.search.clone().filter(|_| !board_filters(app)) {
@@ -255,49 +265,56 @@ pub fn build(app: &mut App) -> Vec<Built> {
         out.push(plain(4, &file, &text));
     }
     match app.at.clone() {
-        Where::View(v) => {
-            if v == View::Done {
-                app.store.load_done();
-            }
-            let groups = app.store.view(v, now, app.shared.week_start);
-            for mut g in groups {
-                // Every view leaves out the unticked lists (side bar boxes).
-                g.rows
-                    .retain(|r| !app.hidden.contains(&app.store.lists[r.list].list.id));
-                if g.rows.is_empty() {
-                    continue;
-                }
-                let mut h = plain(
-                    1,
-                    &format!("h:{:?}", g.head),
-                    &head_text(app, &g.head, today),
-                );
-                h.row.overdue = g.head == Head::Overdue;
-                out.push(h);
-                // The all view shows subtasks under their parents (hand order).
-                let rows: Vec<(Row, bool)> = if v == View::All {
-                    app.store
-                        .tree(&g.rows, Sort::Mine)
-                        .into_iter()
-                        .map(|x| (x.row, x.sub))
-                        .collect()
-                } else {
-                    g.rows.iter().map(|r| (*r, false)).collect()
-                };
-                for (r, sub) in rows {
-                    if let Some(mut b) = row_built(app, r, today, now) {
-                        b.row.indent = sub;
-                        out.push(b);
-                    }
-                }
-            }
-        }
+        Where::View(v) => view_built(app, v, today, now, &mut out),
         Where::List(id) => list_built(app, &id, today, now, &mut out),
     }
     crate::tree_ui::put_draft(app, &mut out);
-    // A task just finished stays where it was for a moment (§6).
-    let lingers = app.linger.clone();
-    for l in lingers {
+    put_lingers(app, today, now, &mut out);
+    out
+}
+
+/// A view's rows, under its headings.
+fn view_built(app: &mut App, v: View, today: Date, now: i64, out: &mut Vec<Built>) {
+    if v == View::Done {
+        app.store.load_done();
+    }
+    let groups = app.store.view(v, now, app.shared.week_start);
+    for mut g in groups {
+        // Every view leaves out the unticked lists (side bar boxes).
+        g.rows
+            .retain(|r| !app.hidden.contains(&app.store.lists[r.list].list.id));
+        if g.rows.is_empty() {
+            continue;
+        }
+        let mut h = plain(
+            1,
+            &format!("h:{:?}", g.head),
+            &head_text(app, &g.head, today),
+        );
+        h.row.overdue = g.head == Head::Overdue;
+        out.push(h);
+        // The all view shows subtasks under their parents (hand order).
+        let rows: Vec<(Row, bool)> = if v == View::All {
+            app.store
+                .tree(&g.rows, Sort::Mine)
+                .into_iter()
+                .map(|x| (x.row, x.sub))
+                .collect()
+        } else {
+            g.rows.iter().map(|r| (*r, false)).collect()
+        };
+        for (r, sub) in rows {
+            if let Some(mut b) = row_built(app, r, today, now) {
+                b.row.indent = sub;
+                out.push(b);
+            }
+        }
+    }
+}
+
+/// A task just finished stays where it was for a moment (§6).
+fn put_lingers(app: &App, today: Date, now: i64, out: &mut Vec<Built>) {
+    for l in &app.linger {
         let shown = out
             .iter()
             .position(|b| b.task.as_deref() == Some(l.id.as_str()));
@@ -319,7 +336,6 @@ pub fn build(app: &mut App) -> Vec<Built> {
             out.insert(at, b);
         }
     }
-    out
 }
 
 /// A list's rows: its open tasks as a tree, then the finished group (the

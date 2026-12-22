@@ -467,16 +467,12 @@ pub fn load_presets(p: &Paths) -> Vec<i64> {
         .unwrap_or_else(|| DEFAULT_PRESETS.to_vec())
 }
 
-/// Writes the timer presets.
-///
-/// # Errors
-///
-/// When the presets file cannot be written.
-pub fn save_presets(p: &Paths, presets: &[i64]) -> std::io::Result<()> {
-    glasslet_shell::paths::write_atomic(
-        &p.presets(),
-        &(json!({"v": 1, "presets": presets}).to_string() + "\n"),
-    )
+/// Writes the timer presets, on the writing thread.
+pub fn save_presets(p: &Paths, presets: &[i64]) {
+    glasslet_shell::later::write(
+        p.presets(),
+        json!({"v": 1, "presets": presets}).to_string() + "\n",
+    );
 }
 
 /// The holidays: built in, with the user's `holidays.json` on top. A bad
@@ -509,16 +505,12 @@ pub fn load_cities(p: &Paths) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Writes the world clock cities.
-///
-/// # Errors
-///
-/// When the cities file cannot be written.
-pub fn save_cities(p: &Paths, zones: &[String]) -> std::io::Result<()> {
-    glasslet_shell::paths::write_atomic(
-        &p.cities(),
-        &(json!({"v": 1, "zones": zones}).to_string() + "\n"),
-    )
+/// Writes the world clock cities, on the writing thread.
+pub fn save_cities(p: &Paths, zones: &[String]) {
+    glasslet_shell::later::write(
+        p.cities(),
+        json!({"v": 1, "zones": zones}).to_string() + "\n",
+    );
 }
 
 #[cfg(test)]

@@ -85,6 +85,7 @@ pub fn finish() {
 pub fn on_leave(f: impl Fn() + 'static) {
     i_slint_core::window::glasslet_on_deactivated(move || {
         f();
+        glasslet_shell::later::flush();
         reminders::forget();
     });
 }

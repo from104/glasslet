@@ -1,6 +1,6 @@
 //! Saving memos and remembering window places.
 
-use crate::app::{MonitorPlace, Pos, Shared, Size};
+use crate::app::{App, MonitorPlace, Pos, SAVE_AFTER, Shared, Size};
 use crate::lock::win_title;
 use crate::platform;
 use glasslet_memo_core::i18n::t;
@@ -8,7 +8,94 @@ use glasslet_memo_core::prefs::Geometry;
 use slint::ComponentHandle;
 use std::time::{Duration, Instant};
 
-/// Save a window's memo if it changed (autosave: the file keeps its name).
+/// The pause in typing came (every tick, `due`: the windows to save): one
+/// memo is written on the writing thread, so a busy disk never holds up the
+/// typing. The window stays dirty until the text is on the disk. Whatever
+/// else saves, moves, locks or closes a memo waits for the write first.
+pub fn autosave(app: &Shared, due: &[usize]) {
+    if take_saved(app, false) {
+        return;
+    }
+    let Some(i) = due.iter().copied().find(|&i| {
+        let w = &app.borrow().wins[i];
+        w.dirty && !w.held && w.deleted.is_none() && w.edited_at.elapsed() >= SAVE_AFTER
+    }) else {
+        return;
+    };
+    let mut a = app.borrow_mut();
+    let path = a.wins[i].path.clone();
+    let text = a.wins[i].ui.get_source().to_string();
+    if a.store.get(&path).is_none() {
+        drop(a);
+        save_win(app, i);
+        return;
+    }
+    match a.store.write_later(&path, &text) {
+        Ok(()) => a.saving = text,
+        Err(e) => saved(&mut a, i, &text, &Err(e)),
+    }
+}
+
+/// The keyboard left the window, which stays: its autosave comes now. Behind
+/// another one still running, at a next tick.
+pub fn save_on_leave(app: &Shared, i: usize) {
+    if let Some(past) = Instant::now().checked_sub(SAVE_AFTER)
+        && !app.borrow().wins[i].failed
+    {
+        app.borrow_mut().wins[i].edited_at = past;
+    }
+    autosave(app, &[i]);
+}
+
+/// Take in the autosave that ended (`wait`: once it did). True while it runs.
+fn take_saved(app: &Shared, wait: bool) -> bool {
+    let mut a = app.borrow_mut();
+    if wait {
+        a.store.settle();
+    }
+    let Some((path, wrote)) = a.store.saved() else {
+        return a.store.saving();
+    };
+    let text = std::mem::take(&mut a.saving);
+    if let Some(i) = a.win_of(&path) {
+        saved(&mut a, i, &text, &wrote);
+    }
+    false
+}
+
+/// What came of writing a window's `text`.
+fn saved(a: &mut App, i: usize, text: &str, wrote: &std::io::Result<bool>) {
+    let ui = a.wins[i].ui.clone_strong();
+    match wrote {
+        Ok(true) => {}
+        Ok(false) => {
+            a.wins[i].held = true;
+            ui.set_outside_change(true);
+            return;
+        }
+        Err(_) => {
+            a.wins[i].edited_at = Instant::now() + Duration::from_secs(3);
+            if !a.wins[i].failed {
+                a.wins[i].failed = true;
+                ui.set_notice(t("Could not save. Trying again…").into());
+                a.toast(t("Could not save the memo."), 1, "");
+            }
+            return;
+        }
+    }
+    a.wins[i].held = false;
+    // Typed in meanwhile: still to be saved.
+    a.wins[i].dirty = ui.get_source() != text;
+    if a.wins[i].failed {
+        a.wins[i].failed = false;
+        ui.set_notice("".into());
+    }
+    ui.set_memo_title(win_title(ui.get_locked(), a.prefs.lock.hide_titles, text).into());
+    a.stale.list = true;
+    a.stale.board = true;
+}
+
+/// Save a window's memo if it changed (the file keeps its name).
 /// A file someone else changed since we last saw it is not overwritten:
 /// the window asks first (Keep mine / Load theirs).
 pub fn save_win(app: &Shared, i: usize) {
@@ -22,6 +109,7 @@ pub fn save_and_name(app: &Shared, i: usize) {
 }
 
 pub fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
+    take_saved(app, true);
     let mut a = app.borrow_mut();
     if a.wins[i].deleted.is_some() || (a.wins[i].held && !force) {
         return;
@@ -47,29 +135,7 @@ pub fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
         } else {
             a.store.write_checked(&path, &text)
         };
-        if matches!(wrote, Ok(false)) {
-            a.wins[i].held = true;
-            ui.set_outside_change(true);
-            return;
-        }
-        if wrote.is_err() {
-            a.wins[i].edited_at = Instant::now() + Duration::from_secs(3);
-            if !a.wins[i].failed {
-                a.wins[i].failed = true;
-                ui.set_notice(t("Could not save. Trying again…").into());
-                a.toast(t("Could not save the memo."), 1, "");
-            }
-            return;
-        }
-        a.wins[i].held = false;
-        a.wins[i].dirty = false;
-        if a.wins[i].failed {
-            a.wins[i].failed = false;
-            ui.set_notice("".into());
-        }
-        ui.set_memo_title(win_title(ui.get_locked(), a.prefs.lock.hide_titles, &text).into());
-        a.stale.list = true;
-        a.stale.board = true;
+        saved(&mut a, i, &text, &wrote);
     }
     // Memos have no names (files are ids, 기현님 2026-11-29): nothing to
     // rename. "Save as" makes a named copy instead.
@@ -86,6 +152,7 @@ pub fn restart(app: &Shared) {
 }
 
 pub fn save_all(app: &Shared) {
+    take_saved(app, true);
     let n = app.borrow().wins.len();
     for i in 0..n {
         save_and_name(app, i);

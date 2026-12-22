@@ -6,82 +6,101 @@
 //! while it writes the file.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use glasslet_shell::{later, paths};
 use serde_json::Value;
 
 /// One app's `settings.json` in its config folder.
 #[derive(Debug, Default)]
 pub struct SettingsFile {
-    dir: PathBuf,
-    /// Its time when last read or written here.
+    path: PathBuf,
+    disk: Arc<Mutex<Disk>>,
+}
+
+/// The file as last read or written here.
+#[derive(Debug, Default)]
+struct Disk {
     seen: Option<SystemTime>,
-    /// Its text then (the base of a save's merge).
+    /// What the app's settings were then (the base of a save's merge).
     base: String,
     /// A save took outside changes in: [`SettingsFile::changed`] says so.
     pending: bool,
+}
+
+fn lock(disk: &Mutex<Disk>) -> MutexGuard<'_, Disk> {
+    disk.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl SettingsFile {
     /// `dir`: the app's config folder (`<config>/day`); the file is as it is now.
     #[must_use]
     pub fn new(dir: &Path) -> SettingsFile {
-        let mut f = SettingsFile {
-            dir: dir.to_path_buf(),
-            ..SettingsFile::default()
+        let path = dir.join("settings.json");
+        let disk = Disk {
+            seen: paths::mtime(&path),
+            base: std::fs::read_to_string(&path).unwrap_or_default(),
+            pending: false,
         };
-        f.seen = glasslet_shell::paths::mtime(&f.path());
-        f.base = std::fs::read_to_string(f.path()).unwrap_or_default();
-        f
-    }
-
-    #[must_use]
-    pub fn path(&self) -> PathBuf {
-        self.dir.join("settings.json")
+        SettingsFile {
+            path,
+            disk: Arc::new(Mutex::new(disk)),
+        }
     }
 
     /// The file's text when another program changed it since (or a save
-    /// took changes in): the app reads its settings from it again.
+    /// took changes in): the app reads its settings from it again. Not while
+    /// a save of the app's own is on its way.
     pub fn changed(&mut self) -> Option<String> {
-        let m = glasslet_shell::paths::mtime(&self.path());
-        if m == self.seen && !std::mem::take(&mut self.pending) {
+        if later::busy(&self.path) {
             return None;
         }
-        self.seen = m;
-        let text = std::fs::read_to_string(self.path()).ok()?;
-        self.base.clone_from(&text);
+        let mut d = lock(&self.disk);
+        let m = paths::mtime(&self.path);
+        if m == d.seen && !std::mem::take(&mut d.pending) {
+            return None;
+        }
+        d.seen = m;
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        d.base.clone_from(&text);
         Some(text)
     }
 
-    /// Saves `mine` (the app's whole settings as text). Returns what was
-    /// written: `mine` with outside changes kept when there were any.
-    ///
-    /// # Errors
-    ///
-    /// When the folder cannot be created or a file cannot be read or written.
-    pub fn save(&mut self, mine: &str) -> std::io::Result<String> {
-        std::fs::create_dir_all(&self.dir)?;
-        let _lock =
-            glasslet_shell::paths::DirLock::try_acquire_for(&self.dir, Duration::from_secs(1))
-                .ok()
-                .flatten();
-        let now = glasslet_shell::paths::mtime(&self.path());
-        let text = if now != self.seen
-            && let Ok(disk) = std::fs::read_to_string(self.path())
-            && disk != self.base
-        {
-            merge_text(&self.base, mine, &disk)
-        } else {
-            mine.to_string()
-        };
-        glasslet_shell::paths::write_atomic(&self.path(), &text)?;
-        self.seen = glasslet_shell::paths::mtime(&self.path());
-        self.base.clone_from(&text);
-        if text != mine {
-            self.pending = true;
-        }
-        Ok(text)
+    /// Saves `mine` (the app's whole settings as text) on the writing thread
+    /// ([`later`]), with outside changes kept when there were any.
+    pub fn save(&mut self, mine: String) {
+        let (path, disk) = (self.path.clone(), Arc::clone(&self.disk));
+        later::run(&self.path, move || {
+            if let Err(e) = write(&path, &disk, &mine) {
+                log::error!("cannot save settings: {e}");
+            }
+        });
     }
+}
+
+fn write(path: &Path, disk: &Mutex<Disk>, mine: &str) -> std::io::Result<()> {
+    let dir = path.parent().unwrap_or(path);
+    std::fs::create_dir_all(dir)?;
+    let _lock = paths::DirLock::try_acquire_for(dir, Duration::from_secs(1))
+        .ok()
+        .flatten();
+    let mut d = lock(disk);
+    let text = if (d.pending || paths::mtime(path) != d.seen)
+        && let Ok(there) = std::fs::read_to_string(path)
+        && there != d.base
+    {
+        merge_text(&d.base, mine, &there)
+    } else {
+        mine.to_string()
+    };
+    paths::write_atomic(path, &text)?;
+    d.seen = paths::mtime(path);
+    // The app has not read the outside changes yet: its next save is still
+    // made from `mine`, so that stays the base until `changed` tells it.
+    d.pending = text != mine;
+    d.base = mine.to_string();
+    Ok(())
 }
 
 /// `here` (this app's settings) over `there` (the file another program
@@ -122,7 +141,12 @@ mod tests {
         file.set_modified(SystemTime::now() + Duration::from_secs(2))
             .unwrap();
         // The app saves its tint before it noticed.
-        let out = f.save(r#"{"lang":"ko","tint":"azalea"}"#).unwrap();
+        f.save(r#"{"lang":"ko","tint":"ocean"}"#.into());
+        later::flush();
+        // And once more, still before.
+        f.save(r#"{"lang":"ko","tint":"azalea"}"#.into());
+        later::flush();
+        let out = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v, json!({"lang": "en", "tint": "azalea"}));
         assert_eq!(f.changed(), Some(out), "the app reads it again");

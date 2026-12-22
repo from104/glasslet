@@ -221,9 +221,7 @@ pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, big:
         v["x"] = json!(x);
         v["y"] = json!(y);
     }
-    let _ = std::fs::create_dir_all(state);
-    let _ =
-        glasslet_shell::paths::write_atomic(&state.join("window.json"), &(v.to_string() + "\n"));
+    glasslet_shell::later::write(state.join("window.json"), v.to_string() + "\n");
 }
 
 #[cfg(test)]

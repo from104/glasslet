@@ -195,6 +195,7 @@ fn start(args: &[String]) -> Result<(), slint::PlatformError> {
         leave(&app);
         sync::cancel_sign_in(&app);
     }
+    glasslet_shell::later::flush();
     r
 }
 

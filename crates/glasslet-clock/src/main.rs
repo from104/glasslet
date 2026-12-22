@@ -77,10 +77,8 @@ pub struct App {
     pub lang: &'static str,
     pub alarms: Alarms,
     pub alarms_seen: Option<SystemTime>,
-    /// settings.json as last written or read here, and whether synced keys
-    /// came in and the window still shows the old ones.
-    pub settings_seen: Option<SystemTime>,
-    pub settings_ui: bool,
+    /// settings.json as last written or read here.
+    pub settings_file: glasslet_settings_sync::local::SettingsFile,
     pub holidays: Holidays,
     pub sched: Schedule,
     pub state: State,
@@ -186,34 +184,13 @@ impl App {
     }
 
     pub fn save_settings(&mut self) {
-        // The Suite's sync writes this file under the same lock, for a moment.
-        let _lock = glasslet_shell::paths::DirLock::try_acquire_for(
-            &self.paths.config,
-            std::time::Duration::from_secs(1),
-        )
-        .ok()
-        .flatten();
-        // Settings another PC changed (through the sync) since our last
-        // write: take them in first, so this save does not undo them.
-        if self.absorb_settings() {
-            self.settings_ui = true;
-        }
-        if let Err(e) = self.settings.save(&self.paths) {
-            log::error!("cannot save settings: {e}");
-        }
-        self.settings_seen = glasslet_shell::paths::mtime(&self.paths.settings());
+        self.settings_file.save(self.settings.to_text());
     }
 
     /// The keys that sync between PCs, from settings.json when another
     /// program changed it (SUITE-SYNC-DESIGN §6). True when one changed.
     pub fn absorb_settings(&mut self) -> bool {
-        let f = self.paths.settings();
-        let m = glasslet_shell::paths::mtime(&f);
-        if m == self.settings_seen {
-            return false;
-        }
-        self.settings_seen = m;
-        let Ok(text) = std::fs::read_to_string(&f) else {
+        let Some(text) = self.settings_file.changed() else {
             return false;
         };
         let d = Settings::parse(&text);
@@ -238,9 +215,7 @@ impl App {
     }
 
     pub fn save_state(&mut self) {
-        if let Err(e) = self.state.save(&self.paths) {
-            log::error!("cannot save state: {e}");
-        }
+        glasslet_shell::later::write(self.paths.state_file(), self.state.to_text());
         self.state_dirty = false;
     }
 
@@ -630,11 +605,7 @@ fn apply_synced_settings(app: &Shared) {
 /// The alarms file, the other apps' files, and the holidays: read again
 /// when changed outside (the CLI, another PC through sync).
 fn reload_if_changed(app: &Shared, now: i64) {
-    let show = {
-        let mut a = app.borrow_mut();
-        let changed = a.absorb_settings();
-        std::mem::take(&mut a.settings_ui) || changed
-    };
+    let show = app.borrow_mut().absorb_settings();
     if show {
         apply_synced_settings(app);
     }
@@ -1046,7 +1017,7 @@ struct Found {
 /// The window and the state from the files.
 fn load_app(paths: Paths, scratch: bool) -> Result<(Shared, Found), slint::PlatformError> {
     let settings = Settings::load(&paths);
-    let settings_mtime = glasslet_shell::paths::mtime(&paths.settings());
+    let settings_file = glasslet_settings_sync::local::SettingsFile::new(&paths.config);
     let first_run = !paths.settings().exists();
     let lang = set_language(&settings.lang);
     let ui = ClockWindow::new()?;
@@ -1088,8 +1059,7 @@ fn load_app(paths: Paths, scratch: bool) -> Result<(Shared, Found), slint::Platf
         lang,
         alarms,
         alarms_seen: None,
-        settings_seen: settings_mtime,
-        settings_ui: false,
+        settings_file,
         holidays,
         sched,
         state,

@@ -11,7 +11,7 @@ use crate::memo::edit::{
     sync_src_lines,
 };
 use crate::memo::ops::{close_win, hide_memo, memo_menu, quit_if_nothing_shown, undo_trash};
-use crate::memo::save::{save_and_name, save_win, save_win_as};
+use crate::memo::save::{save_on_leave, save_win, save_win_as};
 use crate::memo::window::{open_context_menu, wire_context_menu, with_win};
 use crate::memo_ui::MemoUi;
 use crate::platform::drag;
@@ -230,7 +230,7 @@ pub fn on_memo_focus_changed(weak: &Weak<RefCell<App>>, id: i32, focused: bool) 
                 // Moving between lines of the live view hands the focus
                 // from one row to the next: only a real leave counts.
                 if !focused && !ui.invoke_is_focused() {
-                    save_and_name(&app, i);
+                    save_on_leave(&app, i);
                     ui.set_edit_line(-1);
                     live_relines(&ui);
                 }

@@ -315,7 +315,9 @@ fn menu_popup(app: &Shared, id: &str) {
 fn memo_popup(app: &Shared, target: &str, id: &str) {
     match id {
         "open-picked" => {
-            for p in picked(&app.borrow(), target) {
+            // Not in the `for` line: the borrow would last through the loop.
+            let paths = picked(&app.borrow(), target);
+            for p in paths {
                 open_memo(app, &p, false);
             }
         }

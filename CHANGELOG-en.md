@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Memo: choosing "Open N memos" from the menu with several memos picked in the list crashed the app.
+- Memo: the message for a sync setting that could not be changed was not translated into Korean.
 - Day: closed in week, 4-day or day view, it opened in month view the next time. It now opens in the last view.
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
 - Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. A refused move neither creates nor deletes anything that round, so the event on the server is not lost.

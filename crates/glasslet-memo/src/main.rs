@@ -691,14 +691,13 @@ fn start() -> Result<(), slint::PlatformError> {
 
 #[cfg(test)]
 mod tests {
-    /// Every Rust source of the app, folders included, but sync.rs: it was
-    /// never checked, and one of its messages has no Korean yet.
+    /// Every Rust source of the app, folders included.
     fn rust_sources(dir: &std::path::Path, out: &mut Vec<String>) {
         for e in std::fs::read_dir(dir).expect("src") {
             let p = e.expect("entry").path();
             if p.is_dir() {
                 rust_sources(&p, out);
-            } else if !p.ends_with("sync.rs") {
+            } else {
                 out.push(std::fs::read_to_string(&p).expect("source"));
             }
         }

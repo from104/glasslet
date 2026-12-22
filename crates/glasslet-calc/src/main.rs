@@ -7,6 +7,7 @@
 // No console window behind the app on Windows (release builds).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+use glasslet_num::{to_f32, to_index, to_int};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -56,7 +57,7 @@ const LOOK_WORDS: [&str; 3] = [
 fn look_next() {
     let m = look::next(look::current().0);
     look::set_mode(m);
-    toast(0, t(LOOK_WORDS[m as usize]), "");
+    toast(0, t(LOOK_WORDS[to_index(m)]), "");
 }
 
 /// `QCalc`'s notifications (NotificationUtils): kind 0 done and 1 error for
@@ -817,12 +818,14 @@ impl App {
     }
 
     fn step_mode(&mut self, by: isize) {
-        let i = MODES
-            .iter()
-            .position(|(m, _)| *m == self.mode())
-            .unwrap_or(0) as isize;
-        let n = MODES.len() as isize;
-        self.prefs.mode = MODES[((i + by) % n + n) as usize % MODES.len()].0;
+        let i = to_int::<isize>(
+            MODES
+                .iter()
+                .position(|(m, _)| *m == self.mode())
+                .unwrap_or(0),
+        );
+        let n = to_int::<isize>(MODES.len());
+        self.prefs.mode = MODES[to_index((i + by) % n + n) % MODES.len()].0;
         self.apply_mode();
     }
 
@@ -1328,7 +1331,11 @@ fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, Stri
             None
         }
         "recs-all" => {
-            app.picked = ui.get_records().iter().map(|r| r.id as u64).collect();
+            app.picked = ui
+                .get_records()
+                .iter()
+                .map(|r| to_int::<u64>(r.id))
+                .collect();
             None
         }
         "recs-none" => {
@@ -2119,7 +2126,7 @@ fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
                 .collect(),
             app.prefs
                 .tint
-                .rem_euclid(glasslet_calc_core::format::TINTS.len() as i32)
+                .rem_euclid(to_int::<i32>(glasslet_calc_core::format::TINTS.len()))
                 .to_string(),
         ),
         Pick::CurFrom | Pick::CurTo => (
@@ -2343,7 +2350,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
             "Light or dark (Alt+D)",
             2,
             false,
-            t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]),
+            t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]),
             &[],
             0,
             true,
@@ -2352,7 +2359,7 @@ fn setting_rows(app: &App) -> Vec<SettingRow> {
     // QCalc's phone app: a buzz on copy and paste, and the tint here (the
     // desktop has it in the glass bar).
     if platform::MOBILE {
-        let tint = TINT_NAMES[p.tint.rem_euclid(TINT_NAMES.len() as i32) as usize];
+        let tint = TINT_NAMES[p.tint.rem_euclid(to_int::<i32>(TINT_NAMES.len())) as usize];
         v.push(row("tint", "Tint", 2, false, t(tint), &[], 0, true));
         v.push(row(
             "haptics",
@@ -2509,7 +2516,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         (
             "look",
             "Light or dark",
-            t(LOOK_WORDS[look::current().0.clamp(0, 2) as usize]).into(),
+            t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]).into(),
         ),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
@@ -2521,7 +2528,7 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         (
             "places",
             "Decimal places",
-            format!("{}{scope}", t(PLACES[(f.decimal_level + 1) as usize])),
+            format!("{}{scope}", t(PLACES[to_int::<usize>(f.decimal_level + 1)])),
         ),
         (
             "font",
@@ -2583,7 +2590,7 @@ fn setting(app: &mut App, id: &str) -> Option<String> {
             app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 }
         }
         "places" if index.is_some() => {
-            app.prefs.format_mut(mode).decimal_level = index.unwrap_or(0) as i8 - 1;
+            app.prefs.format_mut(mode).decimal_level = to_int::<i8>(index.unwrap_or(0)) - 1;
         }
         "system-lang" => {
             app.prefs.language = if app.prefs.language == "system" {
@@ -2878,8 +2885,8 @@ fn play_transitions(ui: &AppWindow, app: &App) {
     *shown = (Some(mode), app.page.clone());
     let Some(last_mode) = last_mode else { return };
     if last_mode != mode {
-        let idx = |m: Mode| MODES.iter().position(|(x, _)| *x == m).unwrap_or(0) as i32;
-        let n = MODES.len() as i32;
+        let idx = |m: Mode| to_int::<i32>(MODES.iter().position(|(x, _)| *x == m).unwrap_or(0));
+        let n = to_int::<i32>(MODES.len());
         let step = (idx(mode) - idx(last_mode)).rem_euclid(n);
         ui.invoke_play_mode(if step == n - 1 { -1.0 } else { 1.0 });
     }
@@ -3192,7 +3199,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
                 return None;
             }
             Some(HistoryItem {
-                id: r.id as i32,
+                id: to_int::<i32>(r.id),
                 memo_st: marked(&r.memo, &q),
                 expr_st: marked(&expr, &q),
                 result_st: marked(&result, &q),
@@ -3206,7 +3213,7 @@ fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<Stri
         })
         .collect();
     ui.set_records(ModelRc::new(VecModel::from(items)));
-    ui.set_record_total(calc.records().len() as i32);
+    ui.set_record_total(to_int::<i32>(calc.records().len()));
     ui.set_record_font_size(i32::from(app.prefs.record_font_size));
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
@@ -3485,7 +3492,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
     #[cfg(not(target_os = "android"))]
     if let Some((w, h)) = app.borrow().prefs.window {
         ui.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
 
     let run = {
@@ -3614,11 +3621,15 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
             if kind == "pick" {
-                let ids: Vec<u64> = ui.get_records().iter().map(|r| r.id as u64).collect();
+                let ids: Vec<u64> = ui
+                    .get_records()
+                    .iter()
+                    .map(|r| to_int::<u64>(r.id))
+                    .collect();
                 pick(
                     &mut a,
                     &ids,
-                    id as u64,
+                    to_int::<u64>(id),
                     text.contains('c'),
                     text.contains('s'),
                 );
@@ -3632,7 +3643,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
                 a.save();
                 return;
             }
-            let mut notice = history_action(&mut a, &kind, id as u64, &text);
+            let mut notice = history_action(&mut a, &kind, to_int::<u64>(id), &text);
             if kind == "delete" {
                 // QCalc: a warning with Undo for 8 s.
                 notice = None;
@@ -3676,7 +3687,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move |id, x, y| {
             let Some(ui) = weak.upgrade() else { return };
-            let items = record_menu(&app.borrow(), id as u64);
+            let items = record_menu(&app.borrow(), to_int::<u64>(id));
             if items.is_empty() {
                 return;
             }
@@ -3720,7 +3731,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
         move |v| {
             let Some(ui) = weak.upgrade() else { return };
             let mut a = app.borrow_mut();
-            a.prefs.glass_opacity = v.clamp(50, 100) as u8;
+            a.prefs.glass_opacity = to_int::<u8>(v.clamp(50, 100));
             refresh(&ui, &a, None, None);
             a.save();
         }
@@ -3994,7 +4005,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
     #[cfg(not(target_os = "android"))]
     if let Some((w, h)) = saved_size {
         ui.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
     #[cfg(not(target_os = "android"))]
     if let Some(p) = saved_pos {
@@ -4007,7 +4018,7 @@ fn run(ui: AppWindow) -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             if let Some((w, h)) = saved_size {
                 ui.window()
-                    .set_size(slint::LogicalSize::new(w as f32, h as f32));
+                    .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
             }
             if let Some(p) = saved_pos {
                 restore_position(&ui, p);

@@ -14,6 +14,7 @@ use base64::Engine;
 use blake2::{Blake2b256, Digest};
 use chacha20poly1305::XChaCha20Poly1305;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use glasslet_num::to_int;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroize;
 
@@ -558,7 +559,7 @@ fn recovery_bytes(s: &str) -> Option<Zeroizing<[u8; 20]>> {
             'I' | 'L' => '1',
             c => c,
         };
-        let v = CROCKFORD.iter().position(|&x| x as char == c)? as u32;
+        let v = to_int::<u32>(CROCKFORD.iter().position(|&x| x as char == c)?);
         bits = (bits << 5) | v;
         n += 5;
         if n >= 8 {
@@ -566,7 +567,7 @@ fn recovery_bytes(s: &str) -> Option<Zeroizing<[u8; 20]>> {
             if i >= 20 {
                 return None;
             }
-            out[i] = (bits >> n) as u8;
+            out[i] = to_int::<u8>((bits >> n) & 0xff);
             i += 1;
         }
     }
@@ -667,7 +668,7 @@ impl Vault {
         w.extend_from_slice(MAGIC2);
         w.extend_from_slice(id);
         let aad = w.clone();
-        w.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        w.extend_from_slice(&to_int::<u16>(name.len()).to_le_bytes());
         w.extend_from_slice(name.as_bytes());
         w.extend_from_slice(&password_slot(password, key, &aad, cost)?);
         w.extend_from_slice(&Self::recovery_wrap(id, key, rec_pub)?);
@@ -869,7 +870,7 @@ impl Vault {
         let name = clean_name(name);
         let old_n = usize::from(u16::from_le_bytes([k.wraps[4 + ID], k.wraps[4 + ID + 1]]));
         let mut w = k.wraps[..4 + ID].to_vec();
-        w.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        w.extend_from_slice(&to_int::<u16>(name.len()).to_le_bytes());
         w.extend_from_slice(name.as_bytes());
         w.extend_from_slice(&k.wraps[4 + ID + 2 + old_n..]);
         k.wraps = w;

@@ -6,6 +6,7 @@
 //! redraws the grid's blocks while the button is down (a redraw would end
 //! the press), the month redraws under one pointer area that stays.
 
+use glasslet_num::{to_f32, to_index, to_int};
 use std::time::Duration;
 
 use glasslet_day_core::drag::{self, Grid, Spot};
@@ -143,7 +144,7 @@ fn hm_range(app: &Shared, a: i64, b: i64) -> String {
     let h24 = app.borrow().shared.h24;
     let f = |m: i64| {
         view::hm(
-            (m.rem_euclid(1440) / 60) as u8,
+            to_int::<u8>(m.rem_euclid(1440) / 60),
             (m.rem_euclid(1440) % 60) as u8,
             h24,
         )
@@ -211,7 +212,7 @@ pub fn grid_press(
         Grid {
             cols: n,
             col_w: cw,
-            hour_h: a.settings.hour_h as f32,
+            hour_h: to_f32(a.settings.hour_h),
             body_top: top,
             scroll: (-a.ui.get_grid_scroll()).max(0.0),
         }
@@ -304,7 +305,7 @@ fn show_grid_ghost(app: &Shared) {
     let g = {
         let a = app.borrow();
         let Some(d) = a.drag.as_ref() else { return };
-        let col_of = |m: Moment| (m.date().days() - from_day.days()).clamp(0, n - 1) as i32;
+        let col_of = |m: Moment| to_int::<i32>((m.date().days() - from_day.days()).clamp(0, n - 1));
         let base = GridGhost {
             shown: true,
             band: false,
@@ -326,9 +327,9 @@ fn show_grid_ghost(app: &Shared) {
                 let (lo, hi) = drag::create_range(m0, m1);
                 drop(a);
                 GridGhost {
-                    col: col as i32,
-                    top: lo as f32,
-                    len: (hi - lo) as f32,
+                    col: to_int::<i32>(col),
+                    top: to_f32(lo),
+                    len: to_f32(hi - lo),
                     time: hm_range(app, lo, hi).into(),
                     ..base
                 }
@@ -337,8 +338,8 @@ fn show_grid_ghost(app: &Shared) {
                 let (lo, hi) = drag::day_range(d.from.col(), d.to.col());
                 GridGhost {
                     band: true,
-                    col: lo as i32,
-                    span: (hi - lo + 1) as i32,
+                    col: to_int::<i32>(lo),
+                    span: to_int::<i32>(hi - lo + 1),
                     ..base
                 }
             }
@@ -355,8 +356,8 @@ fn show_grid_ghost(app: &Shared) {
                     };
                     GridGhost {
                         band,
-                        col: col as i32,
-                        span: span as i32,
+                        col: to_int::<i32>(col),
+                        span: to_int::<i32>(span),
                         ..base
                     }
                 } else {
@@ -366,8 +367,8 @@ fn show_grid_ghost(app: &Shared) {
                     let time = hm_range(app, top, top + span_mins(s2, e2));
                     GridGhost {
                         col: col_of(s2),
-                        top: top as f32,
-                        len: len as f32,
+                        top: to_f32(top),
+                        len: to_f32(len),
                         time: time.into(),
                         ..base
                     }
@@ -381,8 +382,8 @@ fn show_grid_ghost(app: &Shared) {
                 drop(a);
                 GridGhost {
                     col: col_of(s),
-                    top: top as f32,
-                    len: total.min(1440 - top) as f32,
+                    top: to_f32(top),
+                    len: to_f32(total.min(1440 - top)),
                     time: hm_range(app, top, top + total).into(),
                     ..base
                 }
@@ -421,8 +422,8 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         let to = match (d.from, app.borrow().moving.as_ref().map(|m| m.to)) {
             (Spot::Time { col, min }, Some(Moment::At(_))) => Moment::At(Wall::new(
                 day_of(col),
-                (min / 60) as u8,
-                (drag::snap_down(min % 60, 30)) as u8,
+                to_int::<u8>(min / 60),
+                to_int::<u8>(drag::snap_down(min % 60, 30)),
             )),
             (s, Some(Moment::At(w))) => Moment::At(Wall {
                 date: day_of(s.col()),
@@ -453,7 +454,7 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                     a.sel = None;
                 }
                 crate::set_cursor(app, day);
-                let s = Wall::new(day, (slot / 60) as u8, (slot % 60) as u8);
+                let s = Wall::new(day, to_int::<u8>(slot / 60), to_int::<u8>(slot % 60));
                 let e = s.add_secs(mins * 60);
                 ghost_for_card(app, col, slot, mins, &d);
                 open_quick_card(app, Moment::At(s), Moment::At(e), cx, cy);
@@ -467,7 +468,7 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                     GridGhost {
                         shown: true,
                         band: true,
-                        col: d.from.col() as i32,
+                        col: to_int::<i32>(d.from.col()),
                         span: 1,
                         top: 0.0,
                         len: 0.0,
@@ -498,7 +499,7 @@ pub fn grid_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
             };
             let (lo, hi) = drag::create_range(m0, m1);
             let day = day_of(col);
-            let s = Wall::new(day, (lo / 60) as u8, (lo % 60) as u8);
+            let s = Wall::new(day, to_int::<u8>(lo / 60), to_int::<u8>(lo % 60));
             let e = Wall::new(day, 0, 0).add_secs(hi * 60);
             open_quick_card(app, Moment::At(s), Moment::At(e), cx, cy);
         }
@@ -557,10 +558,10 @@ fn ghost_for_card(app: &Shared, col: i64, top: i64, len: i64, d: &Drag) {
         GridGhost {
             shown: true,
             band: false,
-            col: col as i32,
+            col: to_int::<i32>(col),
             span: 1,
-            top: top as f32,
-            len: len as f32,
+            top: to_f32(top),
+            len: to_f32(len),
             title: d.title.clone().into(),
             time: time.into(),
             accent: d.accent,
@@ -593,9 +594,9 @@ pub fn cancel(app: &Shared) -> bool {
         let (from_day, n) = view::grid_range(&app.borrow());
         let ui = app.borrow().ui.clone_strong();
         let mut g = ui.get_ghost();
-        g.col = (s.date().days() - from_day.days()).clamp(0, n - 1) as i32;
-        g.top = mins(s) as f32;
-        g.len = span_mins(s, e).min(1440 - mins(s)) as f32;
+        g.col = to_int::<i32>((s.date().days() - from_day.days()).clamp(0, n - 1));
+        g.top = to_f32(mins(s));
+        g.len = to_f32(span_mins(s, e).min(1440 - mins(s)));
         ui.set_ghost(g);
     }
     settle_ghost(app);
@@ -609,11 +610,11 @@ fn month_index(app: &Shared, d: glasslet_cal_core::Date) -> Option<i64> {
     glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
         .iter()
         .position(|x| *x == d)
-        .map(|i| i as i64)
+        .map(|i| to_int::<i64>(i))
 }
 
 fn chip_room(ch: f32) -> i64 {
-    (((ch - 42.0) / 16.0).floor() as i64).max(0)
+    to_int::<i64>(((ch - 42.0) / 16.0).floor()).max(0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -630,22 +631,22 @@ pub fn month_press(
     close_cards(app);
     let (x, y) = (wx - ox, wy - oy);
     let cell = drag::month_cell(x, y, cw, ch);
-    let (lx, ly) = (x - (cell % 7) as f32 * cw, y - (cell / 7) as f32 * ch);
-    let c = app.borrow().ui.get_cells().row_data(cell as usize);
+    let (lx, ly) = (x - to_f32(cell % 7) * cw, y - to_f32(cell / 7) * ch);
+    let c = app.borrow().ui.get_cells().row_data(to_index(cell));
     let mut what = "month-new";
     let mut id = String::new();
     if let Some(c) = &c {
         let room = chip_room(ch);
-        let shown = (c.chips.row_count() as i64).min(room);
-        let hidden = i64::from(c.more) + (c.chips.row_count() as i64 - room).max(0);
+        let shown = to_int::<i64>(c.chips.row_count()).min(room);
+        let hidden = i64::from(c.more) + (to_int::<i64>(c.chips.row_count()) - room).max(0);
         if ly < 28.0 && (lx - cw / 2.0).abs() <= 14.0 {
             what = "month-day";
         } else if hidden > 0 && ly > ch - 16.0 && lx > cw - 30.0 {
             what = "month-more";
         } else if ly >= 30.0 {
-            let k = ((ly - 30.0) / 16.0).floor() as i64;
+            let k = to_int::<i64>(((ly - 30.0) / 16.0).floor());
             if k < shown
-                && let Some(chip) = c.chips.row_data(k as usize)
+                && let Some(chip) = c.chips.row_data(to_index(k))
             {
                 what = "month-move";
                 id = chip.id.to_string();
@@ -710,8 +711,8 @@ pub fn month_drag(app: &Shared, wx: f32, wy: f32) {
     if what == "month-new" {
         let (lo, hi) = drag::day_range(from, cell);
         let a = app.borrow();
-        a.ui.set_month_ghost_a(lo as i32);
-        a.ui.set_month_ghost_b(hi as i32);
+        a.ui.set_month_ghost_a(to_int::<i32>(lo));
+        a.ui.set_month_ghost_b(to_int::<i32>(hi));
         return;
     }
     // A chip: drawn where it goes (the V way, without the band).
@@ -752,14 +753,14 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
         return;
     }
     if d.moving_mode {
-        crate::cell_pressed(app, cell as i32);
+        crate::cell_pressed(app, to_int::<i32>(cell));
         return;
     }
     let grid = {
         let a = app.borrow();
         glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
     };
-    let day = |i: i64| grid[i.clamp(0, 41) as usize];
+    let day = |i: i64| grid[to_int::<usize>(i.clamp(0, 41))];
     let (cx, cy) = (wx + 12.0, wy - 24.0);
     if !d.dragging {
         match d.what.as_str() {
@@ -767,7 +768,7 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 app.borrow_mut().cursor = day(cell);
                 crate::set_view(app, "day");
             }
-            "month-more" => crate::cell_pressed(app, cell as i32),
+            "month-more" => crate::cell_pressed(app, to_int::<i32>(cell)),
             "month-move" => {
                 open_event_card(app, &d.id, cx, cy);
                 card_clicked(app, &d.id, wx, wy);
@@ -776,7 +777,7 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
                 app.borrow_mut().sel = None;
                 crate::set_cursor(app, day(cell));
                 // A day of the next or last month turns the page: find it again.
-                let at = month_index(app, day(cell)).unwrap_or(-1) as i32;
+                let at = to_int::<i32>(month_index(app, day(cell)).unwrap_or(-1));
                 app.borrow().ui.set_month_ghost_a(at);
                 app.borrow().ui.set_month_ghost_b(at);
                 open_quick_card(
@@ -794,8 +795,8 @@ pub fn month_release(app: &Shared, wx: f32, wy: f32, ok: bool) {
     match d.what.as_str() {
         "month-new" => {
             let (lo, hi) = drag::day_range(cell, to);
-            app.borrow().ui.set_month_ghost_a(lo as i32);
-            app.borrow().ui.set_month_ghost_b(hi as i32);
+            app.borrow().ui.set_month_ghost_a(to_int::<i32>(lo));
+            app.borrow().ui.set_month_ghost_b(to_int::<i32>(hi));
             open_quick_card(
                 app,
                 Moment::Day(day(lo)),
@@ -889,7 +890,7 @@ pub fn new_event_sheet(app: &Shared) {
         _ if day == view::today() => (i64::from(crate::civil_now().h) + 1).min(23) * 60,
         _ => 9 * 60,
     };
-    let s = Wall::new(day, (m / 60) as u8, (m % 60) as u8);
+    let s = Wall::new(day, to_int::<u8>(m / 60), to_int::<u8>(m % 60));
     crate::sheet::open_new(
         app,
         Moment::At(s),
@@ -918,7 +919,7 @@ pub fn quick_card_on_cursor(app: &Shared) {
     let (x, y) = (size.0 / 2.0 - 160.0, size.1 / 3.0);
     match (grid, slot) {
         (true, Some(m)) => {
-            let s = Wall::new(day, (m / 60) as u8, (m % 60) as u8);
+            let s = Wall::new(day, to_int::<u8>(m / 60), to_int::<u8>(m % 60));
             let (from_day, _) = view::grid_range(&app.borrow());
             let col = day.days() - from_day.days();
             let accent = default_accent(app, None);
@@ -927,10 +928,10 @@ pub fn quick_card_on_cursor(app: &Shared) {
                 GridGhost {
                     shown: true,
                     band: false,
-                    col: col as i32,
+                    col: to_int::<i32>(col),
                     span: 1,
-                    top: m as f32,
-                    len: minutes as f32,
+                    top: to_f32(m),
+                    len: to_f32(minutes),
                     title: t("(No title)").into(),
                     time: hm_range(app, m, m + minutes).into(),
                     accent,

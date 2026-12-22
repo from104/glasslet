@@ -7,6 +7,7 @@ use glasslet_day_core::event::{Event, Moment, Remind};
 use glasslet_day_core::expand;
 use glasslet_day_core::store::{Change, Scope, WriteError};
 use glasslet_day_core::time::{Wall, Zone};
+use glasslet_num::to_int;
 
 use slint::ComponentHandle;
 
@@ -439,14 +440,14 @@ pub fn set_repeat(app: &Shared, id: &str) {
         "monthly" => {
             let mut r = Rule::daily();
             r.freq = Freq::Monthly;
-            r.by_month_day = vec![s.d as i8];
+            r.by_month_day = vec![to_int::<i8>(s.d)];
             ch.rule = Some(Some(r));
         }
         "yearly" => {
             let mut r = Rule::daily();
             r.freq = Freq::Yearly;
             r.by_month = vec![s.m];
-            r.by_month_day = vec![s.d as i8];
+            r.by_month_day = vec![to_int::<i8>(s.d)];
             ch.rule = Some(Some(r));
         }
         "lunar" => {

@@ -2,6 +2,7 @@
 //! config) and the per-device window and view state
 //! (`<state>/todo/window.json`, `view.json`; CONTRACT §10.1).
 
+use glasslet_num::{to_f32, to_int};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -140,8 +141,18 @@ impl WindowState {
             return d;
         };
         WindowState {
-            size: (|| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)))(),
-            pos: (|| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))(),
+            size: (|| {
+                Some((
+                    to_int::<u32>(v.get("w")?.as_u64()?),
+                    to_int::<u32>(v.get("h")?.as_u64()?),
+                ))
+            })(),
+            pos: (|| {
+                Some((
+                    to_int::<i32>(v.get("x")?.as_i64()?),
+                    to_int::<i32>(v.get("y")?.as_i64()?),
+                ))
+            })(),
             tint: v
                 .get("tint")
                 .and_then(Value::as_str)
@@ -151,7 +162,7 @@ impl WindowState {
             alpha: v
                 .get("alpha")
                 .and_then(Value::as_f64)
-                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
+                .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             on_top: v.get("onTop").and_then(Value::as_bool).unwrap_or(false),
             fullscreen: v
                 .get("fullscreen")

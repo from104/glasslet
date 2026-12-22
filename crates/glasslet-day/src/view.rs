@@ -6,6 +6,7 @@ use glasslet_cal_core::lunar;
 use glasslet_day_core::expand::Occurrence;
 use glasslet_day_core::time::{Zone, day_ms, from_ms};
 use glasslet_day_core::todo::DueItem;
+use glasslet_num::{to_f32, to_index, to_int};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::i18n::{lang, t, tf};
@@ -269,7 +270,7 @@ pub fn refresh_month(app: &Shared) {
                 moving: is_moving,
             });
         }
-        let todos = due.iter().filter(|t| t.due == *d).count() as i32;
+        let todos = to_int::<i32>(due.iter().filter(|t| t.due == *d).count());
         let wd = d.weekday();
         let kind = if wd == 6 || hol.is_some() {
             2
@@ -277,7 +278,7 @@ pub fn refresh_month(app: &Shared) {
             i32::from(wd == 5)
         };
         let room = 6usize;
-        let more = (count - room as i32).max(0);
+        let more = (count - to_int::<i32>(room)).max(0);
         chips.truncate(room);
         let spoken = format!(
             "{}{}{}",
@@ -318,7 +319,12 @@ pub fn refresh_month(app: &Shared) {
     // The grid's "+N" counts what does not fit the cell height; the cell
     // view shows as many chips as fit (chip-room), so "more" is a floor.
     // A screen reader's focus follows the key cursor's cell.
-    ui.set_cursor_cell(cells.iter().position(|c| c.sel).map_or(-1, |i| i as i32));
+    ui.set_cursor_cell(
+        cells
+            .iter()
+            .position(|c| c.sel)
+            .map_or(-1, |i| to_int::<i32>(i)),
+    );
     ui.set_cells(model(cells));
     ui.set_month_empty(empty);
     ui.set_hint(
@@ -330,7 +336,7 @@ pub fn refresh_month(app: &Shared) {
         .into(),
     );
     let wds: Vec<SharedString> = (0..7)
-        .map(|i| SharedString::from(wd_name(((ws as usize + i) % 7) as u8)))
+        .map(|i| SharedString::from(wd_name(to_int::<u8>((ws as usize + i) % 7))))
         .collect();
     let kinds: Vec<i32> = (0..7)
         .map(|i| match (ws as usize + i) % 7 {
@@ -408,7 +414,7 @@ pub fn refresh_day(app: &Shared) {
     let col_row = glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
         .iter()
         .position(|x| *x == d)
-        .map_or(-1, |i| i as i32);
+        .map_or(-1, |i| to_int::<i32>(i));
     a.ui.set_day_cell(col_row);
     a.ui.set_day_title(day_text_y(d).into());
     if rows.is_empty() {
@@ -609,7 +615,7 @@ pub fn refresh_cals(app: &Shared) {
             accent: accent(&a.ui, &c.tint),
             shown: !a.settings.hidden.contains(&c.id),
             default: def.as_deref() == Some(c.id.as_str()),
-            count: a.store.items.iter().filter(|i| i.cal == c.id).count() as i32,
+            count: to_int::<i32>(a.store.items.iter().filter(|i| i.cal == c.id).count()),
         })
         .collect();
     a.ui.set_cal_rows(model(rows));
@@ -724,8 +730,8 @@ pub fn refresh_mini(app: &Shared) {
                 .map(|(i, _)| i)
                 .collect();
             if let (Some(f), Some(l)) = (inside.first(), inside.last()) {
-                ra = *f as i32;
-                rb = *l as i32;
+                ra = to_int::<i32>(*f);
+                rb = to_int::<i32>(*l);
             }
         }
     }
@@ -748,7 +754,7 @@ pub fn refresh_mini(app: &Shared) {
     ui.set_mini_a(ra);
     ui.set_mini_b(rb);
     let wds: Vec<SharedString> = (0..7)
-        .map(|i| SharedString::from(wd_name(((ws as usize + i) % 7) as u8)))
+        .map(|i| SharedString::from(wd_name(to_int::<u8>((ws as usize + i) % 7))))
         .collect();
     let kinds: Vec<i32> = (0..7)
         .map(|i| match (ws as usize + i) % 7 {
@@ -816,7 +822,7 @@ fn lanes(pieces: &[(f32, f32)]) -> Vec<(usize, i32, i32)> {
     let mut lane_ends: Vec<f32> = Vec::new();
     let flush =
         |group: &mut Vec<usize>, lane_ends: &mut Vec<f32>, out: &mut Vec<(usize, i32, i32)>| {
-            let n = lane_ends.len().max(1) as i32;
+            let n = to_int::<i32>(lane_ends.len().max(1));
             for &g in group.iter() {
                 out[g].2 = n;
             }
@@ -835,7 +841,7 @@ fn lanes(pieces: &[(f32, f32)]) -> Vec<(usize, i32, i32)> {
             lane_ends.push(e);
             lane_ends.len() - 1
         };
-        out[i] = (i, lane as i32, 1);
+        out[i] = (i, to_int::<i32>(lane), 1);
         group.push(i);
         group_end = if group.len() == 1 {
             e
@@ -897,13 +903,13 @@ pub fn refresh_grid(app: &Shared) {
         for (r, used) in rows.iter_mut().enumerate() {
             if used.iter().all(|&(s, e)| c1 < s || c0 > e) {
                 used.push((c0, c1));
-                return r as i32;
+                return to_int::<i32>(r);
             }
         }
         rows.push(vec![(c0, c1)]);
-        rows.len() as i32 - 1
+        to_int::<i32>(rows.len()) - 1
     };
-    let mut timed: Vec<Vec<(f32, f32, usize)>> = vec![Vec::new(); n as usize];
+    let mut timed: Vec<Vec<(f32, f32, usize)>> = vec![Vec::new(); to_index(n)];
     let mut blocks: Vec<GridBlock> = Vec::new();
     for (o, cal) in &all {
         let id = o.id();
@@ -919,8 +925,8 @@ pub fn refresh_grid(app: &Shared) {
             let row = put(c0, c0 + span - 1);
             bands.push(GridBand {
                 id: id.clone().into(),
-                col: c0 as i32,
-                span: span as i32,
+                col: to_int::<i32>(c0),
+                span: to_int::<i32>(span),
                 row,
                 title: o.title.clone().into(),
                 accent,
@@ -951,10 +957,10 @@ pub fn refresh_grid(app: &Shared) {
             f32::from(ew.h) * 60.0 + f32::from(ew.m)
         };
         let len = (end - top).max(15.0);
-        timed[col as usize].push((top, top + len, blocks.len()));
+        timed[to_index(col)].push((top, top + len, blocks.len()));
         blocks.push(GridBlock {
             id: id.clone().into(),
-            col: col as i32,
+            col: to_int::<i32>(col),
             top,
             len,
             lane: 0,
@@ -978,10 +984,10 @@ pub fn refresh_grid(app: &Shared) {
         let id = format!("todo:{}", t.id);
         if let Some((h, m)) = t.time {
             let top = f32::from(h) * 60.0 + f32::from(m);
-            timed[col as usize].push((top, top + 30.0, blocks.len()));
+            timed[to_index(col)].push((top, top + 30.0, blocks.len()));
             blocks.push(GridBlock {
                 id: id.clone().into(),
-                col: col as i32,
+                col: to_int::<i32>(col),
                 top,
                 len: 30.0,
                 lane: 0,
@@ -999,7 +1005,7 @@ pub fn refresh_grid(app: &Shared) {
             let row = put(col, col);
             bands.push(GridBand {
                 id: id.clone().into(),
-                col: col as i32,
+                col: to_int::<i32>(col),
                 span: 1,
                 row,
                 title: t.title.clone().into(),
@@ -1021,11 +1027,11 @@ pub fn refresh_grid(app: &Shared) {
     let now = from_ms(glasslet_shell::time::now_ms(), &Zone::Floating);
     let now_col = now.date.days() - from.days();
     ui.set_grid_days(model(days));
-    ui.set_grid_band_rows(rows.len() as i32);
+    ui.set_grid_band_rows(to_int::<i32>(rows.len()));
     ui.set_grid_bands(model(bands));
     ui.set_grid_blocks(model(blocks));
     ui.set_now_col(if (0..n).contains(&now_col) {
-        now_col as i32
+        to_int::<i32>(now_col)
     } else {
         -1
     });
@@ -1041,16 +1047,20 @@ pub fn refresh_grid(app: &Shared) {
         })
         .collect();
     ui.set_hours(model(hours));
-    ui.set_hour_h(a.settings.hour_h as f32);
+    ui.set_hour_h(to_f32(a.settings.hour_h));
     let slot_col = a.cursor.days() - from.days();
-    ui.set_slot_col(slot_col.clamp(0, n - 1) as i32);
-    ui.set_slot_min(a.slot_min as f32);
+    ui.set_slot_col(to_int::<i32>(slot_col.clamp(0, n - 1)));
+    ui.set_slot_min(to_f32(a.slot_min));
     ui.set_slot_shown(a.slot_shown);
     ui.set_slot_label(
         format!(
             "{} {}",
             day_text_y(a.cursor),
-            hm((a.slot_min / 60) as u8, (a.slot_min % 60) as u8, h24)
+            hm(
+                to_int::<u8>(a.slot_min / 60),
+                to_int::<u8>(a.slot_min % 60),
+                h24
+            )
         )
         .into(),
     );

@@ -4,6 +4,7 @@
 //! BY* parts reads as just its period ("매월" / "Monthly").
 
 use crate::rule::{Freq, LeapMode, Rule};
+use glasslet_num::to_index;
 
 const KO_DAY: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const EN_DAY: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -68,7 +69,7 @@ fn en_ordinal(n: i32) -> String {
 fn ko_nth(n: i8) -> String {
     match n {
         -1 => "마지막".into(),
-        1..=5 => KO_NTH[n as usize - 1].into(),
+        1..=5 => KO_NTH[to_index(n) - 1].into(),
         n if n < 0 => format!("끝에서 {}번째", -n),
         n => format!("{n}번째"),
     }

@@ -3,6 +3,7 @@
 //! against the last sync (settings key by key, histories entry by entry);
 //! this PC's window places and the like never leave it.
 
+use glasslet_num::to_int;
 pub mod auto;
 pub mod history;
 pub mod local;
@@ -383,7 +384,7 @@ fn prune_backups(backup: &Path) {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .is_some_and(|d| (d.as_millis() as i64) < cut)
+            .is_some_and(|d| to_int::<i64>(d.as_millis()) < cut)
         {
             let _ = std::fs::remove_dir_all(e.path());
         }

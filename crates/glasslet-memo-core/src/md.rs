@@ -6,6 +6,7 @@
 //! strikethrough, code, links) for Slint's `StyledText`. Tables and HTML are
 //! shown as written.
 
+use glasslet_num::{to_index, to_int};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Text,
@@ -114,7 +115,7 @@ fn indent_of(line: &str) -> (u8, &str) {
         match c {
             ' ' => cols += 1,
             '\t' => cols += 2,
-            _ => return ((cols / 2).min(8) as u8, &line[i..]),
+            _ => return (to_int::<u8>((cols / 2).min(8)), &line[i..]),
         }
     }
     (0, "")
@@ -269,7 +270,7 @@ pub fn blocks(src: &str) -> Vec<Block> {
             Some(s.bytes().take_while(|&c| c == b'#').count()).filter(|l| (1..=6).contains(l))
             && (s.len() == level || s[level..].starts_with(' '))
         {
-            out.push(b(Kind::Heading(level as u8), s[level..].trim()));
+            out.push(b(Kind::Heading(to_int::<u8>(level)), s[level..].trim()));
         } else if is_rule(s) {
             out.push(b(Kind::Rule, ""));
         } else if let Some(rest) = s.strip_prefix('>') {
@@ -462,7 +463,7 @@ pub fn source_offset_of(src: &str, words: &str, raw: &str, off: i64) -> usize {
     if off < 0 {
         return 0;
     }
-    let off = off as usize;
+    let off = to_index(off);
     if off >= raw.len() {
         return src.len();
     }

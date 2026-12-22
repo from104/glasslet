@@ -1,6 +1,7 @@
 //! `merge` (TODO-SYNC-DESIGN §5, §15): every row of the table, both
 //! orders, twice, and random edits on two PCs that must meet.
 
+use glasslet_num::to_int;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::merge::*;
@@ -603,7 +604,7 @@ impl Lcg {
         self.0 >> 33
     }
     fn pick(&mut self, n: usize) -> usize {
-        (self.next() % n.max(1) as u64) as usize
+        to_int::<usize>(self.next() % n.max(1) as u64)
     }
 }
 
@@ -630,7 +631,7 @@ fn random_edits(s: &mut Snapshot, r: &mut Lcg, tag: &str, t0: i64) {
             0 => {
                 let id = format!("{tag}{when}");
                 let mut t = task(&id, "new", when);
-                t.order = format!("{}", (b'a' + r.pick(20) as u8) as char);
+                t.order = format!("{}", (b'a' + to_int::<u8>(r.pick(20))) as char);
                 s.lists.get_mut(&lid).unwrap().list.items.push(t);
             }
             1 | 2 if n > 0 => {
@@ -689,7 +690,7 @@ fn random_edits_on_two_pcs_meet_and_lose_nothing() {
         random_edits(&mut base, &mut r, "z", 2);
         let (mut a, mut b) = (base.clone(), base.clone());
         random_edits(&mut a, &mut r, "a", 100);
-        let t0 = 100 + r.pick(3) as i64;
+        let t0 = 100 + to_int::<i64>(r.pick(3));
         random_edits(&mut b, &mut r, "b", t0);
         for bs in [Some(&base), None] {
             let x = m(bs, &a, &b);

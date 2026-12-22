@@ -1,5 +1,6 @@
 //! What people type: times, lengths, days (CLOCK-DESIGN §10).
 
+use glasslet_num::to_int;
 /// `07:30`, `7:30`, `0730`, `730`, `7`, `19`, `7:30pm`, `7pm`, `7:30 AM`,
 /// `오후 7시 30분`, `오전 7시`, `7시 반`, `19시` → (hour, minute).
 #[must_use]
@@ -58,7 +59,7 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
         Some(_) if h > 12 => return None,
         _ => h,
     };
-    (h < 24 && m < 60).then_some((h as u8, m as u8))
+    (h < 24 && m < 60).then_some((to_int::<u8>(h), to_int::<u8>(m)))
 }
 
 /// `25m`, `1h30m`, `90s`, `1h`, `1:30:00`, `25:30` (min:sec), `25` (min),
@@ -115,7 +116,7 @@ pub fn duration(s: &str) -> Option<i64> {
             "s" | "sec" | "secs" | "second" | "seconds" | "초" => 1000.0,
             _ => return None,
         };
-        total += (v * ms) as i64;
+        total += to_int::<i64>(v * ms);
     }
     if !num.is_empty() {
         return None;
@@ -186,10 +187,10 @@ pub fn weekday(s: &str) -> Option<u8> {
     let en = ["mo", "tu", "we", "th", "fr", "sa", "su"];
     let ko = ["월", "화", "수", "목", "금", "토", "일"];
     if let Some(i) = ko.iter().position(|k| t == *k || t == format!("{k}요일")) {
-        return Some(i as u8);
+        return Some(to_int::<u8>(i));
     }
     if t.len() >= 2 {
-        return en.iter().position(|e| t.starts_with(e)).map(|i| i as u8);
+        return en.iter().position(|e| t.starts_with(e)).map(to_int::<u8>);
     }
     None
 }

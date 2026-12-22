@@ -3,6 +3,7 @@
 //! memory: each memo is prepared once when its text changes ([`Prepared`]),
 //! so a query over a thousand memos stays within a frame.
 
+use glasslet_num::to_int;
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -193,7 +194,8 @@ pub fn find_prepared(p: &Prepared, query: &str) -> Option<Found> {
         let exact = occurrences(p, q);
         if !exact.is_empty() {
             // Plain letters beat consonant shortcuts.
-            score += if q.chars().any(is_cho) { 60 } else { 100 } + exact.len().min(10) as i32;
+            score +=
+                if q.chars().any(is_cho) { 60 } else { 100 } + to_int::<i32>(exact.len().min(10));
             ranges.extend(exact);
             continue;
         }
@@ -228,7 +230,7 @@ pub fn find_prepared(p: &Prepared, query: &str) -> Option<Found> {
             }
         }
         let (d, r) = best?;
-        score += 30 - 10 * d as i32;
+        score += 30 - 10 * to_int::<i32>(d);
         ranges.push(r);
     }
     if !p.aligned {

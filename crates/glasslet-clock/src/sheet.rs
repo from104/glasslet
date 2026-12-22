@@ -6,6 +6,7 @@ use crate::*;
 use glasslet_clock_core::cal::Date;
 use glasslet_clock_core::cal::rule::{Freq, LeapMode, LunarRule, Rule};
 use glasslet_clock_core::{cities, fmt, i18n::tf, parse};
+use glasslet_num::to_int;
 
 /// The repeat kinds of "more", in order.
 pub(crate) const REPEATS: [&str; 8] = [
@@ -69,7 +70,7 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
     let mut d = Draft {
         kind: "alarm".into(),
         interval: 1,
-        mday: today.d as i8,
+        mday: to_int::<i8>(today.d),
         nth: 1,
         nth_wd: today.weekday(),
         month: today.m,
@@ -141,14 +142,20 @@ pub fn open_alarm(app: &Shared, id: Option<&str>) {
                                 d.nth_wd = *wd;
                             } else {
                                 d.repeat = 3;
-                                d.mday =
-                                    r.by_month_day.first().copied().unwrap_or(al.start.d as i8);
+                                d.mday = r
+                                    .by_month_day
+                                    .first()
+                                    .copied()
+                                    .unwrap_or(to_int::<i8>(al.start.d));
                             }
                         }
                         Freq::Yearly => {
                             d.repeat = 5;
                             d.month = r.by_month.first().copied().unwrap_or(al.start.m);
-                            d.day = r.by_month_day.first().map_or(al.start.d, |x| *x as u8);
+                            d.day = r
+                                .by_month_day
+                                .first()
+                                .map_or(al.start.d, |x| to_int::<u8>(*x));
                         }
                     }
                 }
@@ -342,12 +349,12 @@ fn nth_text(n: i8) -> String {
         -1 => t("Last").into(),
         n => match glasslet_clock_core::i18n::lang() {
             "ko" => ["첫째", "둘째", "셋째", "넷째", "다섯째"]
-                .get((n - 1).max(0) as usize)
+                .get(to_int::<usize>((n - 1).max(0)))
                 .copied()
                 .unwrap_or("")
                 .into(),
             _ => ["1st", "2nd", "3rd", "4th", "5th"]
-                .get((n - 1).max(0) as usize)
+                .get(to_int::<usize>((n - 1).max(0)))
                 .copied()
                 .unwrap_or("")
                 .into(),
@@ -686,7 +693,7 @@ fn build_alarm(d: &Draft, a: &App) -> Result<Alarm, String> {
             let mut r = Rule::daily();
             r.freq = Freq::Yearly;
             r.by_month = vec![d.month];
-            r.by_month_day = vec![d.day as i8];
+            r.by_month_day = vec![to_int::<i8>(d.day)];
             Some(r)
         }
         6 | 7 => {
@@ -860,30 +867,30 @@ pub fn chose(app: &Shared, id: &str) {
                     .unwrap_or(d.repeat + 1)
                     % REPEATS.len();
             }
-            "interval" => d.interval = step_i(i64::from(d.interval), by, 1, 99) as u32,
+            "interval" => d.interval = to_int::<u32>(step_i(i64::from(d.interval), by, 1, 99)),
             "mday" => {
                 // 1 … 31, then "last" (-1).
                 let v = if d.mday < 0 { 32 } else { i64::from(d.mday) };
                 let n = step_i(v, by, 1, 32);
-                d.mday = if n == 32 { -1 } else { n as i8 };
+                d.mday = if n == 32 { -1 } else { to_int::<i8>(n) };
             }
             "nth" => {
                 let v = if d.nth < 0 { 6 } else { i64::from(d.nth) };
                 let n = step_i(v, by, 1, 6);
-                d.nth = if n == 6 { -1 } else { n as i8 };
+                d.nth = if n == 6 { -1 } else { to_int::<i8>(n) };
             }
-            "nthwd" => d.nth_wd = step_i(i64::from(d.nth_wd), by, 0, 6) as u8,
-            "month" => d.month = step_i(i64::from(d.month), by, 1, 12) as u8,
-            "day" => d.day = step_i(i64::from(d.day), by, 1, 31) as u8,
-            "lmonth" => d.lmonth = step_i(i64::from(d.lmonth), by, 1, 12) as u8,
-            "lday" => d.lday = step_i(i64::from(d.lday), by, 1, 30) as u8,
+            "nthwd" => d.nth_wd = to_int::<u8>(step_i(i64::from(d.nth_wd), by, 0, 6)),
+            "month" => d.month = to_int::<u8>(step_i(i64::from(d.month), by, 1, 12)),
+            "day" => d.day = to_int::<u8>(step_i(i64::from(d.day), by, 1, 31)),
+            "lmonth" => d.lmonth = to_int::<u8>(step_i(i64::from(d.lmonth), by, 1, 12)),
+            "lday" => d.lday = to_int::<u8>(step_i(i64::from(d.lday), by, 1, 30)),
             "leap" => d.leap_both = !d.leap_both,
             "date" => d.once_after = (d.once_after + by).max(0),
             "holidays" => d.skip_holidays = !d.skip_holidays,
             "skipnext" => d.skip_next = !d.skip_next,
             "end" => d.end = (d.end + 1) % 3,
             "until" => d.until_after = (d.until_after + by).max(0),
-            "count" => d.count = step_i(i64::from(d.count), by, 1, 999) as u32,
+            "count" => d.count = to_int::<u32>(step_i(i64::from(d.count), by, 1, 999)),
             "sound" => {
                 let cur = glasslet_clock_core::alarm::SOUNDS
                     .iter()
@@ -902,7 +909,7 @@ pub fn chose(app: &Shared, id: &str) {
                 } else {
                     d.snooze
                 };
-                d.snooze = step_i(i64::from(v), by, 1, 60) as u32;
+                d.snooze = to_int::<u32>(step_i(i64::from(v), by, 1, 60));
             }
             "tz" => {
                 // This PC's zone, then each world clock's.
@@ -1099,7 +1106,7 @@ fn search(app: &Shared, q: &str) {
             .map(|(m, path, title)| PickRow {
                 id: path.into(),
                 title: title.into(),
-                sub: glasslet_shell::time::date_of(m as i64).into(),
+                sub: glasslet_shell::time::date_of(to_int::<i64>(m)).into(),
             })
             .collect();
         (rows, ids)
@@ -1151,7 +1158,7 @@ pub fn wire(app: &Shared) {
         let up = up.clone();
         move |i| {
             if let Some(app) = up() {
-                day(&app, i.max(0) as usize);
+                day(&app, to_int::<usize>(i.max(0)));
             }
         }
     });

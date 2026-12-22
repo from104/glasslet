@@ -2,6 +2,7 @@
 //! its place), the detail panel. Built from the core's views; nothing here
 //! changes data.
 
+use glasslet_num::{to_f32, to_int};
 use std::rc::Rc;
 
 use glasslet_cal_core::Date;
@@ -156,7 +157,7 @@ pub fn task_height(notes: usize, meta: bool, chip: bool) -> f32 {
         (3.0, 22.0, 16.0, 28.0, 7.0)
     };
     top + title
-        + line * notes as f32
+        + line * to_f32(notes)
         + if meta { line + 2.0 } else { 0.0 }
         + if chip { chip_h } else { 0.0 }
         + bottom
@@ -578,7 +579,7 @@ fn list_built(app: &mut App, id: &str, today: Date, now: i64, out: &mut Vec<Buil
             &tf("Finished ({})", &[&done.len().to_string()]),
         );
         g.row.open = open_done;
-        g.row.count = done.len() as i32;
+        g.row.count = to_int::<i32>(done.len());
         g.row.spoken = format!(
             "{}, {}",
             g.row.title,
@@ -757,7 +758,7 @@ fn render_board(app: &Shared) {
                 name: l.name.clone().into(),
                 accent: accent(&a, &l.tint),
                 current: l.id == cur,
-                count: counts.get(&l.id).copied().unwrap_or(0) as i32,
+                count: to_int::<i32>(counts.get(&l.id).copied().unwrap_or(0)),
                 rows_height: y,
                 empty,
                 ..BoardCol::default()
@@ -866,7 +867,7 @@ pub fn board_show_current(app: &Shared) {
     let Some(i) = board_lists(&a).iter().position(|l| l == cur) else {
         return;
     };
-    a.ui.set_board_x_to(-(i as f32) * COL_STRIDE);
+    a.ui.set_board_x_to(-to_f32(i) * COL_STRIDE);
     a.ui.set_board_x_seq(a.ui.get_board_x_seq() + 1);
 }
 
@@ -1070,11 +1071,11 @@ pub fn render(app: &Shared) {
         if (y + b.h >= top && y <= bottom) || b.row.editing {
             // Only a row that is made can take a screen reader's focus.
             if b.row.cursor {
-                cursor_row = i as i32;
+                cursor_row = to_int::<i32>(i);
             }
             let mut r = b.row.clone();
             r.y = y;
-            r.index = i as i32;
+            r.index = to_int::<i32>(i);
             placed.push(r);
         }
         y += b.h;
@@ -1239,7 +1240,7 @@ pub fn side(app: &Shared) {
             kind: 0,
             label: t("Starred tasks").into(),
             icon: crate::icon(&a, "starred"),
-            count: n_of(View::Starred) as i32,
+            count: to_int::<i32>(n_of(View::Starred)),
             key: "6".into(),
             ..SideItem::default()
         },
@@ -1248,7 +1249,7 @@ pub fn side(app: &Shared) {
             kind: 0,
             label: t("Today").into(),
             icon: crate::icon(&a, "today"),
-            count: today_n as i32,
+            count: to_int::<i32>(today_n),
             key: "1".into(),
             ..SideItem::default()
         },
@@ -1265,7 +1266,7 @@ pub fn side(app: &Shared) {
             kind: 0,
             label: t("Overdue").into(),
             icon: crate::icon(&a, "overdue"),
-            count: overdue_n as i32,
+            count: to_int::<i32>(overdue_n),
             danger: overdue_n > 0,
             key: "3".into(),
             ..SideItem::default()
@@ -1303,7 +1304,7 @@ pub fn side(app: &Shared) {
             id: format!("l:{}", l.id).into(),
             kind: 1,
             label: l.name.clone().into(),
-            count: counts.get(&l.id).copied().unwrap_or(0) as i32,
+            count: to_int::<i32>(counts.get(&l.id).copied().unwrap_or(0)),
             accent: accent(&a, &l.tint),
             mark: a
                 .store

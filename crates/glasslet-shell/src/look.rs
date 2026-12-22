@@ -25,6 +25,7 @@
 //! `Look.system-contrast`: solid glass, strong inks.
 //! `GLASSLET_SYSTEM_CONTRAST=high|normal` skips the portal for it.
 
+use glasslet_num::{to_index, to_int};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -114,7 +115,7 @@ fn seed_from(own: &std::path::Path, old: &std::path::Path) {
     if let Ok(word) = std::fs::read_to_string(old) {
         let _ = crate::paths::write_atomic(
             own,
-            &format!("{}\n", ["auto", "light", "dark"][parse(&word) as usize]),
+            &format!("{}\n", ["auto", "light", "dark"][to_index(parse(&word))]),
         );
     }
 }
@@ -139,7 +140,7 @@ pub fn mode() -> i32 {
 /// `apply`). Other apps keep theirs.
 pub fn set_mode(m: i32) {
     if let Some(f) = file() {
-        let word = ["auto", "light", "dark"][m.clamp(0, 2) as usize];
+        let word = ["auto", "light", "dark"][to_int::<usize>(m.clamp(0, 2))];
         let _ = crate::paths::write_atomic(&f, &format!("{word}\n"));
     }
     // This app's windows now (after `follow`); another copy of the same app
@@ -160,7 +161,7 @@ static STATE: AtomicU32 = AtomicU32::new(0);
 
 fn store(mode: Option<i32>, light: Option<bool>) -> bool {
     let old = STATE.load(Ordering::SeqCst);
-    let m = mode.map_or(old & 3, |m| m.clamp(0, 2) as u32);
+    let m = mode.map_or(old & 3, |m| to_int::<u32>(m.clamp(0, 2)));
     let l = light.map_or(old & 4, |l| if l { 4 } else { 0 });
     crate::shown::set_light(m == LIGHT as u32 || (m == AUTO as u32 && l != 0));
     STATE.swap(m | l, Ordering::SeqCst) != m | l
@@ -169,7 +170,7 @@ fn store(mode: Option<i32>, light: Option<bool>) -> bool {
 /// (mode, the desktop is light) as last known.
 pub fn current() -> (i32, bool) {
     let s = STATE.load(Ordering::SeqCst);
-    ((s & 3) as i32, s & 4 != 0)
+    (to_int::<i32>(s & 3), s & 4 != 0)
 }
 
 /// The glass is light now (light mode, or auto on a light desktop).

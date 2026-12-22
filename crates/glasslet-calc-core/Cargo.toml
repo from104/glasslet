@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 glasslet-shell.workspace = true
 bigdecimal = "0.4"
 serde_json.workspace = true

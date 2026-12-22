@@ -4,6 +4,7 @@
 use crate::*;
 use glasslet_clock_core::settings::FACES;
 use glasslet_clock_core::{fmt, i18n::tf};
+use glasslet_num::{to_index, to_int};
 use slint::Model;
 
 fn entry(id: &str, label: &str, key: &str) -> MenuEntry {
@@ -524,7 +525,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "look" => {
             let m = crate::platform::look::next(crate::platform::look::current().0);
             crate::platform::look::set_mode(m);
-            app.borrow_mut().toast(t(LOOK_WORDS[m as usize]), 0, "");
+            app.borrow_mut().toast(t(LOOK_WORDS[to_index(m)]), 0, "");
             if app.borrow().ui.get_page() == "settings" {
                 refresh_settings(app);
             }
@@ -567,7 +568,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "down" | "up" | "first" | "last" if tab == 1 => {
             let (cur, n) = {
                 let a = app.borrow();
-                (a.ui.get_current(), a.row_ids.len() as i32)
+                (a.ui.get_current(), to_int::<i32>(a.row_ids.len()))
             };
             if n == 0 {
                 return false;
@@ -575,7 +576,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
             let usable = |i: i32| {
                 app.borrow()
                     .row_ids
-                    .get(i as usize)
+                    .get(to_index(i))
                     .is_some_and(|id| !id.is_empty())
             };
             let mut i = match k {
@@ -605,11 +606,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
             } else {
                 a.sw_sel.clone()
             };
-            let i = cur
-                .and_then(|c| ids.iter().position(|x| *x == c))
-                .unwrap_or(0) as i32;
-            let j = (i + if k == "down" { 1 } else { -1 }).clamp(0, ids.len() as i32 - 1);
-            if let Some(id) = ids.get(j.max(0) as usize).cloned() {
+            let i = to_int::<i32>(
+                cur.and_then(|c| ids.iter().position(|x| *x == c))
+                    .unwrap_or(0),
+            );
+            let j = (i + if k == "down" { 1 } else { -1 }).clamp(0, to_int::<i32>(ids.len()) - 1);
+            if let Some(id) = ids.get(to_int::<usize>(j.max(0))).cloned() {
                 if tab == 2 {
                     a.timer_sel = Some(id);
                 } else {
@@ -629,7 +631,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
                 let size = w.size().to_logical(w.scale_factor());
                 let id = if tab == 1 {
                     a.row_ids
-                        .get(a.ui.get_current().max(0) as usize)
+                        .get(to_int::<usize>(a.ui.get_current().max(0)))
                         .cloned()
                         .unwrap_or_default()
                 } else {
@@ -650,7 +652,7 @@ pub fn key(app: &Shared, k: &str) -> bool {
             let id = {
                 let a = app.borrow();
                 a.row_ids
-                    .get(a.ui.get_current().max(0) as usize)
+                    .get(to_int::<usize>(a.ui.get_current().max(0)))
                     .cloned()
                     .unwrap_or_default()
             };
@@ -764,7 +766,7 @@ pub fn refresh_settings(app: &Shared) {
             "Light or dark",
             2,
             false,
-            t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]),
+            t(LOOK_WORDS[to_int::<usize>(crate::platform::look::current().0.clamp(0, 2))]),
         ),
         row("h24", "24-hour time", 1, s.h24, ""),
         row("", "", 0, false, ""),
@@ -950,9 +952,9 @@ pub fn setting(app: &Shared, id: &str) {
                 }
                 return;
             }
-            "volume" => s.volume = (i64::from(s.volume) + by * 10).clamp(10, 100) as u8,
-            "snooze" => s.snooze = (i64::from(s.snooze) + by).clamp(1, 60) as u32,
-            "late" => s.late_min = (i64::from(s.late_min) + by * 5).clamp(0, 240) as u32,
+            "volume" => s.volume = to_int::<u8>((i64::from(s.volume) + by * 10).clamp(10, 100)),
+            "snooze" => s.snooze = to_int::<u32>((i64::from(s.snooze) + by).clamp(1, 60)),
+            "late" => s.late_min = to_int::<u32>((i64::from(s.late_min) + by * 5).clamp(0, 240)),
             "ring_here" => s.ring_here = !s.ring_here,
             "update" => s.update_check = !s.update_check,
             "sort" => {
@@ -1224,7 +1226,7 @@ pub fn wire(app: &Shared) {
     on!(on_search, |app, _q| view::refresh_alarms(&app));
     on!(on_alarm_pick, |app, i, ctrl, shift| view::alarm_pick(
         &app,
-        i.max(0) as usize,
+        to_int::<usize>(i.max(0)),
         ctrl,
         shift
     ));
@@ -1236,7 +1238,7 @@ pub fn wire(app: &Shared) {
     ));
     on!(on_other_open, |app, id| open_other(&app, &id));
     on!(on_timer_act, |app, id, a| view::timer_act(&app, &id, &a));
-    on!(on_preset, |app, i| preset(&app, i.max(0) as usize));
+    on!(on_preset, |app, i| preset(&app, to_int::<usize>(i.max(0))));
     on!(on_sw_act, |app, id, a| view::sw_act(&app, &id, &a));
     on!(on_world_act, |app, id, a| view::world_act(&app, &id, &a));
     on!(on_setting, |app, id| setting(&app, &id));
@@ -1286,7 +1288,7 @@ pub fn wire(app: &Shared) {
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
         let name = glasslet_shell::tint::TINTS
-            .get(i.max(0) as usize)
+            .get(to_int::<usize>(i.max(0)))
             .copied()
             .unwrap_or("ocean");
         a.settings.tint = name.into();

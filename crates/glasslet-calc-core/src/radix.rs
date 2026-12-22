@@ -1,6 +1,7 @@
 //! Number bases and bit operations (`QCalc` `RadixConverter.ts` and the bit
 //! part of `CalculatorMath.ts`).
 
+use glasslet_num::to_int;
 use std::str::FromStr;
 
 use bigdecimal::num_bigint::{BigInt, Sign};
@@ -137,7 +138,7 @@ pub fn from_radix(s: &str, radix: u32) -> Result<BigDecimal, CalcError> {
     if !frac.is_empty() {
         let num = BigInt::parse_bytes(frac.as_bytes(), radix).ok_or(CalcError::InvalidDigit)?;
         // radix is 2, 8 or 16: num / 2^m = num · 5^m / 10^m, exactly.
-        let m = frac.len() as u32 * radix.trailing_zeros();
+        let m = to_int::<u32>(frac.len()) * radix.trailing_zeros();
         v += BigDecimal::new(num * BigInt::from(5).pow(m), i64::from(m));
     }
     Ok(if neg { -v.normalized() } else { v.normalized() })
@@ -173,7 +174,7 @@ pub enum BitOp {
 }
 
 fn not(v: &BigInt, word: u32) -> BigInt {
-    let bits = (v.bits() as u32).max(word).max(1);
+    let bits = to_int::<u32>(v.bits()).max(word).max(1);
     let mask = (BigInt::one() << bits) - BigInt::one();
     truncate(v ^ mask, word)
 }

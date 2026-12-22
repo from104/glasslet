@@ -14,6 +14,7 @@
 //! are kept as they are (`Item::extra`), so an older app never drops what a
 //! newer one wrote. Clock rings them; the owning app opens them.
 
+use glasslet_num::to_int;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -353,7 +354,7 @@ pub fn device_id(state_root: &Path) -> String {
         }
     }
     // Unique enough for one person's PCs: time, process and a stack address.
-    let seed = crate::time::now_ms() as u64
+    let seed = to_int::<u64>(crate::time::now_ms())
         ^ (u64::from(std::process::id()) << 32)
         ^ (&raw const f as u64);
     let mut x = seed | 1;

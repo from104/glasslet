@@ -4,6 +4,7 @@
 //! "y":80,"w":240,"h":180,"z":3,"tint":"ocean","view":"render"}}}`.
 //! Keys this version does not know are kept as they were.
 
+use glasslet_num::to_f64;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -204,8 +205,8 @@ impl Board {
         let cols = cols.max(1);
         for i in 0.. {
             let (cx, cy) = (
-                (i % cols) as f64 * (CARD_W + GAP) + GAP,
-                (i / cols) as f64 * (CARD_H + GAP) + GAP,
+                to_f64(i % cols) * (CARD_W + GAP) + GAP,
+                to_f64(i / cols) * (CARD_H + GAP) + GAP,
             );
             let hit = self.cards.values().any(|c| {
                 cx < c.x + c.w && cx + CARD_W > c.x && cy < c.y + c.h && cy + CARD_H > c.y

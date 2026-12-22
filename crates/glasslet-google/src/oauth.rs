@@ -3,6 +3,7 @@
 //! refreshing. Each app asks for its own scopes and keeps its own refresh
 //! token in the OS keychain.
 
+use glasslet_num::to_int;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -351,7 +352,7 @@ fn base64url_decode(s: &str) -> Option<Vec<u8>> {
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            out.push((acc >> bits) as u8);
+            out.push(to_int::<u8>((acc >> bits) & 0xff));
             acc &= (1 << bits) - 1;
         }
     }

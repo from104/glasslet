@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 glasslet-calc-core.workspace = true
 glasslet-clock-core.workspace = true
 glasslet-cal-core.workspace = true

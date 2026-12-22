@@ -10,6 +10,7 @@
 //! The one rule for an hour with no 오전/오후 (§10.4): 1–6 o'clock is the
 //! afternoon; any other hour is the nearest one still ahead.
 
+use glasslet_num::to_int;
 use std::ops::Range;
 
 use crate::Date;
@@ -139,7 +140,7 @@ fn weekday(s: &str, lone_ok: bool) -> Option<u8> {
     let l = s.to_lowercase();
     for (i, k) in KO_DAYS.iter().enumerate() {
         if l == format!("{k}요일") || l == format!("{k}욜") || (lone_ok && l == *k) {
-            return Some(i as u8);
+            return Some(to_int::<u8>(i));
         }
     }
     for (i, e) in EN_DAYS.iter().enumerate() {
@@ -150,7 +151,7 @@ fn weekday(s: &str, lone_ok: bool) -> Option<u8> {
                     .split(' ')
                     .any(|f| f == l))
         {
-            return Some(i as u8);
+            return Some(to_int::<u8>(i));
         }
     }
     None
@@ -184,7 +185,7 @@ fn date_word(s: &str, today: Date) -> Option<Date> {
         return match unit {
             "" | "d" | "일" => Some(today.add_days(n)),
             "w" | "주" => Some(today.add_days(7 * n)),
-            "m" | "달" | "개월" => Some(today.add_months(n as i32)),
+            "m" | "달" | "개월" => Some(today.add_months(to_int::<i32>(n))),
             _ => None,
         };
     }
@@ -204,12 +205,12 @@ fn date_word(s: &str, today: Date) -> Option<Date> {
             return month_day(num(m)?, num(d)?, today);
         }
         let d = num(rest).filter(|d| (1..=31).contains(d))?;
-        let this = Date::new(today.y, today.m, d as u8);
+        let this = Date::new(today.y, today.m, to_int::<u8>(d));
         return match this {
             Some(x) if x >= today => Some(x),
             _ => {
                 let n = today.add_months(1);
-                Date::new(n.y, n.m, d as u8)
+                Date::new(n.y, n.m, to_int::<u8>(d))
             }
         };
     }
@@ -244,11 +245,11 @@ fn month_day(m: u32, d: u32, today: Date) -> Option<Date> {
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    let this = Date::new(today.y, m as u8, d as u8)?;
+    let this = Date::new(today.y, to_int::<u8>(m), to_int::<u8>(d))?;
     if this >= today {
         Some(this)
     } else {
-        Date::new(today.y + 1, m as u8, d as u8)
+        Date::new(today.y + 1, to_int::<u8>(m), to_int::<u8>(d))
     }
 }
 
@@ -320,24 +321,24 @@ fn time_word(s: &str) -> Option<RawTime> {
     if h > 24 || m > 59 {
         return None;
     }
-    let h = if h == 24 { 0 } else { h as u8 };
+    let h = if h == 24 { 0 } else { to_int::<u8>(h) };
     match pm {
         Some(true) if (1..=12).contains(&h) => Some(RawTime {
             h: if h == 12 { 12 } else { h + 12 },
-            m: m as u8,
+            m: to_int::<u8>(m),
             free: false,
             own: true,
         }),
         Some(false) if (1..=12).contains(&h) => Some(RawTime {
             h: if h == 12 { 0 } else { h },
-            m: m as u8,
+            m: to_int::<u8>(m),
             free: false,
             own: true,
         }),
         Some(_) => None,
         None => Some(RawTime {
             h,
-            m: m as u8,
+            m: to_int::<u8>(m),
             free: !padded && (1..=12).contains(&h) && h != 12,
             own: false,
         }),
@@ -417,7 +418,7 @@ pub fn parse_when(text: &str, now: Civil) -> Option<When> {
             }
             if let Some(mi) = en_month(b)
                 && let Some(d) = next.and_then(num)
-                && let Some(x) = month_day(mi as u32 + 1, d, now.date)
+                && let Some(x) = month_day(to_int::<u32>(mi) + 1, d, now.date)
             {
                 date = Some(x);
                 spans.extend([w.range(), ws[i + 1].range()]);
@@ -681,7 +682,7 @@ pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
             }
             // "12/24~26": the end is a day of the same month.
             if let (Some(x), Some(d)) = (date_word(&a, now.date), num(c.trim_end_matches('일')))
-                && let Some(y) = Date::new(x.y, x.m, d as u8).filter(|y| *y >= x)
+                && let Some(y) = Date::new(x.y, x.m, to_int::<u8>(d)).filter(|y| *y >= x)
             {
                 return Some(Span {
                     kind: SpanKind::Dates(x, y),

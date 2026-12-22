@@ -4,6 +4,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use glasslet_num::to_int;
 mod menus;
 mod platform;
 mod ring;
@@ -599,7 +600,9 @@ fn apply_synced_settings(app: &Shared) {
         a.lang = set_language(&code);
         let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
         a.ui.set_tint(view::tint_named(&all, &a.settings.tint));
-        a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4) as i32);
+        a.ui.set_tint_pick(to_int::<i32>(
+            glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4),
+        ));
         a.ui.set_motion(a.settings.motion);
         glasslet_shell::shown::set_animations(a.settings.motion);
         a.ui.set_h24(a.settings.h24);

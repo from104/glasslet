@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 log.workspace = true
 glasslet-memo-core.workspace = true
 glasslet-memo-sync = { workspace = true, features = ["tls-native"] }

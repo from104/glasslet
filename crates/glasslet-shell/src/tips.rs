@@ -2,6 +2,7 @@
 //! tips split by a `%%` line, each with a `#### ` title. glasslet-ui's
 //! `TipsDialog` shows one at a time.
 
+use glasslet_num::to_int;
 /// The tips of `src`: (title, body Markdown). Slint's `StyledText` has no
 /// headings, so a second `#### ` heading becomes an underlined line.
 #[must_use]
@@ -68,8 +69,8 @@ pub fn step(index: usize, step: i32, len: usize) -> usize {
     if len == 0 {
         return 0;
     }
-    let len = len as i64;
-    ((index as i64 + i64::from(step)).rem_euclid(len)) as usize
+    let len = to_int::<i64>(len);
+    to_int::<usize>((to_int::<i64>(index) + i64::from(step)).rem_euclid(len))
 }
 
 /// The dialog's state in an app: open or not, and which tip.

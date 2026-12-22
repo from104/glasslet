@@ -4,6 +4,7 @@
 use crate::*;
 use glasslet_clock_core::cal::{Date, lunar};
 use glasslet_clock_core::{cities, fmt, i18n::tf};
+use glasslet_num::{to_f32, to_int};
 use slint::{Model, SharedString};
 
 pub fn strings(items: &[&str]) -> ModelRc<SharedString> {
@@ -60,7 +61,9 @@ pub fn setup(app: &Shared) {
     let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
     a.ui.set_all_tints(ModelRc::new(VecModel::from(all.clone())));
     a.ui.set_tint(tint_named(&all, &a.settings.tint));
-    a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4) as i32);
+    a.ui.set_tint_pick(to_int::<i32>(
+        glasslet_shell::tint::index(&a.settings.tint).unwrap_or(4),
+    ));
     a.ui.set_glass_alpha(a.settings.alpha);
     a.ui.set_motion(a.settings.motion);
     glasslet_shell::shown::set_animations(a.settings.motion);
@@ -70,7 +73,7 @@ pub fn setup(app: &Shared) {
     a.ui.set_tab(i32::from(a.settings.tab));
     if let Some((w, h)) = a.settings.size {
         a.ui.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
     if let Some((x, y)) = a.settings.pos {
         crate::platform::window::restore_position(a.ui.window(), (x, y));
@@ -83,8 +86,8 @@ pub fn set_tab(app: &Shared, tab: i32) {
         let mut a = app.borrow_mut();
         a.ui.set_tab(tab);
         a.ui.set_page("".into());
-        if a.settings.tab != tab as u8 {
-            a.settings.tab = tab as u8;
+        if a.settings.tab != to_int::<u8>(tab) {
+            a.settings.tab = to_int::<u8>(tab);
             a.save_settings();
         }
     }
@@ -602,8 +605,8 @@ pub fn refresh_alarms(app: &Shared) {
     a.ui.set_next_alarm(quiet.unwrap_or(next_text).into());
     a.ui.set_alarm_search(a.alarms.list.len() >= 10);
     let cur = a.ui.get_current();
-    if cur >= rows.len() as i32 {
-        a.ui.set_current(rows.len() as i32 - 1);
+    if cur >= to_int::<i32>(rows.len()) {
+        a.ui.set_current(to_int::<i32>(rows.len()) - 1);
     }
     // Same number of rows: change them in place, so a row being clicked
     // (a double-click on it) is not made anew between the two presses.
@@ -671,7 +674,7 @@ pub fn picked(app: &Shared) -> Vec<String> {
     }
     let cur = a.ui.get_current();
     a.row_ids
-        .get(cur.max(0) as usize)
+        .get(to_int::<usize>(cur.max(0)))
         .filter(|id| !id.is_empty() && !id.starts_with("other:"))
         .cloned()
         .into_iter()
@@ -803,7 +806,7 @@ pub fn refresh_timers(app: &Shared) {
     let sel = cards
         .iter()
         .position(|c| c.selected)
-        .map_or(-1, |i| i as i32);
+        .map_or(-1, |i| to_int::<i32>(i));
     a.ui.set_timers(ModelRc::new(VecModel::from(cards)));
     a.ui.set_timer_sel(sel);
     let presets: Vec<String> = a.presets.iter().map(|ms| short_len(*ms)).collect();
@@ -938,14 +941,14 @@ pub fn refresh_sws(app: &Shared) {
             label: w.label.clone().into(),
             time: fmt::stopwatch(w.elapsed(steady)).into(),
             running: w.running(),
-            laps: w.laps.len() as i32,
+            laps: to_int::<i32>(w.laps.len()),
             selected: a.sw_sel.as_deref() == Some(w.id.as_str()),
         })
         .collect();
     let sel = cards
         .iter()
         .position(|c| c.selected)
-        .map_or(-1, |i| i as i32);
+        .map_or(-1, |i| to_int::<i32>(i));
     a.ui.set_sws(ModelRc::new(VecModel::from(cards)));
     a.ui.set_sw_sel(sel);
     let laps: Vec<LapRow> = a

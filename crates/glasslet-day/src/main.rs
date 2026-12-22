@@ -6,6 +6,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use glasslet_num::{to_f32, to_index, to_int};
 mod i18n;
 mod platform;
 mod pointer;
@@ -428,10 +429,10 @@ fn set_view(app: &Shared, v: &str) {
                 7
             }
         };
-        let hh = app.borrow().settings.hour_h as f32;
+        let hh = to_f32(app.borrow().settings.hour_h);
         app.borrow()
             .ui
-            .set_grid_scroll(-((start as f32) * hh - 10.0).max(0.0));
+            .set_grid_scroll(-(to_f32(start) * hh - 10.0).max(0.0));
     }
 }
 
@@ -458,7 +459,7 @@ fn select_at_slot(app: &Shared) {
         (a.cursor, a.slot_min)
     };
     let at = glasslet_day_core::time::to_ms(
-        Wall::new(d, (m / 60) as u8, (m % 60) as u8),
+        Wall::new(d, to_int::<u8>(m / 60), to_int::<u8>(m % 60)),
         &Zone::Floating,
     );
     let hit = {
@@ -474,8 +475,8 @@ fn select_at_slot(app: &Shared) {
 /// Scrolls the grid so the slot cursor is in view.
 fn keep_slot_in_view(app: &Shared) {
     let a = app.borrow();
-    let hh = a.settings.hour_h as f32;
-    let y = a.slot_min as f32 / 60.0 * hh;
+    let hh = to_f32(a.settings.hour_h);
+    let y = to_f32(a.slot_min) / 60.0 * hh;
     let top = -a.ui.get_grid_scroll();
     let size =
         a.ui.window()
@@ -495,12 +496,15 @@ fn select_step(app: &Shared, n: i32) -> bool {
         return false;
     }
     let cur = app.borrow().sel.clone();
-    let i = cur
-        .and_then(|c| ids.iter().position(|x| *x == c))
-        .map_or(if n > 0 { 0 } else { ids.len() as i32 - 1 }, |i| {
-            (i as i32 + n).clamp(0, ids.len() as i32 - 1)
-        });
-    app.borrow_mut().sel = Some(ids[i as usize].clone());
+    let i = cur.and_then(|c| ids.iter().position(|x| *x == c)).map_or(
+        if n > 0 {
+            0
+        } else {
+            to_int::<i32>(ids.len()) - 1
+        },
+        |i| (to_int::<i32>(i) + n).clamp(0, to_int::<i32>(ids.len()) - 1),
+    );
+    app.borrow_mut().sel = Some(ids[to_index(i)].clone());
     refresh_rows(app);
     true
 }
@@ -1269,11 +1273,11 @@ fn start_rename(app: &Shared, id: &str, name: &str) {
 fn quick_defaults(app: &Shared) -> Defaults {
     let a = app.borrow();
     let time = (view::grid_on(&a) && a.slot_shown)
-        .then(|| ((a.slot_min / 60) as u8, (a.slot_min % 60) as u8));
+        .then(|| (to_int::<u8>(a.slot_min / 60), to_int::<u8>(a.slot_min % 60)));
     Defaults {
         date: a.cursor,
         time,
-        minutes: a.settings.minutes as u32,
+        minutes: to_int::<u32>(a.settings.minutes),
     }
 }
 
@@ -1409,7 +1413,7 @@ fn quick_chip(app: &Shared, i: i32) {
         .borrow()
         .ui
         .get_quick_chips()
-        .row_data(i as usize)
+        .row_data(to_index(i))
         .map(|c| c.kind.to_string())
         .unwrap_or_default();
     if kind == "alt" {
@@ -1440,7 +1444,7 @@ fn quick_chip(app: &Shared, i: i32) {
                 .borrow()
                 .ui
                 .get_quick_chips()
-                .row_data(i as usize)
+                .row_data(to_index(i))
                 .map(|c| c.text.trim_start_matches('#').to_string())
                 .unwrap_or_default();
             q.chips
@@ -1677,7 +1681,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
     if let Some(c) = cursor_on
         && let Some(i) = grid.iter().position(|x| *x == c)
     {
-        a.ui.set_dp_cursor(i as i32);
+        a.ui.set_dp_cursor(to_int::<i32>(i));
     }
 }
 
@@ -1824,7 +1828,7 @@ fn key(app: &Shared, k: &str) -> bool {
     if app.borrow().ui.get_cals_open() && matches!(k, "up" | "down" | "space" | "o") {
         let (n, sel) = {
             let a = app.borrow();
-            (a.store.cals.len() as i32, a.ui.get_cal_sel())
+            (to_int::<i32>(a.store.cals.len()), a.ui.get_cal_sel())
         };
         match k {
             "up" => app.borrow().ui.set_cal_sel((sel - 1).max(0)),
@@ -1835,7 +1839,7 @@ fn key(app: &Shared, k: &str) -> bool {
                     .borrow()
                     .store
                     .cals
-                    .get(sel.max(0) as usize)
+                    .get(to_int::<usize>(sel.max(0)))
                     .map(|c| c.id.clone());
                 if let Some(id) = id {
                     let y = 200 + sel.max(0) * 32;
@@ -1847,7 +1851,7 @@ fn key(app: &Shared, k: &str) -> bool {
                     .borrow()
                     .store
                     .cals
-                    .get(sel.max(0) as usize)
+                    .get(to_int::<usize>(sel.max(0)))
                     .map(|c| c.id.clone());
                 if let Some(id) = id {
                     cal_act(app, "toggle", &id);
@@ -2018,7 +2022,7 @@ fn key(app: &Shared, k: &str) -> bool {
             a.settings.hour_h =
                 (a.settings.hour_h + step).clamp(settings::HOUR_MIN, settings::HOUR_MAX);
             let h = a.settings.hour_h;
-            a.ui.set_hour_h(h as f32);
+            a.ui.set_hour_h(to_f32(h));
             a.save_settings();
         }
         "l" => {
@@ -2028,7 +2032,7 @@ fn key(app: &Shared, k: &str) -> bool {
                 t("Lunar dates: off"),
                 t("Lunar dates: 1st and 15th"),
                 t("Lunar dates: every day"),
-            ][a.settings.lunar as usize];
+            ][to_index(a.settings.lunar)];
             a.toast(note, 0, "");
             a.save_settings();
             drop(a);
@@ -2083,7 +2087,7 @@ fn key(app: &Shared, k: &str) -> bool {
                 .iter()
                 .position(|c| c.kind == "alt");
             if let Some(i) = has {
-                quick_chip(app, i as i32);
+                quick_chip(app, to_int::<i32>(i));
             }
         }
         "help" | "?" => show_page(app, "help"),
@@ -2102,7 +2106,7 @@ fn key(app: &Shared, k: &str) -> bool {
                 .borrow()
                 .store
                 .cals
-                .get(i.max(0) as usize)
+                .get(to_int::<usize>(i.max(0)))
                 .map(|c| (c.id.clone(), c.name.clone()));
             let Some((id, name)) = cal else { return false };
             start_rename(app, &id, &name);
@@ -2152,7 +2156,7 @@ fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
 /// A choice that shows its current value and steps to the next on a press
 /// (kind 2, as Clock's settings: the state is always visible).
 fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
-    let i = index.clamp(0, options.len() as i32 - 1) as usize;
+    let i = to_int::<usize>(index.clamp(0, to_int::<i32>(options.len()) - 1));
     SettingRow {
         id: id.into(),
         label: t(label).into(),
@@ -2198,8 +2202,8 @@ fn next_choice(a: &App, key: &str) -> Option<i32> {
             3,
         ),
         "tint" => cur_len(
-            glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2) as i32,
-            glasslet_shell::tint::TINTS.len() as i32,
+            to_int::<i32>(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2)),
+            to_int::<i32>(glasslet_shell::tint::TINTS.len()),
         ),
         _ => None,
     }
@@ -2229,7 +2233,9 @@ fn absorb_settings(app: &Shared) {
         if old.tint != a.settings.tint {
             let all: Vec<Tint> = a.ui.global::<Tints>().get_all().iter().collect();
             a.ui.set_tint(view::tint_named(&all, &a.settings.tint));
-            a.ui.set_tint_pick(glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2) as i32);
+            a.ui.set_tint_pick(to_int::<i32>(
+                glasslet_shell::tint::index(&a.settings.tint).unwrap_or(2),
+            ));
         }
     }
     if app.borrow().ui.get_page() == "settings" {
@@ -2296,7 +2302,7 @@ fn settings_rows(app: &Shared) {
             "tint",
             "Color",
             &tint_names,
-            glasslet_shell::tint::index(&s.tint).unwrap_or(2) as i32,
+            to_int::<i32>(glasslet_shell::tint::index(&s.tint).unwrap_or(2)),
         ),
         srow("defcal", "Default calendar", 2, false, &def_cal),
         group(
@@ -2406,7 +2412,7 @@ fn setting(app: &Shared, id: &str) {
         let mut a = app.borrow_mut();
         match (key, idx) {
             ("lang", Some(i)) => {
-                a.settings.lang = ["", "ko", "en"][i.clamp(0, 2) as usize].into();
+                a.settings.lang = ["", "ko", "en"][to_int::<usize>(i.clamp(0, 2))].into();
                 let l = i18n::set_lang(&a.settings.lang);
                 let _ = slint::select_bundled_translation(l);
                 ui_words(a.ui.global::<UiTxt>());
@@ -2428,9 +2434,11 @@ fn setting(app: &Shared, id: &str) {
             ("lunar", Some(i)) => a.settings.lunar = i,
             ("holidays", _) => a.settings.holidays = !a.settings.holidays,
             ("todos", _) => a.settings.todos = !a.settings.todos,
-            ("minutes", Some(i)) => a.settings.minutes = [30, 60, 120][i.clamp(0, 2) as usize],
+            ("minutes", Some(i)) => {
+                a.settings.minutes = [30, 60, 120][to_int::<usize>(i.clamp(0, 2))]
+            }
             ("remind", Some(i)) => {
-                a.settings.remind = ["", "-10m", "-1h"][i.clamp(0, 2) as usize].into();
+                a.settings.remind = ["", "-10m", "-1h"][to_int::<usize>(i.clamp(0, 2))].into();
             }
             ("tint", Some(i)) => {
                 drop(a);
@@ -3145,7 +3153,7 @@ fn cell_pressed(app: &Shared, i: i32) {
         let a = app.borrow();
         glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
     };
-    let d = grid[i.clamp(0, 41) as usize];
+    let d = grid[to_int::<usize>(i.clamp(0, 41))];
     if app.borrow().moving.is_some() {
         // V then a press: there.
         let to = {
@@ -3309,7 +3317,7 @@ fn wire(app: &Shared) {
             let a = app.borrow();
             glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
         };
-        set_cursor(&app, grid[i.clamp(0, 41) as usize]);
+        set_cursor(&app, grid[to_int::<usize>(i.clamp(0, 41))]);
         app.borrow_mut().sel = None;
         popup(
             &app,
@@ -3380,7 +3388,7 @@ fn wire(app: &Shared) {
         let d = from.add_days(i64::from(col).clamp(0, n - 1));
         {
             let mut a = app.borrow_mut();
-            a.slot_min = (min as i64).clamp(0, 23 * 60 + 30);
+            a.slot_min = to_int::<i64>(min).clamp(0, 23 * 60 + 30);
             a.slot_shown = true;
             a.sel = None;
         }
@@ -3388,8 +3396,8 @@ fn wire(app: &Shared) {
         if app.borrow().moving.is_some() {
             let to = Moment::At(Wall::new(
                 d,
-                (min as i64 / 60) as u8,
-                (min as i64 % 60) as u8,
+                to_int::<u8>(to_int::<i64>(min) / 60),
+                to_int::<u8>(to_int::<i64>(min) % 60),
             ));
             if let Some(m) = app.borrow_mut().moving.as_mut() {
                 m.to = to;
@@ -3533,7 +3541,7 @@ fn wire(app: &Shared) {
             let a = app.borrow();
             glasslet_cal_core::month_grid(a.dp_month.0, a.dp_month.1, a.shared.week_start)
         };
-        dp_pick(&app, grid[i.clamp(0, 41) as usize]);
+        dp_pick(&app, grid[to_int::<usize>(i.clamp(0, 41))]);
     });
     // The side bar's small month (GCAL-PARITY §H).
     on!(on_mini_step, |app, n| {
@@ -3549,7 +3557,7 @@ fn wire(app: &Shared) {
         let d = {
             let a = app.borrow();
             glasslet_cal_core::month_grid(a.mini_month.0, a.mini_month.1, a.shared.week_start)
-                [i.clamp(0, 41) as usize]
+                [to_int::<usize>(i.clamp(0, 41))]
         };
         set_cursor(&app, d);
         {
@@ -3635,7 +3643,7 @@ fn wire(app: &Shared) {
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
         let name = glasslet_shell::tint::TINTS
-            .get(i.max(0) as usize)
+            .get(to_int::<usize>(i.max(0)))
             .copied()
             .unwrap_or("azalea");
         a.settings.tint = name.into();
@@ -3815,7 +3823,9 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             .collect(),
     ));
     ui.set_tint(view::tint_named(&all, &settings.tint));
-    ui.set_tint_pick(glasslet_shell::tint::index(&settings.tint).unwrap_or(2) as i32);
+    ui.set_tint_pick(to_int::<i32>(
+        glasslet_shell::tint::index(&settings.tint).unwrap_or(2),
+    ));
     ui.set_glass_alpha(settings.alpha);
     ui.set_motion(settings.motion);
     glasslet_shell::shown::set_animations(settings.motion);
@@ -3825,7 +3835,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     if let Some((w, h)) = size {
         // Saved logical (crate::platform::window::geometry).
         ui.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
 
     let app: Shared = Rc::new_cyclic(|me| {

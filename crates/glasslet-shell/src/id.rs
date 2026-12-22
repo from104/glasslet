@@ -7,6 +7,7 @@
 //!   UIDs such as `x@google.com` stay whole).
 //! - [`split_ack_key`]: an ack key `source:<id>@<occ>#-10m@<at>` → its parts.
 
+use glasslet_num::to_int;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,12 +32,12 @@ fn noise() -> u64 {
 /// A new id for `ms` (milliseconds since 1970).
 #[must_use]
 pub fn new_at(ms: i64) -> String {
-    let t = (ms.max(0) as u128) & ((1u128 << 48) - 1);
-    let r = (u128::from(noise()) << 16) | u128::from(noise() as u16);
+    let t = to_int::<u128>(ms.max(0)) & ((1u128 << 48) - 1);
+    let r = (u128::from(noise()) << 16) | u128::from(to_int::<u16>(noise() & 0xffff));
     let v = (t << 80) | (r & ((1u128 << 80) - 1));
     let mut out = [0u8; 26];
     for (i, c) in out.iter_mut().enumerate() {
-        let shift = 125 - 5 * i as u32;
+        let shift = 125 - 5 * to_int::<u32>(i);
         *c = CROCKFORD[((v >> shift) & 31) as usize];
     }
     String::from_utf8(out.to_vec()).unwrap_or_default()

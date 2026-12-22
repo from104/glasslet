@@ -4,6 +4,7 @@
 //! (`useSettingsManager.ts`, schemaVersion 2), so a `QCalc` export imports
 //! as is, and Glasslet keeps its own extras under `"glasslet"`.
 
+use glasslet_num::to_int;
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::str::FromStr;
@@ -49,7 +50,7 @@ impl Default for NumberFormat {
 impl NumberFormat {
     #[must_use]
     pub fn places(&self) -> i32 {
-        DECIMAL_PLACES[(self.decimal_level.clamp(-1, 5) + 1) as usize]
+        DECIMAL_PLACES[to_int::<usize>(self.decimal_level.clamp(-1, 5) + 1)]
     }
 
     /// Group the integer part; keeps a trailing dot while typing.
@@ -83,7 +84,7 @@ impl NumberFormat {
         let places = self.places();
         let n =
             BigDecimal::from_str(raw.trim_end_matches('.')).unwrap_or_else(|_| BigDecimal::zero());
-        if places >= 0 && !n.is_zero() && magnitude(&n) < DISPLAY_DIGITS as i64 {
+        if places >= 0 && !n.is_zero() && magnitude(&n) < to_int::<i64>(DISPLAY_DIGITS) {
             let r = n.with_scale_round(i64::from(places), RoundingMode::HalfEven);
             let s = r.to_plain_string();
             let s = if s.starts_with('-') && s.trim_start_matches(['-', '0', '.']).is_empty() {
@@ -103,7 +104,7 @@ fn magnitude(n: &BigDecimal) -> i64 {
         return 0;
     }
     let (int, scale) = n.as_bigint_and_exponent();
-    int.magnitude().to_string().len() as i64 - 1 - scale
+    to_int::<i64>(int.magnitude().to_string().len()) - 1 - scale
 }
 
 /// Up to 16 significant digits, or `1.2345e+40` when that cannot fit.
@@ -112,7 +113,7 @@ fn scientific_or_plain(n: &BigDecimal) -> String {
         return "0".into();
     }
     let m = magnitude(n);
-    let max = DISPLAY_DIGITS as i64;
+    let max = to_int::<i64>(DISPLAY_DIGITS);
     if (-5..max).contains(&m) {
         let r = n.with_scale_round((max - 1 - m).max(0), RoundingMode::HalfUp);
         if magnitude(&r) < max {
@@ -215,10 +216,10 @@ fn read_format(f: &Value, into: &mut NumberFormat) {
         into.use_grouping = b;
     }
     if let Some(u) = int(f.get("groupingUnit")).filter(|u| matches!(u, 3 | 4)) {
-        into.grouping_unit = u as u8;
+        into.grouping_unit = to_int::<u8>(u);
     }
     if let Some(d) = int(f.get("decimalPlaces")).filter(|d| (-1..=5).contains(d)) {
-        into.decimal_level = d as i8;
+        into.decimal_level = to_int::<i8>(d);
     }
 }
 
@@ -394,7 +395,7 @@ impl Prefs {
     /// The tint's name (saved by name, so the list can change).
     #[must_use]
     pub fn tint_name(&self) -> &'static str {
-        TINTS[self.tint.rem_euclid(TINTS.len() as i32) as usize]
+        TINTS[self.tint.rem_euclid(to_int::<i32>(TINTS.len())) as usize]
     }
 
     /// Read a Glasslet settings file or a `QCalc` settings export. Missing
@@ -445,7 +446,7 @@ impl Prefs {
         if let Some(s) =
             int(get(&v, &["settings", "recordFontSize"])).filter(|s| (0..=2).contains(s))
         {
-            self.record_font_size = s as u8;
+            self.record_font_size = to_int::<u8>(s);
         }
         if let Some(b) = get(&v, &["calc", "isShiftLocked"]).and_then(Value::as_bool) {
             self.shift_locked = b;
@@ -457,7 +458,7 @@ impl Prefs {
             .and_then(Value::as_str)
             .and_then(glasslet_shell::tint::index)
         {
-            self.tint = i as i32;
+            self.tint = to_int::<i32>(i);
         }
         if let Some(m) = get(&v, &["ui", "currentTab"])
             .and_then(Value::as_str)
@@ -468,9 +469,9 @@ impl Prefs {
         if let Some(r) = v.get("radix") {
             let rp = &mut self.radix;
             if let Some(w) =
-                int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&(*w as u32)))
+                int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&to_int::<u32>(*w)))
             {
-                rp.word_size = w as u32;
+                rp.word_size = to_int::<u32>(w);
             }
             if let Some(x) = r
                 .get("sourceRadix")
@@ -565,15 +566,18 @@ impl Prefs {
                 .get("tint")
                 .and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
             if let Some(i) = name.and_then(glasslet_shell::tint::index) {
-                self.tint = i as i32;
+                self.tint = to_int::<i32>(i);
             }
             if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
-                self.window = Some((w.clamp(200, 10_000) as u32, h.clamp(200, 10_000) as u32));
+                self.window = Some((
+                    to_int::<u32>(w.clamp(200, 10_000)),
+                    to_int::<u32>(h.clamp(200, 10_000)),
+                ));
             }
             if let (Some(x), Some(y)) = (int(g.get("x")), int(g.get("y"))) {
                 self.window_pos = Some((
-                    x.clamp(-100_000, 100_000) as i32,
-                    y.clamp(-100_000, 100_000) as i32,
+                    to_int::<i32>(x.clamp(-100_000, 100_000)),
+                    to_int::<i32>(y.clamp(-100_000, 100_000)),
                 ));
             }
             if let Some(b) = g.get("animations").and_then(Value::as_bool) {
@@ -589,7 +593,7 @@ impl Prefs {
                 .filter(|o| (30..=100).contains(o))
                 .map(|o| o.max(50))
             {
-                self.glass_opacity = o as u8;
+                self.glass_opacity = to_int::<u8>(o);
             }
             if let Some(s) = g.get("formulaDraft").and_then(Value::as_str) {
                 self.formula_draft = s.to_string();
@@ -862,7 +866,7 @@ mod tests {
             ("EUR", "JPY")
         );
         assert_eq!(p.currency.favorites, vec!["JPY".to_string()]);
-        assert_eq!(TINTS[p.tint as usize], "ocean");
+        assert_eq!(TINTS[glasslet_num::to_index(p.tint)], "ocean");
         let mut f = vec!["a".to_string()];
         toggle_favorite(&mut f, "b");
         toggle_favorite(&mut f, "a");

@@ -1,5 +1,6 @@
 //! Config folders, atomic saving, and lock files.
 
+use glasslet_num::to_int;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -112,7 +113,9 @@ fn temp_path_for(path: &Path) -> PathBuf {
         let n = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        (n as u32) ^ ((n >> 32) as u32) ^ std::process::id().rotate_left(16)
+        to_int::<u32>(n & 0xffff_ffff)
+            ^ to_int::<u32>((n >> 32) & 0xffff_ffff)
+            ^ std::process::id().rotate_left(16)
     });
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut name = OsString::from(path.as_os_str());

@@ -4,6 +4,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use glasslet_num::{to_f32, to_index, to_int};
 mod i18n;
 mod pages;
 mod platform;
@@ -364,9 +365,9 @@ fn words(app: &Shared) {
     a.ui.set_weekdays(model(
         (0..7)
             .map(|i| {
-                SharedString::from(view::wd_name(
-                    ((a.shared.week_start as usize + i) % 7) as u8,
-                ))
+                SharedString::from(view::wd_name(to_int::<u8>(
+                    (a.shared.week_start as usize + i) % 7,
+                )))
             })
             .collect(),
     ));
@@ -741,7 +742,7 @@ fn drain_pending(app: &Shared) {
             a.toast(t("Saved"), 0, "");
         } else {
             a.retry_wait = (a.retry_wait * 2).clamp(1, 30);
-            a.retry_at = now + a.retry_wait as i64 * 1000;
+            a.retry_at = now + to_int::<i64>(a.retry_wait) * 1000;
         }
         a.pending = left;
     }
@@ -934,7 +935,9 @@ fn step_cursor(app: &Shared, n: i32, extend: bool) -> bool {
                     ids.len() - 1
                 }
             }
-            Some(i) => (i as i64 + i64::from(n)).clamp(0, ids.len() as i64 - 1) as usize,
+            Some(i) => to_int::<usize>(
+                (to_int::<i64>(i) + i64::from(n)).clamp(0, to_int::<i64>(ids.len()) - 1),
+            ),
         };
         ids[j].clone()
     };
@@ -1429,11 +1432,11 @@ fn shift_order(app: &Shared, n: i32) -> bool {
             return false;
         };
         // Ctrl+Shift+↑↓, V's Home/End: to the first or last place.
-        let j = (i as i64 + i64::from(n)).clamp(0, same.len() as i64 - 1);
-        if j == i as i64 {
+        let j = (to_int::<i64>(i) + i64::from(n)).clamp(0, to_int::<i64>(same.len()) - 1);
+        if j == to_int::<i64>(i) {
             return true;
         }
-        (id, same[j as usize].clone(), n < 0)
+        (id, same[to_index(j)].clone(), n < 0)
     };
     let place = if up {
         Place::Before(other)
@@ -1933,7 +1936,7 @@ fn dp_fill(app: &Shared, cursor_on: Option<Date>) {
     if let Some(c) = cursor_on
         && let Some(i) = grid.iter().position(|x| *x == c)
     {
-        a.ui.set_dp_cursor(i as i32);
+        a.ui.set_dp_cursor(to_int::<i32>(i));
     }
 }
 
@@ -2482,9 +2485,9 @@ fn start_list_edit(app: &Shared, l: &str) {
         a.ui.set_side_edit_y(
             view::SIDE_TOP
                 + 26.0
-                + view::SIDE_VIEWS as f32 * view::SIDE_ROW
+                + to_f32(view::SIDE_VIEWS) * view::SIDE_ROW
                 + 26.0
-                + i as f32 * view::SIDE_ROW,
+                + to_f32(i) * view::SIDE_ROW,
         );
     }
     a.ui.set_side_edit_text(name.into());
@@ -2612,7 +2615,7 @@ fn quick_chip(app: &Shared, i: i32, alt: bool) {
         .borrow()
         .ui
         .get_quick_chips()
-        .row_data(i as usize)
+        .row_data(to_index(i))
         .map(|c| c.kind.to_string())
         .unwrap_or_default();
     if alt {
@@ -2634,7 +2637,7 @@ fn quick_chip(app: &Shared, i: i32, alt: bool) {
         let a = app.borrow();
         quick::parse(&text, civil_now(&a), &lists_named(&a), default_due(&a), &[])
     };
-    let Some(c) = q.chips.get(i as usize) else {
+    let Some(c) = q.chips.get(to_index(i)) else {
         return;
     };
     if c.kind == ChipKind::DefaultDue {
@@ -3953,7 +3956,7 @@ fn wire(app: &Shared) {
             let a = app.borrow();
             glasslet_cal_core::month_grid(a.dp_month.0, a.dp_month.1, a.shared.week_start)
         };
-        dp_pick(&app, Some(grid[i.clamp(0, 41) as usize]));
+        dp_pick(&app, Some(grid[to_int::<usize>(i.clamp(0, 41))]));
     });
     on!(on_dp_act, |app, a0| {
         match a0.as_str() {
@@ -4032,7 +4035,7 @@ fn wire(app: &Shared) {
     on!(on_colour_chosen, |app, i| {
         let mut a = app.borrow_mut();
         let name = glasslet_shell::tint::TINTS
-            .get(i.max(0) as usize)
+            .get(to_int::<usize>(i.max(0)))
             .copied()
             .unwrap_or("forest");
         a.win.tint = name.into();
@@ -4194,7 +4197,9 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     let all: Vec<Tint> = ui.global::<Tints>().get_all().iter().collect();
     ui.set_all_tints(model(all.clone()));
     ui.set_tint(view::tint_named(&all, &win.tint));
-    ui.set_tint_pick(glasslet_shell::tint::index(&win.tint).unwrap_or(1) as i32);
+    ui.set_tint_pick(to_int::<i32>(
+        glasslet_shell::tint::index(&win.tint).unwrap_or(1),
+    ));
     ui.set_glass_alpha(win.alpha);
     ui.set_motion(settings.motion);
     glasslet_shell::shown::set_animations(settings.motion);
@@ -4202,7 +4207,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     if let Some((w, h)) = win.size {
         // geometry() keeps the logical size; physical would shrink it on HiDPI.
         ui.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
     // §25.1: the list in `at`, the filter in `filter` (older files kept
     // a filter in `at`: go() finds the list).

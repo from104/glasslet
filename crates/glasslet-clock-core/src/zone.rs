@@ -5,6 +5,7 @@
 //! forward) rings an hour later, a time that exists twice rings the first.
 
 use glasslet_cal_core::Date;
+use glasslet_num::to_int;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -39,11 +40,11 @@ pub fn reset() {
 #[must_use]
 pub fn instant(date: Date, h: u8, m: u8, tz: &TimeZone) -> Option<i64> {
     let dt = DateTime::new(
-        date.y as i16,
-        date.m as i8,
-        date.d as i8,
-        h as i8,
-        m as i8,
+        to_int::<i16>(date.y),
+        to_int::<i8>(date.m),
+        to_int::<i8>(date.d),
+        to_int::<i8>(h),
+        to_int::<i8>(m),
         0,
         0,
     )
@@ -72,13 +73,13 @@ pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
     Parts {
         date: Date {
             y: i32::from(d.year()),
-            m: d.month() as u8,
-            d: d.day() as u8,
+            m: to_int::<u8>(d.month()),
+            d: to_int::<u8>(d.day()),
         },
-        h: d.hour() as u8,
-        m: d.minute() as u8,
-        s: d.second() as u8,
-        ms: d.millisecond() as u16,
+        h: to_int::<u8>(d.hour()),
+        m: to_int::<u8>(d.minute()),
+        s: to_int::<u8>(d.second()),
+        ms: to_int::<u16>(d.millisecond()),
         offset: z.offset().seconds(),
     }
 }

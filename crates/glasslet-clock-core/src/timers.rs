@@ -5,6 +5,7 @@
 //! system time never stretches a running timer or stopwatch; what is saved
 //! still reads as wall time, so they carry on after a restart.
 
+use glasslet_num::{to_f32, to_f64};
 use glasslet_shell::reminders::Open;
 use serde_json::{Value, json};
 
@@ -57,7 +58,7 @@ impl Timer {
         if self.dur <= 0 {
             return 1.0;
         }
-        (1.0 - self.remaining(now) as f64 / self.dur as f64).clamp(0.0, 1.0) as f32
+        to_f32((1.0 - to_f64(self.remaining(now)) / to_f64(self.dur)).clamp(0.0, 1.0))
     }
 
     pub fn start(&mut self, now: i64) {

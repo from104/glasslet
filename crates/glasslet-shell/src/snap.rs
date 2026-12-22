@@ -7,6 +7,7 @@
 //! Pure geometry in one coordinate space (physical pixels for windows,
 //! logical for frames inside a window); the caller gathers the targets.
 
+use glasslet_num::to_int;
 /// A rectangle: x, y, width, height.
 pub type Rect = (i32, i32, u32, u32);
 
@@ -23,7 +24,7 @@ impl Pull {
     /// The Suite's distances (logical 10 and 8) at a scale factor.
     #[must_use]
     pub fn at_scale(scale: f64) -> Self {
-        let px = |v: f64| (v * scale).round().max(1.0) as i32;
+        let px = |v: f64| to_int::<i32>((v * scale).round().max(1.0));
         Pull {
             gap: px(GAP),
             reach: px(REACH),
@@ -62,11 +63,11 @@ impl Targets {
 }
 
 fn right(r: Rect) -> i32 {
-    r.0 + r.2 as i32
+    r.0 + to_int::<i32>(r.2)
 }
 
 fn bottom(r: Rect) -> i32 {
-    r.1 + r.3 as i32
+    r.1 + to_int::<i32>(r.3)
 }
 
 /// Two spans [a0, a1) and [b0, b1) come within `d` of each other.
@@ -157,9 +158,9 @@ fn nearest(v: i32, stops: &[(i32, bool)], reach: i32) -> i32 {
 pub fn snap_move(r: Rect, t: &Targets, pull: Pull) -> (i32, i32) {
     let axis = |horizontal: bool| {
         let (p, len) = if horizontal {
-            (r.0, r.2 as i32)
+            (r.0, to_int::<i32>(r.2))
         } else {
-            (r.1, r.3 as i32)
+            (r.1, to_int::<i32>(r.3))
         };
         let span = if horizontal {
             (r.1, bottom(r))
@@ -199,9 +200,9 @@ pub type Limits = ((u32, u32), (u32, u32));
 pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Limits) -> Rect {
     let axis = |horizontal: bool, e: i32, (least, most): (u32, u32)| -> (i32, u32) {
         let (p, len) = if horizontal {
-            (r.0, r.2 as i32)
+            (r.0, to_int::<i32>(r.2))
         } else {
-            (r.1, r.3 as i32)
+            (r.1, to_int::<i32>(r.3))
         };
         let span = if horizontal {
             (r.1, bottom(r))
@@ -212,9 +213,9 @@ pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Lim
             -1 => {
                 let end = p + len;
                 let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach)
-                    .min(end - least as i32)
+                    .min(end - to_int::<i32>(least))
                     .max(end.saturating_sub_unsigned(most));
-                (a, (end - a) as u32)
+                (a, to_int::<u32>(end - a))
             }
             1 => {
                 let b = nearest(
@@ -222,11 +223,11 @@ pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Lim
                     &stops(t, pull, false, horizontal, span),
                     pull.reach,
                 )
-                .max(p + least as i32)
+                .max(p + to_int::<i32>(least))
                 .min(p.saturating_add_unsigned(most));
-                (p, (b - p) as u32)
+                (p, to_int::<u32>(b - p))
             }
-            _ => (p, len as u32),
+            _ => (p, to_int::<u32>(len)),
         }
     };
     let (x, w) = axis(true, edge.0, (size.0.0, size.1.0));
@@ -256,30 +257,30 @@ pub fn resize_rect(
                 hi: i32,
                 (least, most): (u32, u32)|
      -> (i32, u32) {
-        let end = now.0 + now.1 as i32;
+        let end = now.0 + to_int::<i32>(now.1);
         match e {
             1 => {
                 let p = was.0;
                 let e2 = (end + d)
                     .min(hi.max(end))
-                    .max(p + least as i32)
+                    .max(p + to_int::<i32>(least))
                     .min(p.saturating_add_unsigned(most));
-                (p, (e2 - p) as u32)
+                (p, to_int::<u32>(e2 - p))
             }
             -1 => {
-                let end = was.0 + was.1 as i32;
+                let end = was.0 + to_int::<i32>(was.1);
                 let p2 = (now.0 + d)
                     .max(lo.min(now.0))
-                    .min(end - least as i32)
+                    .min(end - to_int::<i32>(least))
                     .max(end.saturating_sub_unsigned(most));
-                (p2, (end - p2) as u32)
+                (p2, to_int::<u32>(end - p2))
             }
             _ => now,
         }
     };
     let (bx0, by0, bx1, by1) = bounds.map_or(
         (i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2),
-        |(x, y, w, h)| (x, y, x + w as i32, y + h as i32),
+        |(x, y, w, h)| (x, y, x + to_int::<i32>(w), y + to_int::<i32>(h)),
     );
     let (x, w) = axis(
         (r.0, r.2),

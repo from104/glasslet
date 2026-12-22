@@ -3,6 +3,7 @@
 //! Suite's shared settings (`shared.json`), not here. Window state is in
 //! `<state>/day/window.json`.
 
+use glasslet_num::{to_f32, to_int};
 use std::path::Path;
 
 use glasslet_shell::fullscreen::Big;
@@ -91,7 +92,7 @@ impl Settings {
             alpha: o
                 .get("alpha")
                 .and_then(Value::as_f64)
-                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
+                .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             on_top: b("onTop", false),
             view: if s("view", &d.view) == "list" {
                 "list".into()
@@ -173,8 +174,18 @@ pub fn load_window(state: &Path) -> Place {
     let Ok(v) = serde_json::from_str::<Value>(&t) else {
         return (None, None);
     };
-    let size = (|| Some((v.get("w")?.as_u64()? as u32, v.get("h")?.as_u64()? as u32)))();
-    let pos = (|| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))();
+    let size = (|| {
+        Some((
+            to_int::<u32>(v.get("w")?.as_u64()?),
+            to_int::<u32>(v.get("h")?.as_u64()?),
+        ))
+    })();
+    let pos = (|| {
+        Some((
+            to_int::<i32>(v.get("x")?.as_i64()?),
+            to_int::<i32>(v.get("y")?.as_i64()?),
+        ))
+    })();
     (size, pos)
 }
 

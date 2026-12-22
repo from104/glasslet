@@ -1,6 +1,7 @@
 //! Wall-clock times, zones and instants (jiff), and the iCalendar forms.
 
 use glasslet_cal_core::Date;
+use glasslet_num::to_int;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -107,9 +108,9 @@ impl Wall {
         let r = t.rem_euclid(86_400);
         Wall {
             date,
-            h: (r / 3600) as u8,
-            m: (r % 3600 / 60) as u8,
-            s: (r % 60) as u8,
+            h: to_int::<u8>(r / 3600),
+            m: to_int::<u8>(r % 3600 / 60),
+            s: to_int::<u8>(r % 60),
         }
     }
 
@@ -124,12 +125,12 @@ impl Wall {
 #[must_use]
 pub fn to_ms(w: Wall, z: &Zone) -> i64 {
     let Ok(dt) = DateTime::new(
-        w.date.y as i16,
-        w.date.m as i8,
-        w.date.d as i8,
-        w.h as i8,
-        w.m as i8,
-        w.s as i8,
+        to_int::<i16>(w.date.y),
+        to_int::<i8>(w.date.m),
+        to_int::<i8>(w.date.d),
+        to_int::<i8>(w.h),
+        to_int::<i8>(w.m),
+        to_int::<i8>(w.s),
         0,
     ) else {
         return 0;
@@ -148,12 +149,12 @@ pub fn from_ms(ms: i64, z: &Zone) -> Wall {
     Wall {
         date: Date {
             y: i32::from(d.year()),
-            m: d.month() as u8,
-            d: d.day() as u8,
+            m: to_int::<u8>(d.month()),
+            d: to_int::<u8>(d.day()),
         },
-        h: d.hour() as u8,
-        m: d.minute() as u8,
-        s: d.second() as u8,
+        h: to_int::<u8>(d.hour()),
+        m: to_int::<u8>(d.minute()),
+        s: to_int::<u8>(d.second()),
     }
 }
 

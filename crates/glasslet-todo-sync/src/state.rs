@@ -1,6 +1,7 @@
 //! This PC's sync state (`<state>/todo/sync-drive.json`) and the bases
 //! (`sync-base/`, one previous in `sync-base-prev/`): never synced.
 
+use glasslet_num::to_int;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -99,7 +100,7 @@ impl State {
             last_ok: i(&v, "last_ok").unwrap_or(0),
             last_error: s(&v, "last_error"),
             skew: i(&v, "skew"),
-            aside: v.get("aside").and_then(Value::as_u64).unwrap_or(0) as usize,
+            aside: to_int::<usize>(v.get("aside").and_then(Value::as_u64).unwrap_or(0)),
             frozen: v
                 .get("frozen")
                 .and_then(Value::as_array)

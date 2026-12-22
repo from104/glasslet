@@ -6,6 +6,7 @@
 //! live in the struct, not in the RRULE string.
 
 use crate::{Date, days_in_month, lunar};
+use glasslet_num::to_int;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Freq {
@@ -161,7 +162,8 @@ impl Rule {
                     for item in v.split(',') {
                         let item = item.trim().to_ascii_uppercase();
                         let (num, wd) = item.split_at(item.len().saturating_sub(2));
-                        let wd = WEEKDAYS.iter().position(|&w| w == wd).ok_or_else(bad)? as u8;
+                        let wd =
+                            to_int::<u8>(WEEKDAYS.iter().position(|&w| w == wd).ok_or_else(bad)?);
                         let n: i8 = if num.is_empty() {
                             0
                         } else {
@@ -399,7 +401,7 @@ impl<'a> Dates<'a> {
 
     /// YEARLY: the first period index at or after `p` whose month is expanded.
     fn wanted_month_at_or_after(&self, p: i64) -> i64 {
-        let m = p.rem_euclid(12) as u32; // 0-based month
+        let m = to_int::<u32>(p.rem_euclid(12)); // 0-based month
         let ahead = u32::from(self.months >> 1) & 0xfff;
         let later = ahead >> m;
         if later != 0 {
@@ -494,7 +496,10 @@ impl<'a> Dates<'a> {
             }
             Freq::Monthly => {
                 let mi = month_index(self.start) + n;
-                let (y, m) = (mi.div_euclid(12) as i32, (mi.rem_euclid(12) + 1) as u8);
+                let (y, m) = (
+                    to_int::<i32>(mi.div_euclid(12)),
+                    to_int::<u8>(mi.rem_euclid(12) + 1),
+                );
                 if in_months(m) {
                     expand_month(r, self.start, y, m, &mut self.buf);
                 }
@@ -503,7 +508,7 @@ impl<'a> Dates<'a> {
             Freq::Yearly => {
                 let y = i64::from(self.start.y) + p.div_euclid(12) * self.interval;
                 let Ok(y) = i32::try_from(y) else { return None };
-                let m = (p.rem_euclid(12) + 1) as u8;
+                let m = to_int::<u8>(p.rem_euclid(12) + 1);
                 if self.months & 1 << m != 0 {
                     if r.by_month.is_empty() && r.by_month_day.is_empty() && !r.by_day.is_empty() {
                         expand_year_by_day(r, y, m, &mut self.buf);
@@ -627,12 +632,12 @@ impl Iterator for Dates<'_> {
 }
 
 fn month_day_matches(r: &Rule, d: Date) -> bool {
-    let dim = days_in_month(d.y, d.m) as i8;
+    let dim = to_int::<i8>(days_in_month(d.y, d.m));
     r.by_month_day.iter().any(|&md| {
         if md > 0 {
-            md == d.d as i8
+            md == to_int::<i8>(d.d)
         } else {
-            dim + 1 + md == d.d as i8
+            dim + 1 + md == to_int::<i8>(d.d)
         }
     })
 }
@@ -654,7 +659,11 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
                 i32::from(dim) + 1 + i32::from(md)
             };
             if d >= 1 && d <= i32::from(dim) {
-                let date = Date { y, m, d: d as u8 };
+                let date = Date {
+                    y,
+                    m,
+                    d: to_int::<u8>(d),
+                };
                 if r.by_day.is_empty() || r.by_day.iter().any(|&(_, w)| w % 7 == date.weekday()) {
                     out.push(date);
                 }
@@ -683,7 +692,7 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
                     out.push(Date {
                         y,
                         m,
-                        d: first_w + 7 * k as u8,
+                        d: first_w + 7 * to_int::<u8>(k),
                     });
                 }
             }

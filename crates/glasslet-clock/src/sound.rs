@@ -6,6 +6,7 @@
 //! The sound grows louder over the first half minute. A scratch run (tests,
 //! headless checks) is silent unless `GLASSLET_CLOCK_SOUND=1`.
 
+use glasslet_num::{to_f32, to_int};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 
@@ -61,7 +62,7 @@ impl Player {
     fn play(&mut self) {
         let Some(f) = self.file.clone() else { return };
         // Grows over the first rounds (each about 3 s).
-        let gain = (0.35 + 0.65 * (self.round as f32 / 8.0)).min(1.0);
+        let gain = (0.35 + 0.65 * (to_f32(self.round) / 8.0)).min(1.0);
         #[cfg(target_os = "android")]
         {
             let _ = gain;
@@ -122,7 +123,7 @@ impl Drop for Player {
 fn spawn(f: &Path, gain: f32) -> Option<Child> {
     use std::process::{Command, Stdio};
     // PipeWire, then PulseAudio, then ALSA.
-    let vol = ((gain * 65536.0) as u32).to_string();
+    let vol = to_int::<u32>(gain * 65536.0).to_string();
     let tries: [(&str, Vec<String>); 3] = [
         (
             "pw-play",
@@ -197,17 +198,17 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
         ],
     };
     let total = 3.0f32;
-    let n = (total * RATE as f32) as usize;
+    let n = to_int::<usize>(total * to_f32(RATE));
     let mut samples = vec![0f32; n];
     for &(start, len, freq) in notes {
-        let s0 = (start * RATE as f32) as usize;
-        let count = (len * RATE as f32) as usize;
+        let s0 = to_int::<usize>(start * to_f32(RATE));
+        let count = to_int::<usize>(len * to_f32(RATE));
         for i in 0..count {
             let k = s0 + i;
             if k >= n {
                 break;
             }
-            let t = i as f32 / RATE as f32;
+            let t = to_f32(i) / to_f32(RATE);
             // A quick attack and a bell's decay.
             let env = (t / 0.004).min(1.0) * (-t * if name == "beep" { 2.0 } else { 4.0 }).exp();
             let tone = (t * freq * std::f32::consts::TAU).sin()
@@ -216,7 +217,7 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
         }
     }
     let mut out = Vec::with_capacity(44 + n * 2);
-    let data_len = (n * 2) as u32;
+    let data_len = to_int::<u32>(n * 2);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + data_len).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
@@ -231,7 +232,7 @@ pub fn wav(name: &str, volume: u8) -> Vec<u8> {
     out.extend_from_slice(&data_len.to_le_bytes());
     for s in samples {
         let v = (s * amp).clamp(-1.0, 1.0);
-        out.extend_from_slice(&((v * 32_000.0) as i16).to_le_bytes());
+        out.extend_from_slice(&to_int::<i16>(v * 32_000.0).to_le_bytes());
     }
     out
 }

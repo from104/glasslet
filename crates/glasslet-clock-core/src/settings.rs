@@ -1,5 +1,6 @@
 //! Clock's settings (CLOCK-DESIGN §3.7), this PC only.
 
+use glasslet_num::{to_f32, to_int};
 use serde_json::{Map, Value, json};
 
 /// The clock faces, in the order the menu offers them.
@@ -146,11 +147,11 @@ impl Settings {
             alpha: o
                 .get("alpha")
                 .and_then(Value::as_f64)
-                .map_or(d.alpha, |a| (a as f32).clamp(0.5, 1.0)),
+                .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             motion: b("motion", d.motion),
             sort: s("sort", "next"),
-            size: pair("size").map(|(w, h)| (w.max(1) as u32, h.max(1) as u32)),
-            pos: pair("pos").map(|(x, y)| (x as i32, y as i32)),
+            size: pair("size").map(|(w, h)| (to_int::<u32>(w.max(1)), to_int::<u32>(h.max(1)))),
+            pos: pair("pos").map(|(x, y)| (to_int::<i32>(x), to_int::<i32>(y))),
             on_top: b("onTop", false),
             tab: n("tab", 0).min(3) as u8,
             no_tray_told: b("noTrayTold", false),

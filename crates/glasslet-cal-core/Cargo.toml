@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 serde_json.workspace = true
 
 [lints]

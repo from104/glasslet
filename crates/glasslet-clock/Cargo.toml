@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 log.workspace = true
 glasslet-clock-core.workspace = true
 # Day's reminders are written by Day's core; Clock calls it (DAY-TODO-CONTRACT §10.2).

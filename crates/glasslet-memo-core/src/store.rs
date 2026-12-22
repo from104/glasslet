@@ -7,6 +7,7 @@
 use crate::board::{Board, Card};
 use crate::lock;
 use crate::names;
+use glasslet_num::to_int;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -188,7 +189,7 @@ fn stamp(meta: &std::fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as u64)
+        .map_or(0, |d| to_int::<u64>(d.as_millis()))
 }
 
 /// What a scan sees: every memo file (path, time, size) and every board.
@@ -512,7 +513,7 @@ impl Store {
     /// The file's modified time set to `ms` (and the list's order with it).
     fn set_file_time(&mut self, path: &str, ms: i64) -> io::Result<()> {
         let abs = self.abs(path);
-        let t = UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0) as u64);
+        let t = UNIX_EPOCH + std::time::Duration::from_millis(to_int::<u64>(ms.max(0)));
         std::fs::File::options()
             .write(true)
             .open(&abs)?

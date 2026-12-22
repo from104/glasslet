@@ -6,6 +6,7 @@
 //! The lock is held only while files are read or written, never while the
 //! caller talks to the network.
 
+use glasslet_num::to_int;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -75,7 +76,9 @@ fn skipped(name: &str) -> bool {
 
 fn file_ms(path: &Path) -> Option<i64> {
     let t = fs::metadata(path).and_then(|m| m.modified()).ok()?;
-    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+    Some(to_int::<i64>(
+        t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis(),
+    ))
 }
 
 fn read(path: &Path, files: &mut BTreeMap<PathBuf, u64>) -> io::Result<String> {

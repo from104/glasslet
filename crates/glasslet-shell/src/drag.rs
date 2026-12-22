@@ -3,6 +3,7 @@
 
 use crate::native;
 use crate::snap;
+use glasslet_num::to_int;
 use std::cell::{Cell, RefCell};
 
 /// One window's drag. On X11 / XWayland, Windows and macOS the app moves
@@ -60,8 +61,8 @@ impl Mover {
             // board's anchor).
             Some(p) if stuck < 8 || bounds.is_some() => {
                 let (x, y) = (
-                    p.0 + (f64::from(dx) * k).round() as i32,
-                    p.1 + (f64::from(dy) * k).round() as i32,
+                    p.0 + to_int::<i32>((f64::from(dx) * k).round()),
+                    p.1 + to_int::<i32>((f64::from(dy) * k).round()),
                 );
                 let s = native::outer_size(window);
                 let (x, y) = snap::snap_move(
@@ -129,7 +130,9 @@ pub fn clamp_into(r: (i32, i32, u32, u32), bounds: Option<(i32, i32, u32, u32)>)
     let Some((bx, by, bw, bh)) = bounds else {
         return (r.0, r.1);
     };
-    let fit = |p: i32, len: u32, b: i32, blen: u32| p.min(b + blen as i32 - len as i32).max(b);
+    let fit = |p: i32, len: u32, b: i32, blen: u32| {
+        p.min(b + to_int::<i32>(blen) - to_int::<i32>(len)).max(b)
+    };
     (fit(r.0, r.2, bx, bw), fit(r.1, r.3, by, bh))
 }
 
@@ -151,13 +154,16 @@ impl Mover {
             self.gather(window, r.bounds);
         }
         let start = self.start.get().unwrap_or(now);
-        let px = |v: f32| (f64::from(v) * k).round() as i32;
-        let min = (px(r.min.0).max(1) as u32, px(r.min.1).max(1) as u32);
+        let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
+        let min = (
+            to_int::<u32>(px(r.min.0).max(1)),
+            to_int::<u32>(px(r.min.1).max(1)),
+        );
         // An unbounded Slint max is huge: `px` saturates, and it is never
         // under the least size.
         let max = (
-            px(r.max.0).max(min.0 as i32) as u32,
-            px(r.max.1).max(min.1 as i32) as u32,
+            to_int::<u32>(px(r.max.0).max(to_int::<i32>(min.0))),
+            to_int::<u32>(px(r.max.1).max(to_int::<i32>(min.1))),
         );
         let n = snap::resize_rect(
             now,

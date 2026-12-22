@@ -12,6 +12,7 @@ use glasslet_clock_core::cal::lunar::{self, LunarDate};
 use glasslet_clock_core::cal::rule::{Freq, LeapMode, LunarRule, Rule};
 use glasslet_clock_core::store::{self, Paths, State};
 use glasslet_clock_core::{cmd, fmt, parse, zone};
+use glasslet_num::to_int;
 use glasslet_shell::reminders;
 use serde_json::{Value, json};
 
@@ -830,7 +831,7 @@ fn alarm_add(ctx: &Ctx, args: &[String], edit: Option<&String>) -> CliResult<()>
         let mut r = Rule::daily();
         r.freq = Freq::Yearly;
         r.by_month = vec![m];
-        r.by_month_day = vec![d as i8];
+        r.by_month_day = vec![to_int::<i8>(d)];
         rule = Some(Some(r));
     }
     if let Some(l) = &lunar_on {

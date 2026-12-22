@@ -1,6 +1,7 @@
 //! Store-level tests (TODO-DESIGN §18). Every test works in its own
 //! scratch folder; nothing touches the real data, state or reminders.
 
+use glasslet_num::to_int;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1078,10 +1079,10 @@ fn perf() {
         let keys = crate::order::spread(100);
         for (i, key) in keys.iter().enumerate() {
             list.items.push(crate::Task {
-                id: glasslet_shell::id::new_at(1_700_000_000_000 + (l * 100 + i) as i64),
+                id: glasslet_shell::id::new_at(1_700_000_000_000 + to_int::<i64>(l * 100 + i)),
                 title: format!("할일 {l}-{i} 보고서 정리"),
                 note: "- [ ] 하나\n- [ ] 둘".into(),
-                due: Some(Due::at(d(T0).add_days((i % 40) as i64 - 10), 14, 0)),
+                due: Some(Due::at(d(T0).add_days(to_int::<i64>(i % 40) - 10), 14, 0)),
                 remind: if i % 5 == 0 {
                     Remind::parse("-10m")
                 } else {

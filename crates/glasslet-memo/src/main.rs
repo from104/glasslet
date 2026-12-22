@@ -7,6 +7,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+use glasslet_num::{to_f32, to_index, to_int};
 slint::include_modules!();
 
 mod memo_ui;
@@ -209,7 +210,7 @@ const LOOK_WORDS: [&str; 3] = [
 fn look_next(app: &Shared) {
     let m = crate::platform::look::next(crate::platform::look::current().0);
     crate::platform::look::set_mode(m);
-    app.borrow_mut().toast(t(LOOK_WORDS[m as usize]), 0, "");
+    app.borrow_mut().toast(t(LOOK_WORDS[to_index(m)]), 0, "");
     if app.borrow().list.get_page() == "settings" {
         refresh_settings(app);
     }
@@ -748,7 +749,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
             glasslet_memo_core::TINTS
                 .iter()
                 .position(|t| *t == tint_name)
-                .map_or(-1, |i| i as i32),
+                .map_or(-1, |i| to_int::<i32>(i)),
         );
         ui.set_lines(view::md_lines(&text, tint.accent, 400));
         ui.set_tint(tint);
@@ -772,15 +773,18 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
         ui.set_on_top(p.on_top);
         if let Some(alpha) = p.alpha {
-            ui.set_glass_alpha(alpha as f32);
+            ui.set_glass_alpha(to_f32(alpha));
         }
         let (w, h) = p
             .size
-            .or_else(|| card.as_ref().map(|c| (c.w as u32, c.h as u32 + 30)))
+            .or_else(|| {
+                card.as_ref()
+                    .map(|c| (to_int::<u32>(c.w), to_int::<u32>(c.h) + 30))
+            })
             .unwrap_or((260, 280));
         ui.window().set_size(slint::LogicalSize::new(
-            w.max(200) as f32,
-            h.max(110) as f32,
+            to_f32(w.max(200)),
+            to_f32(h.max(110)),
         ));
         a.wins.push(Win {
             id,
@@ -907,8 +911,8 @@ fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
         ..Default::default()
     });
     ui.set_ctx_items(ModelRc::new(VecModel::from(with_keys(items))));
-    ui.set_ctx_x(at.0 as f32);
-    ui.set_ctx_y(at.1 as f32);
+    ui.set_ctx_x(to_f32(at.0));
+    ui.set_ctx_y(to_f32(at.1));
     ui.set_ctx_open(true);
     true
 }
@@ -1187,7 +1191,7 @@ fn on_memo_focus_changed(weak: &Weak<RefCell<App>>, id: i32, focused: bool) {
 fn on_memo_row_geom(weak: &Weak<RefCell<App>>, id: i32, k: i32, y: f32, h: f32) {
     with_win(weak, id, |a, i| {
         let rows = &mut a.wins[i].rows;
-        let k = k.max(0) as usize;
+        let k = to_int::<usize>(k.max(0));
         if rows.len() <= k {
             rows.resize(k + 1, (0.0, 0.0));
         }
@@ -1238,11 +1242,19 @@ fn on_memo_edit_here(weak: &Weak<RefCell<App>>, id: i32, line: i32, off: i32) {
         let at = source_offset(&ui, line, off);
         if ui.get_view_mode() == "live" {
             let src = ui.get_source().to_string();
-            let start = md::source_line_span(&src, line.max(0) as usize).0;
-            line_start(&ui, line, if off < 0 { -1 } else { (at - start) as i32 });
+            let start = md::source_line_span(&src, to_int::<usize>(line.max(0))).0;
+            line_start(
+                &ui,
+                line,
+                if off < 0 {
+                    -1
+                } else {
+                    to_int::<i32>(at - start)
+                },
+            );
         } else {
             ui.invoke_focus_editor();
-            ui.invoke_select(at as i32, at as i32);
+            ui.invoke_select(to_int::<i32>(at), to_int::<i32>(at));
         }
     }
 }
@@ -1252,7 +1264,7 @@ fn on_memo_source_offset(weak: &Weak<RefCell<App>>, id: i32, line: i32, off: i32
     let i = app.borrow().win(id);
     let Some(i) = i else { return 0 };
     let ui = app.borrow().wins[i].ui.clone_strong();
-    source_offset(&ui, line, off) as i32
+    to_int::<i32>(source_offset(&ui, line, off))
 }
 
 fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedString) {
@@ -1268,10 +1280,10 @@ fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedString) {
         // A paste of several lines: they become lines.
         let t = text.replace("\r\n", "\n");
         let len = t.len();
-        line_replace(&app, id, &ui, l as usize, 1, &t, len);
+        line_replace(&app, id, &ui, to_index(l), 1, &t, len);
         return;
     }
-    let src = md::replace_lines(&ui.get_source(), l as usize, 1, &[text.as_str()]);
+    let src = md::replace_lines(&ui.get_source(), to_index(l), 1, &[text.as_str()]);
     ui.set_source(src.into());
     let mut a = app.borrow_mut();
     a.wins[i].dirty = true;
@@ -1292,8 +1304,8 @@ fn on_memo_line_key(
         &app,
         id,
         &key,
-        anchor.max(0) as usize,
-        cursor.max(0) as usize,
+        to_int::<usize>(anchor.max(0)),
+        to_int::<usize>(cursor.max(0)),
     )
 }
 
@@ -1366,7 +1378,7 @@ fn on_memo_toggle_task(weak: &Weak<RefCell<App>>, id: i32, line: i32) {
         let i = app.borrow().win(id);
         if let Some(i) = i {
             let ui = app.borrow().wins[i].ui.clone_strong();
-            if let Some(new) = md::toggle_task(&ui.get_source(), line as usize) {
+            if let Some(new) = md::toggle_task(&ui.get_source(), to_index(line)) {
                 ui.set_source(new.clone().into());
                 live_relines(&ui);
                 app.borrow_mut().wins[i].dirty = true;
@@ -1390,8 +1402,8 @@ fn on_memo_command(
         &app,
         id,
         &cmd,
-        anchor.max(0) as usize,
-        cursor.max(0) as usize,
+        to_int::<usize>(anchor.max(0)),
+        to_int::<usize>(cursor.max(0)),
     )
 }
 
@@ -1504,9 +1516,9 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
     ui.invoke_focus_editor();
     // Dragging up keeps the cursor at the top, as a selection does.
     if row < from {
-        ui.invoke_select(end as i32, start as i32);
+        ui.invoke_select(to_int::<i32>(end), to_int::<i32>(start));
     } else {
-        ui.invoke_select(start as i32, end as i32);
+        ui.invoke_select(to_int::<i32>(start), to_int::<i32>(end));
     }
 }
 
@@ -1515,7 +1527,7 @@ fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
 /// The live view's lines: rendered, with a row for the line being edited.
 fn live_relines(ui: &MemoUi) {
     let l = ui.get_edit_line();
-    let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(l as usize);
+    let edit = (l >= 0 && ui.get_view_mode() == "live").then_some(to_index(l));
     ui.set_lines(view::md_lines_with(
         &ui.get_source(),
         ui.get_tint().accent,
@@ -1531,7 +1543,7 @@ fn live_relines(ui: &MemoUi) {
 fn source_offset(ui: &MemoUi, line: i32, off: i32) -> usize {
     use slint::Model;
     let src = ui.get_source().to_string();
-    let (start, end) = md::source_line_span(&src, line.max(0) as usize);
+    let (start, end) = md::source_line_span(&src, to_int::<usize>(line.max(0)));
     let row = ui.get_lines().iter().find(|l| l.line == line);
     let (words, raw) = row
         .map(|l| (l.plain.to_string(), l.text.raw_text()))
@@ -1547,24 +1559,24 @@ fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
     let l = if line < 0 {
         lines.len() - 1
     } else {
-        (line as usize).min(lines.len() - 1)
+        to_index(line).min(lines.len() - 1)
     };
     let text = lines[l];
     let mut c = if cursor < 0 {
         text.len()
     } else {
-        (cursor as usize).min(text.len())
+        to_index(cursor).min(text.len())
     };
     while !text.is_char_boundary(c) {
         c -= 1;
     }
     ui.set_edit_text(text.into());
-    ui.set_edit_cursor(c as i32);
+    ui.set_edit_cursor(to_int::<i32>(c));
     // Another row becomes the editor: the rows are made again so the new
     // one takes the focus where the cursor goes.
     ui.set_edit_line(-1);
     live_relines(ui);
-    ui.set_edit_line(l as i32);
+    ui.set_edit_line(to_int::<i32>(l));
     live_relines(ui);
 }
 
@@ -1596,7 +1608,7 @@ fn line_replace(
         a.wins[i].dirty = true;
         a.wins[i].edited_at = Instant::now();
     });
-    line_start(ui, (at + k) as i32, c as i32);
+    line_start(ui, to_int::<i32>(at + k), to_int::<i32>(c));
 }
 
 fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> bool {
@@ -1607,7 +1619,7 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
     if l < 0 {
         return false;
     }
-    let l = l as usize;
+    let l = to_index(l);
     let src = ui.get_source().to_string();
     let lines = md::source_lines(&src);
     let Some(&cur) = lines.get(l) else {
@@ -1660,7 +1672,7 @@ fn live_key(app: &Shared, id: i32, key: &str, anchor: usize, cursor: usize) -> b
                 .char_indices()
                 .nth(col)
                 .map_or(target.len(), |(b, _)| b);
-            line_start(&ui, to as i32, c as i32);
+            line_start(&ui, to_int::<i32>(to), to_int::<i32>(c));
         }
         "done" => {
             ui.set_edit_line(-1);
@@ -1718,7 +1730,7 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
         let at = if shown {
             cursor
         } else if ui.get_edit_line() >= 0 {
-            md::source_line_span(&src, ui.get_edit_line() as usize).1
+            md::source_line_span(&src, to_index(ui.get_edit_line())).1
         } else {
             src.len()
         };
@@ -1731,12 +1743,12 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
             a.wins[i].edited_at = Instant::now();
         }
         if shown {
-            ui.invoke_select(e.cursor as i32, e.cursor as i32);
+            ui.invoke_select(to_int::<i32>(e.cursor), to_int::<i32>(e.cursor));
         } else {
             let line = e.text[..e.cursor].matches('\n').count();
             let start = md::source_line_span(&e.text, line).0;
             if ui.get_view_mode() == "live" {
-                line_start(&ui, line as i32, (e.cursor - start) as i32);
+                line_start(&ui, to_int::<i32>(line), to_int::<i32>(e.cursor - start));
             } else {
                 live_relines(&ui);
             }
@@ -1781,7 +1793,7 @@ fn memo_command(app: &Shared, id: i32, cmd: &str, anchor: usize, cursor: usize) 
     let Some(e) = edit else { return false };
     ui.set_source(e.text.into());
     sync_src_lines(&ui);
-    ui.invoke_select(e.anchor as i32, e.cursor as i32);
+    ui.invoke_select(to_int::<i32>(e.anchor), to_int::<i32>(e.cursor));
     let mut a = app.borrow_mut();
     a.wins[i].dirty = true;
     a.wins[i].edited_at = Instant::now();
@@ -3594,11 +3606,11 @@ fn make_memo(app: &Shared, from: Option<&str>, folder: Option<&str>, text: &str)
         let w = w.memo_window()?;
         let (x, y, ww, wh) = drag::outer_rect(w.window())?;
         let (mx, my, mw, mh) = drag::monitor_at(w.window(), x, y)?;
-        let gap = (12.0 * crate::platform::native::scale_factor(w.window())) as i32;
-        if x + ww as i32 * 2 + gap <= mx + mw as i32 {
-            Some((x + ww as i32 + gap, y))
-        } else if y + wh as i32 * 2 + gap <= my + mh as i32 {
-            Some((x, y + wh as i32 + gap))
+        let gap = to_int::<i32>(12.0 * crate::platform::native::scale_factor(w.window()));
+        if x + to_int::<i32>(ww) * 2 + gap <= mx + to_int::<i32>(mw) {
+            Some((x + to_int::<i32>(ww) + gap, y))
+        } else if y + to_int::<i32>(wh) * 2 + gap <= my + to_int::<i32>(mh) {
+            Some((x, y + to_int::<i32>(wh) + gap))
         } else {
             Some((x + 3 * gap, y + 3 * gap))
         }
@@ -3867,7 +3879,7 @@ fn refresh_list(app: &Shared) {
     );
     a.list_model.set_vec(items);
     let cur = a.list.get_current();
-    if cur >= paths.len() as i32 {
+    if cur >= to_int::<i32>(paths.len()) {
         a.list.set_current(-1);
     }
     a.list_paths = paths;
@@ -4750,8 +4762,8 @@ fn refresh_settings(app: &Shared) {
     } else {
         a.store.root.display().to_string()
     };
-    let lang_name = [t("System"), "한국어", "English"][lang as usize];
-    let view_name = t(["Live", "Auto", "Source", "Rendered"][view as usize]);
+    let lang_name = [t("System"), "한국어", "English"][to_index(lang)];
+    let view_name = t(["Live", "Auto", "Source", "Rendered"][to_index(view)]);
     let mut rows = vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
@@ -4760,7 +4772,7 @@ fn refresh_settings(app: &Shared) {
             "Light or dark",
             2,
             false,
-            t(LOOK_WORDS[crate::platform::look::current().0.clamp(0, 2) as usize]),
+            t(LOOK_WORDS[to_int::<usize>(crate::platform::look::current().0.clamp(0, 2))]),
             &[],
             0,
         ),
@@ -4940,9 +4952,9 @@ fn setting(app: &Shared, id: &str) {
                     + 1)
                     % 4,
             ),
-            "look" => {
-                Some(crate::platform::look::next(crate::platform::look::current().0) as usize)
-            }
+            "look" => Some(to_int::<usize>(crate::platform::look::next(
+                crate::platform::look::current().0,
+            ))),
             "lock-after" => Some(
                 (LOCK_AFTER
                     .iter()
@@ -4973,7 +4985,7 @@ fn setting(app: &Shared, id: &str) {
                     b.ui.set_tint_names(tint_names());
                 }
             }
-            ("look", Some(i)) => crate::platform::look::set_mode(i.min(2) as i32),
+            ("look", Some(i)) => crate::platform::look::set_mode(to_int::<i32>(i.min(2))),
             ("view", Some(i)) => {
                 a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
                 let v: SharedString = a.prefs.view.clone().into();
@@ -5200,10 +5212,10 @@ fn list_key(app: &Shared, key: &str) -> bool {
         let mut i = from;
         for _ in 0..paths.len() {
             i += by;
-            if i < 0 || i >= paths.len() as i32 {
+            if i < 0 || i >= to_int::<i32>(paths.len()) {
                 return from;
             }
-            if !paths[i as usize].is_empty() {
+            if !paths[to_index(i)].is_empty() {
                 return i;
             }
         }
@@ -5214,7 +5226,10 @@ fn list_key(app: &Shared, key: &str) -> bool {
         "down" => app.borrow().list.set_current(step(cur, 1)),
         "up" => app.borrow().list.set_current(step(cur, -1)),
         "first" => app.borrow().list.set_current(step(-1, 1)),
-        "last" => app.borrow().list.set_current(step(paths.len() as i32, -1)),
+        "last" => app
+            .borrow()
+            .list
+            .set_current(step(to_int::<i32>(paths.len()), -1)),
         "page-down" | "page-up" => {
             let by = if key == "page-down" { 1 } else { -1 };
             let at = (0..8).fold(cur, |i, _| step(i, by));
@@ -5236,7 +5251,10 @@ fn list_key(app: &Shared, key: &str) -> bool {
                 return true;
             }
             let i = if cur < 0 { step(-1, 1) } else { cur };
-            if let Some(p) = paths.get(i.max(0) as usize).filter(|p| !p.is_empty()) {
+            if let Some(p) = paths
+                .get(to_int::<usize>(i.max(0)))
+                .filter(|p| !p.is_empty())
+            {
                 open_memo(app, p, true);
             }
         }
@@ -5254,7 +5272,7 @@ fn list_key(app: &Shared, key: &str) -> bool {
                 return true;
             }
             if let Some(p) = paths
-                .get(cur.max(0) as usize)
+                .get(to_int::<usize>(cur.max(0)))
                 .filter(|p| !p.is_empty() && cur >= 0)
             {
                 delete_path(app, p);
@@ -5292,7 +5310,7 @@ fn list_tint_into(a: &App) {
         glasslet_memo_core::TINTS
             .iter()
             .position(|t| *t == name)
-            .map_or(0, |i| i as i32),
+            .map_or(0, |i| to_int::<i32>(i)),
     );
 }
 
@@ -5405,7 +5423,7 @@ fn wire_list(app: &Shared) {
         let up = up.clone();
         move |i, ctrl, shift| {
             if let Some(app) = up() {
-                list_pick(&app, i.max(0) as usize, ctrl, shift);
+                list_pick(&app, to_int::<usize>(i.max(0)), ctrl, shift);
             }
         }
     });
@@ -5716,11 +5734,11 @@ fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
             ui.set_tint_names(tint_names());
             ui.set_on_top(p.on_top);
             if let Some(alpha) = p.alpha {
-                ui.set_glass_alpha(alpha as f32);
+                ui.set_glass_alpha(to_f32(alpha));
             }
             if let Some((w, h)) = p.geom.size {
                 ui.window()
-                    .set_size(slint::LogicalSize::new(w as f32, h as f32));
+                    .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
             }
             let frames = memo_ui::Frames::default();
             ui.set_frames(ModelRc::from(frames.model.clone()));
@@ -5793,12 +5811,12 @@ fn board_area(a: &App, folder: &str) -> Option<(i32, i32, u32, u32)> {
     let b = &a.shown_board(folder)?.ui;
     let (x, y, _, _) = drag::outer_rect(b.window())?;
     let k = crate::platform::native::scale_factor(b.window());
-    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
         x + px(b.get_area_x()),
         y + px(b.get_area_y()),
-        px(b.get_area_w()).max(1) as u32,
-        px(b.get_area_h()).max(1) as u32,
+        to_int::<u32>(px(b.get_area_w()).max(1)),
+        to_int::<u32>(px(b.get_area_h()).max(1)),
     ))
 }
 
@@ -5882,8 +5900,8 @@ fn place_frame(a: &mut App, idx: usize) {
         return;
     };
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
-    let (mut fw, mut fh) = ((c.w as f32).max(FRAME_MIN.0), (c.h as f32).max(FRAME_MIN.1));
-    let (mut x, mut y) = (c.x as f32, c.y as f32);
+    let (mut fw, mut fh) = (to_f32(c.w).max(FRAME_MIN.0), to_f32(c.h).max(FRAME_MIN.1));
+    let (mut x, mut y) = (to_f32(c.x), to_f32(c.y));
     // (Before the board is laid out its area has no size yet.)
     if aw > 0.0 && ah > 0.0 {
         fw = fw.min(aw);
@@ -5929,11 +5947,11 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             id,
             w: FRAME_MIN.0,
             h: FRAME_MIN.1,
-            z: card.as_ref().map_or(0.0, |c| c.z as f32),
+            z: card.as_ref().map_or(0.0, |c| to_f32(c.z)),
             tint_pick: glasslet_memo_core::TINTS
                 .iter()
                 .position(|t| *t == tint_name)
-                .map_or(-1, |i| i as i32),
+                .map_or(-1, |i| to_int::<i32>(i)),
             lines: view::md_lines(&text, tint.accent, 400),
             tint,
             on_top: p.on_top,
@@ -5952,7 +5970,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             rendered: card.as_ref().is_some_and(|c| c.view == "render")
                 || a.prefs.view == "render"
                 || a.prefs.view == "live",
-            glass_alpha: p.alpha.map_or(0.9, |v| v as f32),
+            glass_alpha: p.alpha.map_or(0.9, |v| to_f32(v)),
             edit_line: -1,
             ..Default::default()
         };
@@ -5996,12 +6014,12 @@ fn frame_on_screen(a: &App, id: i32) -> Option<(i32, i32, u32, u32)> {
     let c = f.card();
     let (bx, by, _, _) = drag::outer_rect(f.board.window())?;
     let k = crate::platform::native::scale_factor(f.board.window());
-    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
         bx + px(f.board.get_area_x() + c.x),
         by + px(f.board.get_area_y() + c.y),
-        c.w.round() as u32,
-        c.h.round() as u32,
+        to_int::<u32>(c.w.round()),
+        to_int::<u32>(c.h.round()),
     ))
 }
 
@@ -6025,12 +6043,12 @@ fn anchor_rect(b: &BoardWindow) -> Option<(i32, i32, u32, u32)> {
     }
     let (x, y, _, _) = drag::outer_rect(b.window())?;
     let k = crate::platform::native::scale_factor(b.window());
-    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
         x + px(b.get_anchor_x()),
         y + px(b.get_anchor_y()),
-        px(b.get_anchor_w()).max(1) as u32,
-        px(b.get_anchor_h()).max(1) as u32,
+        to_int::<u32>(px(b.get_anchor_w()).max(1)),
+        to_int::<u32>(px(b.get_anchor_h()).max(1)),
     ))
 }
 
@@ -6061,15 +6079,15 @@ fn drop_hint(a: &mut App, i: usize) {
             continue;
         };
         // Near the board: the memo overlaps it, or nearly.
-        let pad = (60.0 * k) as i32;
-        let near = mx < bx + bw as i32 + pad
-            && mx + mw as i32 > bx - pad
-            && my < by + bh as i32 + pad
-            && my + mh as i32 > by - pad;
+        let pad = to_int::<i32>(60.0 * k);
+        let near = mx < bx + to_int::<i32>(bw) + pad
+            && mx + to_int::<i32>(mw) > bx - pad
+            && my < by + to_int::<i32>(bh) + pad
+            && my + to_int::<i32>(mh) > by - pad;
         if !near {
             continue;
         }
-        let area_top = by + (f64::from(b.ui.get_area_y()) * k).round() as i32;
+        let area_top = by + to_int::<i32>((f64::from(b.ui.get_area_y()) * k).round());
         let hot = over_anchor((mx, my, mw), (ax, ay, aw, ah), (by, area_top), k);
         // The lit one wins; else the first near.
         if found.is_none_or(|f| hot && !f.1) {
@@ -6110,11 +6128,11 @@ fn over_anchor(
     let (mx, my, mw) = memo;
     let (ax, _, aw, _) = anchor;
     let (top, area_top) = header;
-    let band = (46.0 * k) as i32;
-    let slack = (4.0 * k) as i32;
-    let pad = (28.0 * k) as i32;
-    let mid = mx + mw as i32 / 2;
-    mid > ax - pad && mid < ax + aw as i32 + pad && my < area_top + slack && my + band > top
+    let band = to_int::<i32>(46.0 * k);
+    let slack = to_int::<i32>(4.0 * k);
+    let pad = to_int::<i32>(28.0 * k);
+    let mid = mx + to_int::<i32>(mw) / 2;
+    mid > ax - pad && mid < ax + to_int::<i32>(aw) + pad && my < area_top + slack && my + band > top
 }
 
 /// A desktop memo's drag ended: over an anchor it glides in.
@@ -6149,11 +6167,11 @@ fn drop_end(app: &Shared, id: i32) {
     let (Some(anchor), Some(area), Some(me)) = (anchor, area, drag::outer_rect(ui.window())) else {
         return;
     };
-    let gap = (8.0 * k) as i32;
+    let gap = to_int::<i32>(8.0 * k);
     // In: under the anchor, at the top of the board.
     let to = drag::clamp_into(
         (
-            anchor.0 + anchor.2 as i32 / 2 - me.2 as i32 / 2,
+            anchor.0 + to_int::<i32>(anchor.2) / 2 - to_int::<i32>(me.2) / 2,
             area.1 + gap,
             me.2,
             me.3,
@@ -6194,8 +6212,8 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
             let p = f64::from(n) / f64::from(STEPS);
             let e = 1.0 - (1.0 - p).powi(3);
             if let Some(ui) = weak_ui.upgrade() {
-                let x = from.0 + (f64::from(to.0 - from.0) * e).round() as i32;
-                let y = from.1 + (f64::from(to.1 - from.1) * e).round() as i32;
+                let x = from.0 + to_int::<i32>((f64::from(to.0 - from.0) * e).round());
+                let y = from.1 + to_int::<i32>((f64::from(to.1 - from.1) * e).round());
                 drag::place(ui.window(), x, y);
             }
             // Out of this timer's own call before it is dropped.
@@ -6220,10 +6238,10 @@ fn frame_pulls(f: &memo_ui::Frame) -> glasslet_shell::snap::Targets {
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
     let r = |x: f32, y: f32, w: f32, h: f32| {
         (
-            x.round() as i32,
-            y.round() as i32,
-            w.round().max(1.0) as u32,
-            h.round().max(1.0) as u32,
+            to_int::<i32>(x.round()),
+            to_int::<i32>(y.round()),
+            to_int::<u32>(w.round().max(1.0)),
+            to_int::<u32>(h.round().max(1.0)),
         )
     };
     let others = f
@@ -6256,16 +6274,16 @@ fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
     let pull = glasslet_shell::snap::Pull::at_scale(1.0);
     let (sx, sy) = glasslet_shell::snap::snap_move(
         (
-            want.0.round() as i32,
-            want.1.round() as i32,
-            c.w.round() as u32,
-            c.h.round() as u32,
+            to_int::<i32>(want.0.round()),
+            to_int::<i32>(want.1.round()),
+            to_int::<u32>(c.w.round()),
+            to_int::<u32>(c.h.round()),
         ),
         &frame_pulls(f),
         pull,
     );
-    let x = (sx as f32).clamp(0.0, (aw - c.w).max(0.0));
-    let y = (sy as f32).clamp(0.0, (ah - c.h).max(0.0));
+    let x = to_f32(sx).clamp(0.0, (aw - c.w).max(0.0));
+    let y = to_f32(sy).clamp(0.0, (ah - c.h).max(0.0));
     f.update(|r| {
         r.x = x;
         r.y = y;
@@ -6313,10 +6331,10 @@ fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, fi
     let c = f.card();
     let r = |x: f32, y: f32, w: f32, h: f32| {
         (
-            x.round() as i32,
-            y.round() as i32,
-            w.round().max(1.0) as u32,
-            h.round().max(1.0) as u32,
+            to_int::<i32>(x.round()),
+            to_int::<i32>(y.round()),
+            to_int::<u32>(w.round().max(1.0)),
+            to_int::<u32>(h.round().max(1.0)),
         )
     };
     let now = r(c.x, c.y, c.w, c.h);
@@ -6331,12 +6349,15 @@ fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, fi
         s.get().map_or(now, |(_, r)| r)
     };
     let area = r(0.0, 0.0, f.board.get_area_w(), f.board.get_area_h());
-    let size = ((FRAME_MIN.0 as u32, FRAME_MIN.1 as u32), (area.2, area.3));
+    let size = (
+        (to_int::<u32>(FRAME_MIN.0), to_int::<u32>(FRAME_MIN.1)),
+        (area.2, area.3),
+    );
     let n = glasslet_shell::snap::resize_rect(
         now,
         start,
         (ex, ey),
-        (dx.round() as i32, dy.round() as i32),
+        (to_int::<i32>(dx.round()), to_int::<i32>(dy.round())),
         Some(area),
         size,
     );
@@ -6349,10 +6370,10 @@ fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, fi
     );
     if n != now {
         f.update(|c| {
-            c.x = n.0 as f32;
-            c.y = n.1 as f32;
-            c.w = n.2 as f32;
-            c.h = n.3 as f32;
+            c.x = to_f32(n.0);
+            c.y = to_f32(n.1);
+            c.w = to_f32(n.2);
+            c.h = to_f32(n.3);
         });
     }
     drop(a);
@@ -6399,7 +6420,7 @@ fn save_frame_z(app: &Shared, id: i32) {
         let MemoUi::Frame(f) = &a.wins[i].ui else {
             return;
         };
-        (a.wins[i].path.clone(), f.card().z.round() as i64)
+        (a.wins[i].path.clone(), to_int::<i64>(f.card().z.round()))
     };
     let Ok(mut a) = app.try_borrow_mut() else {
         return;
@@ -6856,11 +6877,11 @@ fn refresh_board(app: &Shared, id: i32) {
         glasslet_memo_core::TINTS
             .iter()
             .position(|t| *t == bg)
-            .map_or(0, |i| i as i32),
+            .map_or(0, |i| to_int::<i32>(i)),
     );
     ui.set_has_board(true);
-    ui.set_memo_count(memos.len() as i32);
-    ui.set_hidden_count(hidden_of(&a, &folder).len() as i32);
+    ui.set_memo_count(to_int::<i32>(memos.len()));
+    ui.set_hidden_count(to_int::<i32>(hidden_of(&a, &folder).len()));
     a.boards[bi].hits = hits;
 }
 
@@ -7700,21 +7721,21 @@ fn open_menu(
         return;
     };
     let k = crate::platform::native::scale_factor(board.window());
-    let px = |v: f32| (f64::from(v) * k).round() as i32;
+    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
     // On the screen: a menu at the screen's right or bottom edge opens
     // to the other side.
     if let Some((mx, my, mw, mh)) = drag::monitor_at(board.window(), x, y) {
         let (w, hh) = (px(252.0), px(h));
-        if x + w > mx + mw as i32 {
+        if x + w > mx + to_int::<i32>(mw) {
             x = if right {
-                mx + mw as i32 - w
+                mx + to_int::<i32>(mw) - w
             } else {
                 x - w + px(32.0)
             };
         }
-        if y + hh > my + mh as i32 {
-            y = (my + mh as i32 - hh).max(my);
+        if y + hh > my + to_int::<i32>(mh) {
+            y = (my + to_int::<i32>(mh) - hh).max(my);
         }
         x = x.max(mx);
     }
@@ -8146,18 +8167,18 @@ fn start() -> Result<(), slint::PlatformError> {
         glasslet_memo_core::TINTS
             .iter()
             .position(|t| *t == prefs.list_tint)
-            .map_or(0, |i| i as i32),
+            .map_or(0, |i| to_int::<i32>(i)),
     );
     list.set_memo_tints(ModelRc::new(VecModel::from(memo_tints.clone())));
     list.set_tint_names(tint_names());
     if let Some(alpha) = prefs.list_alpha {
-        list.set_glass_alpha(alpha as f32);
+        list.set_glass_alpha(to_f32(alpha));
     }
     list.set_motion(prefs.motion);
     glasslet_shell::shown::set_animations(prefs.motion);
     if let Some((w, h)) = prefs.list.size {
         list.window()
-            .set_size(slint::LogicalSize::new(w as f32, h as f32));
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
     }
 
     let app: Shared = Rc::new(RefCell::new(App {

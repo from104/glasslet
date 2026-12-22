@@ -5,6 +5,7 @@
 //! names no top-level task of the same list is read as none (the task shows
 //! at the top level), so a half-synced or older file never hides a task.
 
+use glasslet_num::{to_f32, to_int};
 use std::cmp::Ordering;
 
 use crate::model::{List, Task};
@@ -501,8 +502,8 @@ pub fn column_at(from: usize, dx: f32, stride: f32, n: usize) -> usize {
     if n == 0 || stride <= 0.0 {
         return 0;
     }
-    let mid = (from as f32 + 0.5) * stride + dx;
-    ((mid / stride).floor().max(0.0) as usize).min(n - 1)
+    let mid = (to_f32(from) + 0.5) * stride + dx;
+    to_int::<usize>((mid / stride).floor().max(0.0)).min(n - 1)
 }
 
 /// Where a task dragged in from another list lands (TODO-DESIGN §24): a

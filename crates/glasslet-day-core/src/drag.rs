@@ -7,6 +7,7 @@
 use crate::event::Moment;
 use crate::time::Wall;
 use glasslet_cal_core::Date;
+use glasslet_num::to_int;
 
 /// A press that moves less than this (px, either way) is a click: a shaking
 /// hand or foot is not a drag (Memo `b4ae6dd`).
@@ -69,7 +70,7 @@ impl Grid {
         if self.col_w <= 0.0 {
             return 0;
         }
-        ((x / self.col_w).floor() as i64).clamp(0, (self.cols - 1).max(0))
+        to_int::<i64>((x / self.col_w).floor()).clamp(0, (self.cols - 1).max(0))
     }
 
     #[must_use]
@@ -89,7 +90,8 @@ impl Grid {
         if self.hour_h <= 0.0 {
             return 0;
         }
-        (((y - self.body_top + self.scroll) / self.hour_h * 60.0).floor() as i64).clamp(0, DAY - 1)
+        to_int::<i64>(((y - self.body_top + self.scroll) / self.hour_h * 60.0).floor())
+            .clamp(0, DAY - 1)
     }
 
     /// Where a drag that began at `from` is now: one that began in the
@@ -191,8 +193,8 @@ pub fn month_cell(x: f32, y: f32, cell_w: f32, cell_h: f32) -> i64 {
     if cell_w <= 0.0 || cell_h <= 0.0 {
         return 0;
     }
-    let c = ((x / cell_w).floor() as i64).clamp(0, 6);
-    let r = ((y / cell_h).floor() as i64).clamp(0, 5);
+    let c = to_int::<i64>((x / cell_w).floor()).clamp(0, 6);
+    let r = to_int::<i64>((y / cell_h).floor()).clamp(0, 5);
     r * 7 + c
 }
 

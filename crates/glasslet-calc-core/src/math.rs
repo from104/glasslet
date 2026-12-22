@@ -5,6 +5,7 @@
 //! to 64 digits to the caller, so results such as `sin 30° = 0.5` and
 //! `³√27 = 3` come out exact, as they do in `QCalc` (mathjs `BigNumber`).
 
+use glasslet_num::{to_f64, to_int};
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
@@ -62,7 +63,7 @@ pub fn constant(c: Constant) -> BigDecimal {
 
 /// Smallest term worth adding: 10^-(WORK+5).
 fn epsilon() -> BigDecimal {
-    BigDecimal::new(1.into(), (WORK + 5) as i64)
+    BigDecimal::new(1.into(), to_int::<i64>(WORK + 5))
 }
 
 #[must_use]
@@ -130,7 +131,7 @@ pub fn ln(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     }
     // x = m · 10^k with 1 ≤ m < 10
     let (int, scale) = x.as_bigint_and_exponent();
-    let digits = int.magnitude().to_string().len() as i64;
+    let digits = to_int::<i64>(int.magnitude().to_string().len());
     let k = digits - 1 - scale;
     let m = BigDecimal::new(int, digits - 1);
     // m^(1/16) is within 1.16 of 1, so the atanh series converges fast.
@@ -178,7 +179,7 @@ fn log10_estimate(x: &BigDecimal) -> f64 {
     let (int, scale) = x.as_bigint_and_exponent();
     let s = int.magnitude().to_string();
     let lead: f64 = s[..s.len().min(15)].parse().unwrap_or(1.0);
-    lead.log10() + (s.len().saturating_sub(15)) as f64 - scale as f64
+    lead.log10() + to_f64(s.len().saturating_sub(15)) - to_f64(scale)
 }
 
 /// a^b (`xⁿ`, `10ⁿ`).

@@ -1,5 +1,6 @@
 //! The pages over the list: settings, trash, help (TODO-DESIGN §3, §10).
 
+use glasslet_num::to_int;
 use glasslet_todo_core::store::{DAY_MS, TRASH_DAYS};
 use slint::{ComponentHandle, SharedString};
 
@@ -105,7 +106,7 @@ fn srow(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
 
 /// A choice that shows its value and steps to the next on a press.
 fn group(id: &str, label: &str, options: &[&str], index: i32) -> SettingRow {
-    let i = index.clamp(0, options.len() as i32 - 1) as usize;
+    let i = to_int::<usize>(index.clamp(0, to_int::<i32>(options.len()) - 1));
     SettingRow {
         id: id.into(),
         label: t(label).into(),
@@ -137,7 +138,7 @@ pub fn settings_rows(app: &Shared) {
         },
         |l| l.name.clone(),
     );
-    let remind = REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0) as i32;
+    let remind = to_int::<i32>(REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0));
     let rows = vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
         group(
@@ -319,7 +320,8 @@ pub fn setting(app: &Shared, id: &str) {
                     "en" => 2,
                     _ => 0,
                 };
-                a.settings.lang = ["", "ko", "en"][next(cur, 3).clamp(0, 2) as usize].into();
+                a.settings.lang =
+                    ["", "ko", "en"][to_int::<usize>(next(cur, 3).clamp(0, 2))].into();
                 let l = crate::i18n::set_lang(&a.settings.lang);
                 let _ = slint::select_bundled_translation(l);
                 ui_words(a.ui.global::<UiTxt>());
@@ -333,11 +335,13 @@ pub fn setting(app: &Shared, id: &str) {
             "linger" => a.settings.no_linger = !a.settings.no_linger,
             "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,
             "remind" => {
-                let cur = REMINDS
-                    .iter()
-                    .position(|r| *r == a.settings.remind)
-                    .unwrap_or(0) as i32;
-                a.settings.remind = REMINDS[next(cur, 4).clamp(0, 3) as usize].into();
+                let cur = to_int::<i32>(
+                    REMINDS
+                        .iter()
+                        .position(|r| *r == a.settings.remind)
+                        .unwrap_or(0),
+                );
+                a.settings.remind = REMINDS[to_int::<usize>(next(cur, 4).clamp(0, 3))].into();
             }
             "week" => {
                 let cur = i32::from(a.shared.week_start == 0);

@@ -4,6 +4,7 @@
 //! it, so its own tidying of a value never looks like an edit), each
 //! list's `updatedMin`, inserts on the way, pace and counts.
 
+use glasslet_num::to_int;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -118,7 +119,7 @@ impl GState {
             full_at: i("full_at"),
             slow_ms: i("slow_ms").max(500),
             day: s("day"),
-            day_requests: i("day_requests").max(0) as u64,
+            day_requests: to_int::<u64>(i("day_requests").max(0)),
             last_ok: i("last_ok"),
             last_error: s("last_error"),
             off_note: s("off_note"),

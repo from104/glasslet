@@ -8,6 +8,7 @@
 //! Numbers are arbitrary-precision decimals rounded to 64 significant digits
 //! after every operation, matching mathjs `BigNumber` with `precision: 64`.
 
+use glasslet_num::to_int;
 use std::fmt;
 use std::num::NonZeroU64;
 use std::str::FromStr;
@@ -226,7 +227,7 @@ fn magnitude(n: &BigDecimal) -> i64 {
         return 0;
     }
     let (int, scale) = n.as_bigint_and_exponent();
-    let digits = int.magnitude().to_string().len() as i64;
+    let digits = to_int::<i64>(int.magnitude().to_string().len());
     digits - 1 - scale
 }
 
@@ -933,7 +934,7 @@ fn max_input_digits(radix: u32) -> usize {
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| to_int::<i64>(d.as_millis()))
 }
 
 impl Default for Record {
@@ -975,7 +976,7 @@ pub fn display_number(raw: &str) -> String {
         return "0".into();
     }
     let m = magnitude(&n);
-    let max = DISPLAY_DIGITS as i64;
+    let max = to_int::<i64>(DISPLAY_DIGITS);
     if (-5..max).contains(&m) {
         // keep `max` significant digits, as fraction digits after the point
         let scale = (max - 1 - m).max(0);

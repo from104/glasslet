@@ -3,6 +3,7 @@
 //! does: the same names, cards, trash and write lock. A running Memo sees
 //! the change on its next scan.
 
+use glasslet_num::to_int;
 use std::path::{Path, PathBuf};
 
 use glasslet_memo_core::store::{self, Store};
@@ -542,7 +543,7 @@ pub fn memo_json(store: &mut Store, path: &str, with_text: bool) -> Value {
         "board": m.board(),
         "title": m.title(),
         "tint": card.map_or_else(|| glasslet_memo_core::DEFAULT_TINT.into(), |c| c.tint),
-        "modified": glasslet_shell::time::datetime(m.modified as i64),
+        "modified": glasslet_shell::time::datetime(to_int::<i64>(m.modified)),
         "modified_ms": m.modified,
         "bytes": m.len,
         "conflict": m.conflict,
@@ -562,7 +563,7 @@ fn line(store: &Store, path: &str) -> String {
     let Some(m) = store.get(path) else {
         return path.to_string();
     };
-    let t = glasslet_shell::time::datetime(m.modified as i64);
+    let t = glasslet_shell::time::datetime(to_int::<i64>(m.modified));
     let when = t.get(..16).unwrap_or(&t);
     let board = if m.board().is_empty() {
         String::new()
@@ -813,7 +814,7 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                             .and_then(|m| m.modified())
                             .ok()
                             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map(|d| d.as_millis() as i64),
+                            .map(|d| to_int::<i64>(d.as_millis())),
                         Created::Now => None,
                         Created::At(ms) => Some(ms),
                     };
@@ -1421,7 +1422,7 @@ fn trash(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
             let plain = items
                 .iter()
                 .map(|t| {
-                    let w = glasslet_shell::time::datetime(t.modified as i64);
+                    let w = glasslet_shell::time::datetime(to_int::<i64>(t.modified));
                     format!(
                         "{}  {}  {}",
                         id_of(&t.path),

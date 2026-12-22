@@ -1,6 +1,7 @@
 //! Hashes the Google APIs speak: Drive reports each file's MD5
 //! (`md5Checksum`), so a sync compares contents by it (RFC 1321).
 
+use glasslet_num::{to_f64, to_int};
 const S: [u32; 64] = [
     7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
     14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
@@ -11,7 +12,7 @@ const S: [u32; 64] = [
 #[must_use]
 pub fn md5(data: &[u8]) -> [u8; 16] {
     let k: [u32; 64] =
-        std::array::from_fn(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32);
+        std::array::from_fn(|i| to_int::<u32>((to_f64(i) + 1.0).sin().abs() * 4_294_967_296.0));
     let (mut a0, mut b0, mut c0, mut d0) = (
         0x6745_2301_u32,
         0xefcd_ab89_u32,

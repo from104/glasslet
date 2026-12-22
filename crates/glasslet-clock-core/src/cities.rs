@@ -2,6 +2,7 @@
 //! (common usage, 국립국어원 표기 where it is settled), country and IANA
 //! zone. A zone that is not here can be typed as its IANA id.
 
+use glasslet_num::to_int;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct City {
     pub en: &'static str,
@@ -880,9 +881,9 @@ pub fn search(q: &str) -> Vec<&'static City> {
             let mut best: Option<u8> = None;
             for (i, f) in fields.iter().enumerate() {
                 if f.starts_with(&ql) {
-                    best = best.min(Some(i as u8)).or(Some(i as u8));
+                    best = best.min(Some(to_int::<u8>(i))).or(Some(to_int::<u8>(i)));
                 } else if f.contains(&ql) {
-                    best = Some(best.map_or(10 + i as u8, |b| b.min(10 + i as u8)));
+                    best = Some(best.map_or(10 + to_int::<u8>(i), |b| b.min(10 + to_int::<u8>(i))));
                 }
             }
             if best.is_none() && ql.chars().all(is_initial) {

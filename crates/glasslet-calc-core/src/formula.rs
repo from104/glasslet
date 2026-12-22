@@ -9,6 +9,7 @@
 //! `deg`/`rad` after a number, and the functions in [`FUNCTIONS`].
 //! Angles are degrees, as in `QCalc`.
 
+use glasslet_num::to_int;
 use std::str::FromStr;
 
 use bigdecimal::{BigDecimal, RoundingMode, Signed, Zero};
@@ -162,7 +163,7 @@ fn w(n: BigDecimal) -> R<BigDecimal> {
     // Keep intermediate values bounded like every other result.
     let n = round(n);
     let (int, scale) = n.as_bigint_and_exponent();
-    let mag = int.magnitude().to_string().len() as i64 - 1 - scale;
+    let mag = to_int::<i64>(int.magnitude().to_string().len()) - 1 - scale;
     if !n.is_zero() && mag > crate::MAX_EXPONENT {
         return Err(CalcError::Overflow.into());
     }
@@ -487,7 +488,7 @@ pub fn can_append(expr: &str, s: &str) -> bool {
     if is_placeholder && (last.is_ascii_alphanumeric() || ".@$)".contains(last)) {
         return false;
     }
-    let depth = expr.matches('(').count() as i64 - expr.matches(')').count() as i64;
+    let depth = to_int::<i64>(expr.matches('(').count()) - to_int::<i64>(expr.matches(')').count());
     if last == '@' || last == '$' {
         if is_digit || is_decimal || is_placeholder {
             return false;

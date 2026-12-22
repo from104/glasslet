@@ -5,6 +5,7 @@
 //! A valid key is non-empty, all `a`–`z`, and never ends in `a`, so there
 //! is always room before it.
 
+use glasslet_num::to_int;
 /// Longer keys make the list be numbered again.
 pub const MAX_LEN: usize = 12;
 
@@ -65,7 +66,7 @@ pub fn spread(n: usize) -> Vec<String> {
             let mut v = span * (i as u128 + 1) / (n as u128 + 1);
             let mut digits = vec![0u8; w as usize];
             for d in digits.iter_mut().rev() {
-                *d = (v % u128::from(BASE)) as u8;
+                *d = to_int::<u8>(v % u128::from(BASE));
                 v /= u128::from(BASE);
             }
             while digits.last() == Some(&0) {

@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 glasslet-cal-core.workspace = true
 glasslet-shell.workspace = true
 # 초성 matching of calendar names (the same search Memo and Clock use).

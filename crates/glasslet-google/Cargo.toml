@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 glasslet-shell.workspace = true
 serde_json.workspace = true
 # HTTPS: the system TLS on desktops (as Calc's rates and Clock's update

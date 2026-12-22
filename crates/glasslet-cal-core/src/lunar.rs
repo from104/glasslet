@@ -11,6 +11,7 @@
 
 use crate::Date;
 use crate::lunar_table::{DATA, FIRST_YEAR, TABLE};
+use glasslet_num::{to_index, to_int};
 
 /// A date in the Korean lunar calendar. `leap` marks the leap month
 /// (윤달) that follows the normal month of the same number.
@@ -42,7 +43,7 @@ pub const LAST_DATE: Date = Date {
 fn entry(year: i32) -> Option<u32> {
     (MIN_YEAR..=MAX_YEAR)
         .contains(&year)
-        .then(|| TABLE[(year - FIRST_YEAR) as usize])
+        .then(|| TABLE[to_index(year - FIRST_YEAR)])
 }
 
 fn new_year_days(year: i32, e: u32) -> i64 {
@@ -88,11 +89,11 @@ fn index_of(e: u32, month: u8, leap: bool) -> Option<usize> {
 fn month_at(e: u32, i: usize) -> (u8, bool) {
     let lm = usize::from(leap_of(e));
     if lm == 0 || i < lm {
-        (i as u8 + 1, false)
+        (to_int::<u8>(i) + 1, false)
     } else if i == lm {
-        (lm as u8, true)
+        (to_int::<u8>(lm), true)
     } else {
-        (i as u8, false)
+        (to_int::<u8>(i), false)
     }
 }
 
@@ -151,7 +152,7 @@ pub fn to_lunar(d: Date) -> Option<LunarDate> {
             return Some(LunarDate {
                 year,
                 month,
-                day: k as u8 + 1,
+                day: to_int::<u8>(k) + 1,
                 leap,
             });
         }
@@ -187,8 +188,8 @@ static LEAPS_BEFORE: [u8; 152] = {
 
 /// Months (normal and leap) before lunar `year`'s first month, from 1900.
 fn months_before(year: i32) -> i64 {
-    let i = (year - FIRST_YEAR) as usize;
-    i as i64 * 12 + i64::from(LEAPS_BEFORE[i])
+    let i = to_index(year - FIRST_YEAR);
+    to_int::<i64>(i) * 12 + i64::from(LEAPS_BEFORE[i])
 }
 
 /// Ordinal of a lunar month counted from 1900's first month. With
@@ -198,7 +199,7 @@ pub(crate) fn month_ordinal(year: i32, month: u8, leap: bool, with_leap: bool) -
     let e = entry(year)?;
     let i = index_of(e, month, leap)?;
     Some(if with_leap {
-        months_before(year) + i as i64
+        months_before(year) + to_int::<i64>(i)
     } else {
         i64::from(year - FIRST_YEAR) * 12 + i64::from(month) - 1
     })
@@ -210,9 +211,9 @@ pub(crate) fn month_from_ordinal(o: i64, with_leap: bool) -> Option<(i32, u8, bo
         return None;
     }
     if !with_leap {
-        let year = FIRST_YEAR + (o / 12) as i32;
+        let year = FIRST_YEAR + to_int::<i32>(o / 12);
         entry(year)?;
-        return Some((year, (o % 12) as u8 + 1, false));
+        return Some((year, to_int::<u8>(o % 12) + 1, false));
     }
     // Binary search for the last year whose first month is at or before `o`.
     let (mut lo, mut hi) = (MIN_YEAR, MAX_YEAR + 1);
@@ -226,10 +227,10 @@ pub(crate) fn month_from_ordinal(o: i64, with_leap: bool) -> Option<(i32, u8, bo
     }
     let year = lo;
     let e = entry(year)?;
-    if o - months_before(year) >= month_count(e) as i64 {
+    if o - months_before(year) >= to_int::<i64>(month_count(e)) {
         return None;
     }
-    let (m, l) = month_at(e, (o - months_before(year)) as usize);
+    let (m, l) = month_at(e, to_index(o - months_before(year)));
     Some((year, m, l))
 }
 

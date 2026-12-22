@@ -16,6 +16,7 @@ qt = ["window", "slint/backend-qt", "dep:i-slint-backend-qt"]
 update = ["dep:ureq"]
 
 [dependencies]
+glasslet-num.workspace = true
 # Reminders files (reminders.rs); already in every app.
 serde_json.workspace = true
 # The log facade every crate writes to; logfile.rs is the one sink.

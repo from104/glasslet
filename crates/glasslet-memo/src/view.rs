@@ -2,6 +2,7 @@
 
 use crate::{MdLine, Tint};
 use glasslet_memo_core::md::{self, Kind};
+use glasslet_num::{to_index, to_int};
 use slint::{ModelRc, SharedString, StyledText, VecModel};
 use std::ops::Range;
 
@@ -96,7 +97,7 @@ pub fn md_lines_with(
                 indent: i32::from(b.indent),
                 checked,
                 mark: mark.into(),
-                line: b.line as i32,
+                line: to_int::<i32>(b.line),
                 text: styled,
                 link: if matches!(b.kind, Kind::Code | Kind::Fence) {
                     SharedString::default()
@@ -111,11 +112,11 @@ pub fn md_lines_with(
         .collect::<Vec<MdLine>>();
     let mut lines = lines;
     if let Some(l) = edit
-        && !lines.iter().any(|m| m.line as usize == l)
+        && !lines.iter().any(|m| to_index(m.line) == l)
     {
         lines.push(MdLine {
             kind: 1,
-            line: l as i32,
+            line: to_int::<i32>(l),
             ..Default::default()
         });
     }
@@ -227,7 +228,7 @@ pub fn ranges_in(ranges: &[Range<usize>], span: &Range<usize>) -> Vec<Range<usiz
 /// "Nov 28, 2025" before.
 pub fn when(ms: u64) -> String {
     let now = glasslet_shell::time::datetime(glasslet_shell::time::now_ms());
-    let then = glasslet_shell::time::datetime(ms as i64);
+    let then = glasslet_shell::time::datetime(to_int::<i64>(ms));
     when_in(&now, &then, glasslet_memo_core::i18n::lang())
 }
 

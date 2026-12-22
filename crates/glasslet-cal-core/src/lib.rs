@@ -6,6 +6,7 @@
 //! - [`rule`]: an RFC 5545 RRULE subset with lunar extensions and
 //!   short repeat phrases in Korean and English.
 
+use glasslet_num::to_int;
 pub mod holidays;
 pub mod lunar;
 mod lunar_table;
@@ -58,10 +59,14 @@ impl Date {
         let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
         let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
         let mp = (5 * doy + 2) / 153;
-        let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
+        let d = to_int::<u8>(doy - (153 * mp + 2) / 5 + 1);
+        let m = to_int::<u8>(if mp < 10 { mp + 3 } else { mp - 9 });
         let y = yoe + era * 400 + i64::from(m <= 2);
-        Date { y: y as i32, m, d }
+        Date {
+            y: to_int::<i32>(y),
+            m,
+            d,
+        }
     }
 
     /// Days since 1970-01-01 (negative = before).
@@ -82,7 +87,7 @@ impl Date {
     #[must_use]
     pub fn weekday(self) -> u8 {
         // 1970-01-01 was a Thursday (3).
-        (self.days() + 3).rem_euclid(7) as u8
+        to_int::<u8>((self.days() + 3).rem_euclid(7))
     }
 
     /// The date `n` days later (or earlier when `n` is negative).
@@ -96,8 +101,8 @@ impl Date {
     #[must_use]
     pub fn add_months(self, n: i32) -> Date {
         let mi = i64::from(self.y) * 12 + i64::from(self.m) - 1 + i64::from(n);
-        let y = mi.div_euclid(12) as i32;
-        let m = (mi.rem_euclid(12) + 1) as u8;
+        let y = to_int::<i32>(mi.div_euclid(12));
+        let m = to_int::<u8>(mi.rem_euclid(12) + 1);
         Date {
             y,
             m,
@@ -112,9 +117,9 @@ impl Date {
         if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
             return None;
         }
-        let y = digits(&b[0..4])? as i32;
-        let m = digits(&b[5..7])? as u8;
-        let d = digits(&b[8..10])? as u8;
+        let y = to_int::<i32>(digits(&b[0..4])?);
+        let m = to_int::<u8>(digits(&b[5..7])?);
+        let d = to_int::<u8>(digits(&b[8..10])?);
         Date::new(y, m, d)
     }
 
@@ -126,9 +131,9 @@ impl Date {
             return None;
         }
         Date::new(
-            digits(&b[0..4])? as i32,
-            digits(&b[4..6])? as u8,
-            digits(&b[6..8])? as u8,
+            to_int::<i32>(digits(&b[0..4])?),
+            to_int::<u8>(digits(&b[4..6])?),
+            to_int::<u8>(digits(&b[6..8])?),
         )
     }
 

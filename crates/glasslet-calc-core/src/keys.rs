@@ -5,6 +5,7 @@
 
 use crate::radix::BitOp;
 use crate::{BinaryOp, CalcError, Calculator, Constant, MemoryOp, UnaryOp};
+use glasslet_num::to_int;
 
 /// Calculator modes (`QCalc` tabs, Ctrl+1…5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -280,7 +281,7 @@ fn digit_value(id: &str) -> Option<u8> {
     let d = id.strip_prefix('d')?;
     let mut c = d.chars();
     let v = c.next()?.to_digit(16)?;
-    c.next().is_none().then_some(v as u8)
+    c.next().is_none().then_some(to_int::<u8>(v))
 }
 
 /// Whether a key works in this radix (digits the base lacks are off).

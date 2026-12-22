@@ -3,6 +3,7 @@
 //! move is done) and Qt (Linux, `qt` feature; docs/QT-BACKEND.md). Apps call
 //! these and name neither backend.
 
+use glasslet_num::{to_f32, to_int};
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::dpi::PhysicalPosition;
 
@@ -58,7 +59,7 @@ pub fn on_event(
             WindowEvent::Moved(_) => Event::Moved,
             WindowEvent::Resized(_) => Event::Resized,
             WindowEvent::CursorMoved { position, .. } => {
-                at = (position.x as f32 / k, position.y as f32 / k);
+                at = (to_f32(position.x) / k, to_f32(position.y) / k);
                 Event::Pointer(at.0, at.1)
             }
             WindowEvent::MouseInput {
@@ -141,8 +142,8 @@ pub fn outer_size(window: &slint::Window) -> (u32, u32) {
     if qt::is_qt(window) {
         let (s, k) = (window.size(), scale_factor(window));
         return (
-            (f64::from(s.width) * k).round() as u32,
-            (f64::from(s.height) * k).round() as u32,
+            to_int::<u32>((f64::from(s.width) * k).round()),
+            to_int::<u32>((f64::from(s.height) * k).round()),
         );
     }
     window
@@ -160,8 +161,8 @@ pub fn outer_size(window: &slint::Window) -> (u32, u32) {
 pub fn set_outer_size(window: &slint::Window, w: u32, h: u32) {
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
-        let k = scale_factor(window) as f32;
-        window.set_size(slint::LogicalSize::new(w as f32 / k, h as f32 / k));
+        let k = to_f32(scale_factor(window));
+        window.set_size(slint::LogicalSize::new(to_f32(w) / k, to_f32(h) / k));
         return;
     }
     window.set_size(slint::PhysicalSize::new(w, h));
@@ -237,9 +238,9 @@ impl Monitor {
     #[must_use]
     pub fn holds(&self, x: i32, y: i32) -> bool {
         x >= self.x
-            && x < self.x + self.width as i32
+            && x < self.x + to_int::<i32>(self.width)
             && y >= self.y
-            && y < self.y + self.height as i32
+            && y < self.y + to_int::<i32>(self.height)
     }
 }
 
@@ -339,15 +340,18 @@ fn bigs(w: &slint::Window) -> Vec<(u32, u32)> {
     };
     let logical = |pw: u32, ph: u32| {
         (
-            (f64::from(pw) / k).round() as u32,
-            (f64::from(ph) / k).round() as u32,
+            to_int::<u32>((f64::from(pw) / k).round()),
+            to_int::<u32>((f64::from(ph) / k).round()),
         )
     };
     let mut v = vec![logical(m.width, m.height)];
     // The work area inside this monitor (its middle on the monitor).
     let inside = |&(x, y, ww, wh): &Rect| {
-        let (cx, cy) = (x + ww as i32 / 2, y + wh as i32 / 2);
-        cx >= m.x && cy >= m.y && cx < m.x + m.width as i32 && cy < m.y + m.height as i32
+        let (cx, cy) = (x + to_int::<i32>(ww) / 2, y + to_int::<i32>(wh) / 2);
+        cx >= m.x
+            && cy >= m.y
+            && cx < m.x + to_int::<i32>(m.width)
+            && cy < m.y + to_int::<i32>(m.height)
     };
     if let Some(&(_, _, ww, wh)) = work_areas(w).iter().find(|r| inside(r)) {
         v.push(logical(ww, wh));

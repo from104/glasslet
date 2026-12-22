@@ -8,6 +8,7 @@
 //!   (mtime, size, hash); otherwise [`WriteError::Changed`].
 //! - Every write ends with [`crate::reminders::sync`] inside the same lock.
 
+use glasslet_num::to_int;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -1791,14 +1792,14 @@ fn shift_series(e: &mut Event, old: Moment, new: Moment) {
     if days != 0
         && let Some(r) = &mut e.rule
     {
-        let k = days.rem_euclid(7) as u8;
+        let k = to_int::<u8>(days.rem_euclid(7));
         if !r.by_day.is_empty() && r.by_day.iter().all(|(n, _)| *n == 0) {
             r.by_day = r.by_day.iter().map(|(n, wd)| (*n, (wd + k) % 7)).collect();
             r.by_day.sort_by_key(|x| x.1);
         }
         // A single day of the month (or of the year) follows the start.
-        if r.by_month_day.len() == 1 && r.by_month_day[0] == old.date().d as i8 {
-            r.by_month_day = vec![new.date().d as i8];
+        if r.by_month_day.len() == 1 && r.by_month_day[0] == to_int::<i8>(old.date().d) {
+            r.by_month_day = vec![to_int::<i8>(new.date().d)];
         }
         if r.freq == glasslet_cal_core::rule::Freq::Yearly
             && r.by_month.len() == 1

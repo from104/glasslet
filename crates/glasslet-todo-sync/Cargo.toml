@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 glasslet-drive.workspace = true
 glasslet-google.workspace = true
 glasslet-todo-core.workspace = true

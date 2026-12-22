@@ -3,6 +3,7 @@
 //! the Suite's sync lock). `gtasks.json` goes to Drive as its own
 //! document, carried here (Todo's and Memo's engines never read it).
 
+use glasslet_num::to_int;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -589,7 +590,7 @@ fn run_one(
     let mut api = Google::new(t, Box::new(source));
     let mut clock = glasslet_shell::time::now_ms;
     let mut sleep =
-        |ms: i64| std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64));
+        |ms: i64| std::thread::sleep(std::time::Duration::from_millis(to_int::<u64>(ms.max(0))));
     let mut env = Env {
         clock: &mut clock,
         sleep: &mut sleep,

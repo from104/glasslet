@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+glasslet-num.workspace = true
 # Settings merged three ways against outside changes (already in the tree via calc-core).
 serde_json.workspace = true
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }

@@ -1784,6 +1784,7 @@ dependencies = [
 name = "glasslet-cal-core"
 version = "0.4.5"
 dependencies = [
+ "glasslet-num",
  "serde_json",
 ]
 
@@ -1793,6 +1794,7 @@ version = "0.4.5"
 dependencies = [
  "arboard",
  "glasslet-calc-core",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-ui",
@@ -1809,6 +1811,7 @@ name = "glasslet-calc-core"
 version = "0.4.5"
 dependencies = [
  "bigdecimal",
+ "glasslet-num",
  "glasslet-shell",
  "serde_json",
 ]
@@ -1825,6 +1828,7 @@ dependencies = [
  "glasslet-drive",
  "glasslet-memo-core",
  "glasslet-memo-sync",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
@@ -1841,6 +1845,7 @@ dependencies = [
  "glasslet-clock-core",
  "glasslet-day-core",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
@@ -1859,6 +1864,7 @@ version = "0.4.5"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-shell",
  "jiff",
  "serde_json",
@@ -1872,6 +1878,7 @@ dependencies = [
  "glasslet-day-core",
  "glasslet-day-sync",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
@@ -1889,6 +1896,7 @@ version = "0.4.5"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-shell",
  "jiff",
  "serde_json",
@@ -1922,6 +1930,7 @@ name = "glasslet-google"
 version = "0.4.5"
 dependencies = [
  "getrandom 0.4.4",
+ "glasslet-num",
  "glasslet-shell",
  "serde_json",
  "ureq",
@@ -1933,6 +1942,7 @@ version = "0.4.5"
 dependencies = [
  "glasslet-memo-core",
  "glasslet-memo-sync",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-ui",
@@ -1953,6 +1963,7 @@ dependencies = [
  "blake2",
  "chacha20poly1305",
  "getrandom 0.4.4",
+ "glasslet-num",
  "glasslet-shell",
  "serde_json",
  "x25519-dalek",
@@ -1972,12 +1983,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "glasslet-num"
+version = "0.4.5"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "glasslet-settings-sync"
 version = "0.4.5"
 dependencies = [
  "glasslet-calc-core",
  "glasslet-drive",
  "glasslet-google",
+ "glasslet-num",
  "glasslet-shell",
  "glasslet-todo-sync",
  "log",
@@ -1989,6 +2008,7 @@ name = "glasslet-shell"
 version = "0.4.5"
 dependencies = [
  "futures-util",
+ "glasslet-num",
  "i-slint-backend-qt",
  "libc",
  "log",
@@ -2007,6 +2027,7 @@ version = "0.4.5"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-settings-sync",
  "glasslet-shell",
  "glasslet-todo-core",
@@ -2025,6 +2046,7 @@ version = "0.4.5"
 dependencies = [
  "glasslet-cal-core",
  "glasslet-memo-core",
+ "glasslet-num",
  "glasslet-shell",
  "jiff",
  "serde_json",
@@ -2038,6 +2060,7 @@ dependencies = [
  "glasslet-drive",
  "glasslet-google",
  "glasslet-memo-sync",
+ "glasslet-num",
  "glasslet-shell",
  "glasslet-todo-core",
  "log",

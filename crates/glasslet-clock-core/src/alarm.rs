@@ -5,6 +5,7 @@ use crate::zone;
 use glasslet_cal_core::Date;
 use glasslet_cal_core::holidays::Holidays;
 use glasslet_cal_core::rule::{Freq, LeapMode, LunarRule, Rule};
+use glasslet_num::to_int;
 use glasslet_shell::reminders::{Item, Open};
 use serde_json::{Map, Value, json};
 
@@ -201,8 +202,8 @@ impl Alarm {
         };
         if let Some(l) = x.get("lunar").and_then(Value::as_object) {
             let lr = LunarRule {
-                month: l.get("month").and_then(Value::as_u64).map(|m| m as u8),
-                day: l.get("day").and_then(Value::as_u64).unwrap_or(1) as u8,
+                month: l.get("month").and_then(Value::as_u64).map(to_int::<u8>),
+                day: to_int::<u8>(l.get("day").and_then(Value::as_u64).unwrap_or(1)),
                 leap: if l.get("leap").and_then(Value::as_str) == Some("both") {
                     LeapMode::Both
                 } else {
@@ -259,7 +260,7 @@ impl Alarm {
                 .and_then(Date::parse),
             on: x.get("on").and_then(Value::as_bool).unwrap_or(true),
             sound: s("sound"),
-            snooze: x.get("snooze").and_then(Value::as_u64).unwrap_or(0) as u32,
+            snooze: to_int::<u32>(x.get("snooze").and_then(Value::as_u64).unwrap_or(0)),
             memo: x
                 .get("memo")
                 .and_then(Value::as_str)
@@ -277,7 +278,7 @@ impl Alarm {
 
 /// A new alarm id: time-based, short, unique in practice.
 pub fn new_id(now: i64, taken: &dyn Fn(&str) -> bool) -> String {
-    let mut n = now as u64;
+    let mut n = to_int::<u64>(now);
     loop {
         let id = to_base36(n);
         if !taken(&id) {
@@ -379,10 +380,10 @@ mod tests {
             .map(|i| {
                 seoul(
                     &i.to_string(),
-                    (i % 24) as u8,
-                    (i % 60) as u8,
+                    to_int::<u8>(i % 24),
+                    to_int::<u8>(i % 60),
                     d(2026, 1, 1),
-                    Some(Rule::weekly(&[(i % 7) as u8])),
+                    Some(Rule::weekly(&[to_int::<u8>(i % 7)])),
                 )
             })
             .collect();

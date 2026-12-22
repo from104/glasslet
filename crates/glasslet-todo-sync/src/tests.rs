@@ -1,6 +1,7 @@
 //! The engine against a fake Drive, with two or three PCs as temporary
 //! folders (TODO-SYNC-DESIGN §15). No network, no Google account.
 
+use glasslet_num::to_int;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -887,7 +888,7 @@ fn three_pcs_and_a_lost_state_meet_without_losing_anything() {
     for (i, pc) in [&a, &b, &c].iter().enumerate() {
         for j in 0..3 {
             let t = format!("pc{i} task{j}");
-            pc.add(None, &t, NOW + i as i64);
+            pc.add(None, &t, NOW + to_int::<i64>(i));
             titles.push(t);
         }
     }

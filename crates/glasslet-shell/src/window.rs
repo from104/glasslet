@@ -1,6 +1,7 @@
 //! Window helpers for the frameless glass windows: X11 and KDE requests,
 //! size limits, saved geometry, and Windows' live resize.
 
+use glasslet_num::{to_f32, to_int};
 use slint::winit_030::winit::window::Window as WinitWindow;
 
 /// FemtoVG (OpenGL) first, for see-through glass; else the software
@@ -89,7 +90,7 @@ pub fn x11_window_id(w: &WinitWindow) -> Option<u32> {
     match w.window_handle().ok()?.as_raw() {
         // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
         #[allow(clippy::unnecessary_cast)]
-        RawWindowHandle::Xlib(h) => Some(h.window as u32),
+        RawWindowHandle::Xlib(h) => Some(to_int::<u32>(h.window)),
         RawWindowHandle::Xcb(h) => Some(h.window.get()),
         _ => None,
     }
@@ -137,7 +138,7 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
             use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
             use x11rb::wrapper::ConnectionExt as _;
             let id = |h: RawWindowHandle| match h {
-                RawWindowHandle::Xlib(h) => Some(h.window as u32),
+                RawWindowHandle::Xlib(h) => Some(to_int::<u32>(h.window)),
                 RawWindowHandle::Xcb(h) => Some(h.window.get()),
                 _ => None,
             };
@@ -194,7 +195,7 @@ pub fn raise(window: &slint::Window) {
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
             use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, StackMode};
             let id = match h {
-                RawWindowHandle::Xlib(h) => h.window as u32,
+                RawWindowHandle::Xlib(h) => to_int::<u32>(h.window),
                 RawWindowHandle::Xcb(h) => h.window.get(),
                 _ => return,
             };
@@ -245,7 +246,13 @@ pub fn raise(window: &slint::Window) {
 pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
     let size = window.size().to_logical(window.scale_factor());
     let pos = crate::native::outer_position(window);
-    ((size.width.round() as u32, size.height.round() as u32), pos)
+    (
+        (
+            to_int::<u32>(size.width.round()),
+            to_int::<u32>(size.height.round()),
+        ),
+        pos,
+    )
 }
 
 /// `QCalc`'s window limits: at most half the monitor's width and two thirds
@@ -262,8 +269,8 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
     };
     let (min_w, min_h) = (min.0.min(w), min.1.min(h));
     Some((
-        max_w.min(w).max(min_w) as f32,
-        max_h.min(h).max(min_h) as f32,
+        to_f32(max_w.min(w).max(min_w)),
+        to_f32(max_h.min(h).max(min_h)),
     ))
 }
 
@@ -286,7 +293,10 @@ fn place_before_show(
             SEEN_MONITORS.with(|m| {
                 let m = m.borrow();
                 let (_, mp, k) = m.iter().find(|(n, _, _)| n == name)?;
-                Some((mp.0 + (x * k).round() as i32, mp.1 + (y * k).round() as i32))
+                Some((
+                    mp.0 + to_int::<i32>((x * k).round()),
+                    mp.1 + to_int::<i32>((y * k).round()),
+                ))
             })
         })
         .or(pos);
@@ -365,19 +375,19 @@ pub fn restore_place(
         .and_then(|(name, (x, y))| {
             let m = mons.iter().find(|m| m.name.as_deref() == Some(name))?;
             Some((
-                m.x + (x * m.scale).round() as i32,
-                m.y + (y * m.scale).round() as i32,
+                m.x + to_int::<i32>((x * m.scale).round()),
+                m.y + to_int::<i32>((y * m.scale).round()),
             ))
         })
         .or(pos);
     let Some((x, y)) = want else { return };
     let (ww, wh) = crate::native::outer_size(window);
-    let (ww, wh) = (ww as i32, wh as i32);
+    let (ww, wh) = (to_int::<i32>(ww), to_int::<i32>(wh));
     let fits = |m: &crate::native::Monitor| {
         x + 40 > m.x
-            && x < m.x + m.width as i32 - 40
+            && x < m.x + to_int::<i32>(m.width) - 40
             && y >= m.y - 10
-            && y < m.y + m.height as i32 - 40
+            && y < m.y + to_int::<i32>(m.height) - 40
     };
     let (x, y) = if mons.is_empty() || mons.iter().any(fits) {
         (x, y)
@@ -386,13 +396,16 @@ pub fn restore_place(
         let m = mons
             .iter()
             .min_by_key(|m| {
-                let (cx, cy) = (m.x + m.width as i32 / 2, m.y + m.height as i32 / 2);
+                let (cx, cy) = (
+                    m.x + to_int::<i32>(m.width) / 2,
+                    m.y + to_int::<i32>(m.height) / 2,
+                );
                 (i64::from(cx - x)).pow(2) + (i64::from(cy - y)).pow(2)
             })
             .expect("not empty");
         (
-            x.clamp(m.x, (m.x + m.width as i32 - ww).max(m.x)),
-            y.clamp(m.y, (m.y + m.height as i32 - wh).max(m.y)),
+            x.clamp(m.x, (m.x + to_int::<i32>(m.width) - ww).max(m.x)),
+            y.clamp(m.y, (m.y + to_int::<i32>(m.height) - wh).max(m.y)),
         )
     };
     move_to(window, x, y);

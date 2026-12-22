@@ -2,6 +2,7 @@
 //! differs per machine, so it stays out of the data folder: the language,
 //! the data folder itself, and each memo window's place on this screen.
 
+use glasslet_num::to_int;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -139,11 +140,11 @@ fn geom_from(v: Option<&Value>) -> Geometry {
     };
     let i = |k: &str| o.get(k).and_then(Value::as_i64);
     let pos = match (i("x"), i("y")) {
-        (Some(x), Some(y)) => Some((x as i32, y as i32)),
+        (Some(x), Some(y)) => Some((to_int::<i32>(x), to_int::<i32>(y))),
         _ => None,
     };
     let size = match (i("w"), i("h")) {
-        (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
+        (Some(w), Some(h)) if w > 0 && h > 0 => Some((to_int::<u32>(w), to_int::<u32>(h))),
         _ => None,
     };
     Geometry { pos, size }

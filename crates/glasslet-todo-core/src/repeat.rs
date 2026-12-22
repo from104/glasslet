@@ -10,6 +10,7 @@
 
 use glasslet_cal_core::Date;
 use glasslet_cal_core::rule::Freq;
+use glasslet_num::to_int;
 
 use crate::model::{RepeatFrom, Task};
 use crate::time::Due;
@@ -41,7 +42,7 @@ pub fn next_due(task: &Task, today: Date, finished: usize) -> Option<Due> {
                 return None;
             }
             let next = if months > 0 {
-                today.add_months(months as i32)
+                today.add_months(to_int::<i32>(months))
             } else {
                 today.add_days(days)
             };

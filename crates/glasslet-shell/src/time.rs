@@ -1,11 +1,12 @@
 //! Local time without a time crate.
 
+use glasslet_num::to_int;
 /// Milliseconds since the Unix epoch.
 #[must_use]
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+        .map_or(0, |d| to_int::<i64>(d.as_millis()))
 }
 
 /// The wait before the next try after `fails` failures in a row: `base`,

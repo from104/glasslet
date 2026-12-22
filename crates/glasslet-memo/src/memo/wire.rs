@@ -231,8 +231,12 @@ pub fn on_memo_focus_changed(weak: &Weak<RefCell<App>>, id: i32, focused: bool) 
                 // from one row to the next: only a real leave counts.
                 if !focused && !ui.invoke_is_focused() {
                     save_on_leave(&app, i);
-                    ui.set_edit_line(-1);
-                    live_relines(&ui);
+                    // An empty memo keeps its line: coming back, the keys go
+                    // in it again.
+                    if !ui.get_source().trim().is_empty() {
+                        ui.set_edit_line(-1);
+                        live_relines(&ui);
+                    }
                 }
             }
         }

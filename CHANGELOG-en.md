@@ -24,6 +24,7 @@ Checked on: packages from the release CI test build (2c4d23e), installed and dri
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
 - Memo: after the CLI or the sync changed an open memo, text typed in its window went nowhere. It goes in now, and the cursor stays where it was.
 - Memo: with a busy disk a new memo's window came late, and what was typed before it was lost.
+- Memo: after a visit to another window, text typed in a new, still empty memo went nowhere. It goes in now.
 - Memo, Day, Todo, Clock: with a busy disk the window froze for seconds. Settings, window places and Memo's autosave now have their own thread. Quitting still waits for them.
 - Calc: with a busy disk the window froze for 2 to 3 seconds after a key. The save that runs for nearly every key now has its own thread. Quitting still waits for it.
 - Calc: on a screen under 1020 px high the window opened at 680 and then shrank to 604 or stayed at 680 (seen on Linux Wayland). It now opens at the height that fits the screen. With several screens of different heights it opens within the limit of the largest (before, it could take the limit of another screen).

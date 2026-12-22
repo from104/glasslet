@@ -645,7 +645,7 @@ export component MemoBody inherits Rectangle {
                     scroll-to(y) => { if (root.show-source) { src-flick.content-y = y; } else { ren-flick.content-y = y; } }
                 }
                 Text {
-                    opacity: root.source == "" && !editor.has-focus && !root.read-only && root.edit-line < 0 ? 1 : 0;
+                    opacity: root.source == "" && !root.typing && !root.read-only ? 1 : 0;
                     animate opacity { duration: Motion.pop; easing: Ease.out; }
                     visible: self.opacity > 0.01;
                     text: @tr("Write something…");

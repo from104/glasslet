@@ -26,7 +26,7 @@ Glasslet은 한국어와 영어로 되어 있다. 일본어, 중국어, 힌디�
 
 ### 새 언어 더하기
 1. `strings.tsv`의 그 언어 열을 채운다(`names.tsv`도 확인).
-2. `help-<언어>.md`와 `tips-<언어>.md`를 만들고, `crates/glasslet-calc/src/main.rs`의 `HELP`와 `TIPS`에 등록한다.
+2. `help-<언어>.md`와 `tips-<언어>.md`를 만들고, `crates/glasslet-calc/src/docs.rs`의 `HELP`와 `TIPS`에 등록한다.
 3. `main.rs`의 `OFFERED`에 언어 코드를 더해서 설정 → 언어 목록에 나오게 한다.
 4. 빌드해 모든 화면을 확인한다. 언어에 따라 자리가 더 필요할 수 있다.
 

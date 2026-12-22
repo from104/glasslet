@@ -561,23 +561,29 @@ impl Remote for Google<'_> {
         // The series touched. A cancelled item may come without its iCalUID:
         // a whole event is gone by its id; an occurrence names its series.
         let mut uids: Vec<String> = Vec::new();
+        let mut partial: Vec<String> = Vec::new();
         for e in &items {
             let u = s(e, "iCalUID");
             if !u.is_empty() {
                 uids.push(u);
             } else if !s(e, "recurringEventId").is_empty() {
-                let (st, m) = self.call(
-                    "GET",
-                    &format!(
-                        "{API}/calendars/{}/events/{}",
-                        pct(cal),
-                        pct(&s(e, "recurringEventId"))
-                    ),
-                    None,
-                    &[],
-                )?;
-                if (200..300).contains(&st) && !s(&m, "iCalUID").is_empty() {
-                    uids.push(s(&m, "iCalUID"));
+                let id = s(e, "recurringEventId");
+                let listed = items.iter().find(|m| s(m, "id") == id);
+                let mut u = listed.map(|m| s(m, "iCalUID")).unwrap_or_default();
+                if u.is_empty() {
+                    let (st, m) = self.call(
+                        "GET",
+                        &format!("{API}/calendars/{}/events/{}", pct(cal), pct(&id)),
+                        None,
+                        &[],
+                    )?;
+                    if (200..300).contains(&st) {
+                        u = s(&m, "iCalUID");
+                    }
+                }
+                if !u.is_empty() {
+                    partial.push(u.clone());
+                    uids.push(u);
                 }
             } else if s(e, "status") == "cancelled" {
                 out.deleted.push(s(e, "id"));
@@ -586,8 +592,11 @@ impl Remote for Google<'_> {
         uids.sort();
         uids.dedup();
         for uid in uids {
-            // In a full list everything is here; otherwise the whole series again.
-            let group: Vec<Value> = if token.is_none() {
+            // In a full list everything is here; otherwise the whole series
+            // again. So too when an occurrence came without its iCalUID: read
+            // the one way, the series has one tag.
+            let whole = token.is_none() && !partial.contains(&uid);
+            let group: Vec<Value> = if whole {
                 items
                     .iter()
                     .filter(|e| s(e, "iCalUID") == uid)
@@ -751,7 +760,7 @@ impl Remote for Google<'_> {
         };
         // The move changes the ETag, so a change made there meanwhile shows
         // only before it.
-        let agreed = tag_of(&self.series(from, uid)?, href) == etag;
+        let agreed = !etag.is_empty() && tag_of(&self.series(from, uid)?, href) == etag;
         let (st, v) = self.call(
             "POST",
             &format!(
@@ -765,7 +774,18 @@ impl Remote for Google<'_> {
         )?;
         match st {
             200..=299 => {}
-            404 | 410 => return Err(RemoteError::Gone),
+            404 | 410 => {
+                // Moved already (an answer that got lost): it is there.
+                let there = self.series(to, uid)?.iter().any(|e| {
+                    e.get("id").and_then(Value::as_str) == Some(href)
+                        && e.get("status").and_then(Value::as_str) != Some("cancelled")
+                });
+                return if there {
+                    Ok(Some((href.to_string(), String::new())))
+                } else {
+                    Err(RemoteError::Gone)
+                };
+            }
             _ => return Err(RemoteError::Net(NetError::Status(st, v.to_string()))),
         }
         let id = v
@@ -773,8 +793,11 @@ impl Remote for Google<'_> {
             .and_then(Value::as_str)
             .unwrap_or(href)
             .to_string();
+        // It has moved: an error now must not look like a move that failed.
         let etag = if agreed {
-            tag_of(&self.series(to, uid)?, &id)
+            self.series(to, uid)
+                .map(|g| tag_of(&g, &id))
+                .unwrap_or_default()
         } else {
             String::new()
         };
@@ -986,7 +1009,8 @@ mod tests {
         assert!(p.get("glasslet2").is_none() && p.get("other").is_none());
     }
 
-    /// Google's API in memory: list (with iCalUID), insert, patch, delete.
+    /// Google's API in memory: list (with iCalUID), insert, patch, move. An
+    /// event's calendar is in its `_cal`; none is "primary".
     #[derive(Default)]
     struct FakeGoogle {
         events: std::cell::RefCell<Vec<Value>>,
@@ -994,6 +1018,10 @@ mod tests {
         log: std::cell::RefCell<Vec<String>>,
         /// Nulls sent for keys the event did not have (Google: 400 "Required").
         nulls: std::cell::Cell<usize>,
+        /// A second calendar, "team".
+        team: bool,
+        /// Moves are done but answered with 503, as if the answer got lost.
+        lose_move: std::cell::Cell<bool>,
     }
 
     fn resp(status: u16, body: String) -> crate::http::Resp {
@@ -1014,6 +1042,64 @@ mod tests {
             .to_string()
     }
 
+    fn cal_of(e: &Value) -> &str {
+        e["_cal"].as_str().unwrap_or("primary")
+    }
+
+    impl FakeGoogle {
+        fn bump(&self) -> String {
+            self.n.set(self.n.get() + 1);
+            format!("\"e{}\"", self.n.get())
+        }
+
+        /// Google merges the map: null deletes a key it has, and is
+        /// "Required" for a key it does not have. Whether it could.
+        fn merge_private(&self, e: &mut Value, props: &Value) -> bool {
+            let new = props["private"].as_object().cloned().unwrap_or_default();
+            let missing = new
+                .iter()
+                .filter(|(k, v)| {
+                    v.is_null() && e["extendedProperties"]["private"].get(*k).is_none()
+                })
+                .count();
+            if missing > 0 {
+                self.nulls.set(self.nulls.get() + missing);
+                return false;
+            }
+            if !e["extendedProperties"]["private"].is_object() {
+                e["extendedProperties"] = json!({"private": {}});
+            }
+            let have = e["extendedProperties"]["private"].as_object_mut().unwrap();
+            for (k, v) in new {
+                if v.is_null() {
+                    have.remove(&k);
+                } else {
+                    have.insert(k, v);
+                }
+            }
+            true
+        }
+
+        /// The whole series goes; a cancelled event stays behind. The status.
+        fn moved(&self, evs: &mut Vec<Value>, cal: &str, id: &str, to: &str) -> u16 {
+            if !evs
+                .iter()
+                .any(|e| cal_of(e) == cal && e["id"] == id && e["status"] != "cancelled")
+            {
+                return 404;
+            }
+            for e in evs
+                .iter_mut()
+                .filter(|e| cal_of(e) == cal && (e["id"] == id || e["recurringEventId"] == id))
+            {
+                e["_cal"] = json!(to);
+                e["etag"] = json!(self.bump());
+            }
+            evs.push(json!({"id": id, "status": "cancelled", "_cal": cal}));
+            if self.lose_move.get() { 503 } else { 200 }
+        }
+    }
+
     impl Transport for FakeGoogle {
         fn send(
             &self,
@@ -1031,15 +1117,30 @@ mod tests {
                 "{method} {}",
                 url.split('?').next().unwrap().rsplit('/').next().unwrap()
             ));
-            let bump = || {
-                self.n.set(self.n.get() + 1);
-                format!("\"e{}\"", self.n.get())
-            };
+            let bump = || self.bump();
             let mut evs = self.events.borrow_mut();
+            let cal = url
+                .split("/calendars/")
+                .nth(1)
+                .and_then(|u| u.split('/').next())
+                .unwrap_or_default();
             match method {
-                "GET" if url.contains("/calendarList") => ok(
-                    json!({"items": [{"id": "primary", "summary": "Me", "accessRole": "owner"}]}),
-                ),
+                "GET" if url.contains("/calendarList") => {
+                    let mut l =
+                        vec![json!({"id": "primary", "summary": "Me", "accessRole": "owner"})];
+                    if self.team {
+                        l.push(json!({"id": "team", "summary": "Team", "accessRole": "writer"}));
+                    }
+                    ok(json!({ "items": l }))
+                }
+                "POST" if url.contains("/move?destination=") => {
+                    let id = id_in(url.split("/move?").next().unwrap());
+                    let to = url.split("destination=").nth(1).unwrap();
+                    Ok(resp(
+                        self.moved(&mut evs, cal, &id, to),
+                        json!({"id": id}).to_string(),
+                    ))
+                }
                 "GET" if !url.split('?').next().unwrap().ends_with("/events") => {
                     let id = id_in(url);
                     match evs.iter().find(|e| e["id"] == id.as_str()) {
@@ -1054,7 +1155,17 @@ mod tests {
                         .map(|u| u.split('&').next().unwrap().replace("%40", "@"));
                     let items: Vec<Value> = evs
                         .iter()
-                        .filter(|e| want.as_deref().is_none_or(|w| e["iCalUID"] == w))
+                        .filter(|e| cal_of(e) == cal)
+                        // Of a series every occurrence, also one shown
+                        // without its iCalUID.
+                        .filter(|e| {
+                            want.as_deref().is_none_or(|w| {
+                                e["iCalUID"] == w
+                                    || evs.iter().any(|m| {
+                                        m["iCalUID"] == w && m["id"] == e["recurringEventId"]
+                                    })
+                            })
+                        })
                         .cloned()
                         .collect();
                     ok(json!({"items": items, "nextSyncToken": format!("t{}", self.n.get())}))
@@ -1082,29 +1193,8 @@ mod tests {
                             e[k] = v.clone();
                             continue;
                         }
-                        // Google merges the map: null deletes a key it has,
-                        // and is "Required" for a key it does not have.
-                        let new = v["private"].as_object().cloned().unwrap_or_default();
-                        let missing = new
-                            .iter()
-                            .filter(|(k, v)| {
-                                v.is_null() && e["extendedProperties"]["private"].get(*k).is_none()
-                            })
-                            .count();
-                        if missing > 0 {
-                            self.nulls.set(self.nulls.get() + missing);
+                        if !self.merge_private(e, v) {
                             return Ok(resp(400, r#"{"error":{"message":"Required"}}"#.into()));
-                        }
-                        if !e["extendedProperties"]["private"].is_object() {
-                            e["extendedProperties"] = json!({"private": {}});
-                        }
-                        let have = e["extendedProperties"]["private"].as_object_mut().unwrap();
-                        for (k, v) in new {
-                            if v.is_null() {
-                                have.remove(&k);
-                            } else {
-                                have.insert(k, v);
-                            }
                         }
                     }
                     e["etag"] = json!(bump());
@@ -1212,5 +1302,88 @@ mod tests {
         let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
         assert_eq!(r.errors.len() + r.conflicts, 1, "{r:?}");
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// A series moved here to another calendar: one `events.move`, no copy,
+    /// quiet after. Also when its answer got lost: the next sync finds the
+    /// event there instead of failing or making a second one.
+    #[test]
+    fn a_series_moves_once_even_when_the_answer_is_lost() {
+        use crate::account::{Account, Kind, State};
+        use glasslet_day_core::store::{Roots, Store, key};
+        for lost in [false, true] {
+            let base =
+                std::env::temp_dir().join(format!("glasslet-gmove-{}", glasslet_shell::id::new()));
+            let mut store = Store::load(Roots::under(&base));
+            let fake = FakeGoogle {
+                team: true,
+                ..FakeGoogle::default()
+            };
+            // One date is cancelled, and names only its series.
+            *fake.events.borrow_mut() = vec![
+                json!({"id": "s1", "iCalUID": "s1@google.com", "etag": "\"a\"", "status": "confirmed", "summary": "Weekly",
+                    "start": {"date": "2027-03-15"}, "end": {"date": "2027-03-16"}, "recurrence": ["RRULE:FREQ=WEEKLY"]}),
+                json!({"id": "s1_20270322", "recurringEventId": "s1", "etag": "\"b\"", "status": "cancelled",
+                    "originalStartTime": {"date": "2027-03-22"}}),
+            ];
+            let mut g = Google {
+                t: &fake,
+                client: Client {
+                    id: "c".into(),
+                    secret: "s".into(),
+                    auth_uri: String::new(),
+                    token_uri: "https://oauth2.googleapis.com/token".into(),
+                },
+                tokens: Tokens {
+                    refresh: "r".into(),
+                    ..Tokens::default()
+                },
+                now: 0,
+            };
+            let mut acc = Account {
+                id: "g".into(),
+                kind: Kind::Google,
+                name: "G".into(),
+                url: String::new(),
+                user: String::new(),
+                calendars: vec![],
+                on: true,
+                ignored: vec![],
+                email: String::new(),
+                suite: String::new(),
+            };
+            let mut st = State::default();
+            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+            assert_eq!((r.pulled, r.errors.len()), (1, 0), "{:?}", r.errors);
+            let (me, team) = (
+                acc.calendars[0].local.clone(),
+                acc.calendars[1].local.clone(),
+            );
+            let uid = "s1@google.com";
+            // The cancelled date is off here from the first listing on.
+            assert!(
+                store
+                    .text_of(&key(&me, uid))
+                    .unwrap()
+                    .contains("EXDATE;VALUE=DATE:20270322")
+            );
+            store.move_to_cal(&key(&me, uid), &team, 0).unwrap();
+            fake.lose_move.set(lost);
+            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+            assert_eq!(r.errors.len(), usize::from(lost), "{:?}", r.errors);
+            if lost {
+                let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+                assert!(r.errors.is_empty(), "{:?}", r.errors);
+                assert_eq!(r.conflicts, 0);
+            }
+            fake.log.borrow_mut().clear();
+            let r = crate::engine::sync_account(&mut store, &mut acc, &mut g, &mut st, 0);
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            assert_eq!((r.pulled, r.pushed, r.conflicts), (0, 0, 0));
+            assert!(fake.log.borrow().iter().all(|l| l.starts_with("GET")));
+            assert!(store.text_of(&key(&me, uid)).is_none());
+            assert!(store.text_of(&key(&team, uid)).is_some());
+            let _ = std::fs::remove_dir_all(base);
+        }
     }
 }

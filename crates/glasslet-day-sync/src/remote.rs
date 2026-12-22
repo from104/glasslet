@@ -52,6 +52,14 @@ impl RemoteError {
     pub fn is_offline(&self) -> bool {
         matches!(self, RemoteError::Net(e) if e.is_offline())
     }
+
+    /// The server understood and will not do it: asking again gives the same
+    /// answer. Not a rate limit, which Google also sends as 403.
+    #[must_use]
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, RemoteError::Net(NetError::Status(400 | 403, body))
+            if !body.contains("LimitExceeded") && !body.contains("quotaExceeded"))
+    }
 }
 
 impl From<NetError> for RemoteError {
@@ -113,7 +121,7 @@ pub trait Remote {
     ///
     /// # Errors
     ///
-    /// `RemoteError` when the server cannot be reached or refuses.
+    /// `RemoteError::Gone` when it is in neither calendar, else when the server cannot be reached or refuses.
     fn move_to(
         &mut self,
         _from: &str,

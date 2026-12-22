@@ -22,8 +22,10 @@ Checked on: packages from the release CI test build (2c4d23e), installed and dri
 - Memo: the message for a sync setting that could not be changed was not translated into Korean.
 - Day: closed in week, 4-day or day view, it opened in month view the next time. It now opens in the last view.
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
-- Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. A refused move neither creates nor deletes anything that round, so the event on the server is not lost. A change made on Google before the move comes down with it.
-- Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds.
+- Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. When the move fails on the way, nothing is created or deleted and the next sync moves it. A change made on Google before the move comes down with it.
+- Day: an event Google will not move, or a move to or from a read-only calendar, is put back in its calendar and reported as an error. Before, moving to a read-only calendar deleted the event on Google and left it on this device only.
+- Day: moving an event to another calendar counted as a change of its text, which could leave a needless conflict copy.
+- Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds and syncs a new or reconnected account at once.
 - Day: the screen reader always read the search, calendar-rename and CalDAV lines as "Quick add". It now reads what the line is for.
 - Clock: with the short tips open, after the window lost and regained the focus, keys went nowhere and Esc did not close the tips (since 0.4.4).
 

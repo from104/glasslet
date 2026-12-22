@@ -2,12 +2,15 @@
 
 use glasslet_cal_core::Date;
 use glasslet_day_core::event::Moment;
+use glasslet_day_core::expand::Occurrence;
 use glasslet_day_core::time::{Zone, from_ms};
+use glasslet_day_core::todo::DueItem;
 use glasslet_num::{to_f32, to_index, to_int};
-use slint::SharedString;
+use slint::{Color, SharedString};
 
 use super::{
-    accent, cal_tint, day_text_y, dues, hm, lunar_note, model, month_title, occs, today, wd_name,
+    accent, cal_tint, day_kind, day_text_y, dues, hm, holiday_name, holiday_on, lunar_note, model,
+    month_title, occs, today, wd_name,
 };
 use crate::app::{App, Shared};
 use crate::i18n::lang;
@@ -97,6 +100,192 @@ fn lanes(pieces: &[(f32, f32)]) -> Vec<(usize, i32, i32)> {
     out
 }
 
+/// The grid's days as they are laid out: the bands and the timed blocks.
+struct Layout<'a> {
+    a: &'a App,
+    from: Date,
+    days: i64,
+    /// `V`: the moving event and where it goes.
+    moving: Option<(String, Moment)>,
+    bands: Vec<GridBand>,
+    /// The columns taken in each band row.
+    rows: Vec<Vec<(i64, i64)>>,
+    blocks: Vec<GridBlock>,
+    /// Each day's timed pieces: top, bottom, index in `blocks`.
+    timed: Vec<Vec<(f32, f32, usize)>>,
+}
+
+impl Layout<'_> {
+    /// The first band row with the columns `c0..=c1` free.
+    fn band_row(&mut self, c0: i64, c1: i64) -> i32 {
+        for (r, used) in self.rows.iter_mut().enumerate() {
+            if used.iter().all(|&(s, e)| c1 < s || c0 > e) {
+                used.push((c0, c1));
+                return to_int::<i32>(r);
+            }
+        }
+        self.rows.push(vec![(c0, c1)]);
+        to_int::<i32>(self.rows.len()) - 1
+    }
+
+    fn push_block(&mut self, block: GridBlock) {
+        let piece = (block.top, block.top + block.len, self.blocks.len());
+        self.timed[to_index(block.col)].push(piece);
+        self.blocks.push(block);
+    }
+
+    fn event(&mut self, o: &Occurrence, cal: &str) {
+        let (first, last) = o.days();
+        let accent = accent(&self.a.ui, &cal_tint(self.a, cal));
+        if o.all_day() || first != last {
+            self.event_band(o, (first, last), accent);
+        } else {
+            self.event_block(o, accent);
+        }
+    }
+
+    /// An all-day or multi-day event.
+    fn event_band(&mut self, o: &Occurrence, (first, last): (Date, Date), accent: Color) {
+        // The same cut as the drag's ghost (drag::band_cols).
+        let Some((col, span)) =
+            glasslet_day_core::drag::band_cols(first, last, self.from, self.days)
+        else {
+            return;
+        };
+        let id = o.id();
+        let row = self.band_row(col, col + span - 1);
+        self.bands.push(GridBand {
+            sel: self.a.sel.as_deref() == Some(&id),
+            id: id.into(),
+            col: to_int::<i32>(col),
+            span: to_int::<i32>(span),
+            row,
+            title: o.title.clone().into(),
+            accent,
+            task: false,
+            done: false,
+        });
+    }
+
+    fn event_block(&mut self, o: &Occurrence, accent: Color) {
+        let id = o.id();
+        let moving = self.moving.as_ref().filter(|(mid, _)| *mid == id);
+        let is_moving = moving.is_some();
+        let (start_ms, end_ms) = match moving {
+            Some((_, Moment::At(w))) => {
+                let len = (o.end_ms - o.start_ms).max(0);
+                let at = glasslet_day_core::time::to_ms(*w, &Zone::Floating);
+                (at, at + len)
+            }
+            _ => (o.start_ms, o.end_ms),
+        };
+        let start = from_ms(start_ms, &Zone::Floating);
+        let end = from_ms(end_ms, &Zone::Floating);
+        let col = start.date.days() - self.from.days();
+        if !(0..self.days).contains(&col) {
+            return;
+        }
+        let top = f32::from(start.h) * 60.0 + f32::from(start.m);
+        let bottom = if end.date > start.date {
+            24.0 * 60.0
+        } else {
+            f32::from(end.h) * 60.0 + f32::from(end.m)
+        };
+        let h24 = self.a.shared.h24;
+        self.push_block(GridBlock {
+            sel: self.a.sel.as_deref() == Some(&id),
+            id: id.into(),
+            col: to_int::<i32>(col),
+            top,
+            len: (bottom - top).max(15.0),
+            lane: 0,
+            lanes: 1,
+            title: o.title.clone().into(),
+            time: format!("{}–{}", hm(start.h, start.m, h24), hm(end.h, end.m, h24)).into(),
+            sub: o.location.clone().into(),
+            accent,
+            moving: is_moving,
+            task: false,
+            done: false,
+        });
+    }
+
+    /// A task: with a time in the grid, without one in the band.
+    fn task(&mut self, task: &DueItem) {
+        let col = task.due.days() - self.from.days();
+        if !(0..self.days).contains(&col) {
+            return;
+        }
+        let id = format!("todo:{}", task.id);
+        let sel = self.a.sel.as_deref() == Some(&id);
+        let accent = accent(&self.a.ui, &task.tint);
+        if let Some((h, m)) = task.time {
+            self.push_block(GridBlock {
+                id: id.into(),
+                col: to_int::<i32>(col),
+                top: f32::from(h) * 60.0 + f32::from(m),
+                len: 30.0,
+                lane: 0,
+                lanes: 1,
+                title: task.title.clone().into(),
+                time: hm(h, m, self.a.shared.h24).into(),
+                sub: task.list.1.clone().into(),
+                accent,
+                sel,
+                moving: false,
+                task: true,
+                done: task.done,
+            });
+        } else {
+            let row = self.band_row(col, col);
+            self.bands.push(GridBand {
+                id: id.into(),
+                col: to_int::<i32>(col),
+                span: 1,
+                row,
+                title: task.title.clone().into(),
+                accent,
+                sel,
+                task: true,
+                done: task.done,
+            });
+        }
+    }
+
+    /// Overlapping blocks go side by side.
+    fn set_lanes(&mut self) {
+        for col in &self.timed {
+            let pieces: Vec<(f32, f32)> = col.iter().map(|p| (p.0, p.1)).collect();
+            for (i, lane, count) in lanes(&pieces) {
+                let block = &mut self.blocks[col[i].2];
+                block.lane = lane;
+                block.lanes = count;
+            }
+        }
+    }
+}
+
+/// The heads over the days.
+fn day_heads(a: &App, from: Date, days: i64) -> Vec<GridDay> {
+    let today = today();
+    (0..days)
+        .map(|i| {
+            let d = from.add_days(i);
+            let hol = holiday_on(a, d);
+            GridDay {
+                label: wd_name(d.weekday()).into(),
+                num: i32::from(d.d),
+                today: d == today,
+                sel: d == a.cursor,
+                kind: day_kind(d, hol.is_some()),
+                holiday: hol.map(holiday_name).unwrap_or_default().into(),
+                lunar: lunar_note(d, a.settings.lunar).into(),
+                spoken: day_text_y(d).into(),
+            }
+        })
+        .collect()
+}
+
 pub fn refresh_grid(app: &Shared) {
     // A press on the hours holds its block: no redraw until it is up.
     if app.borrow().drag.is_some() {
@@ -104,177 +293,40 @@ pub fn refresh_grid(app: &Shared) {
     }
     let a = app.borrow();
     let ui = &a.ui;
-    let (from, n) = grid_range(&a);
-    let to = from.add_days(n);
-    let all = occs(&a, from, to);
-    let due = dues(&a, from, to.add_days(-1));
-    let today = today();
-    let h24 = a.shared.h24;
-    let moving = a.moving.as_ref().map(|mv| (mv.id.clone(), mv.to));
-    // Day heads.
-    let days: Vec<GridDay> = (0..n)
-        .map(|i| {
-            let d = from.add_days(i);
-            let hol = if a.settings.holidays {
-                a.holidays.in_year(d.y).into_iter().find(|h| h.date == d)
-            } else {
-                None
-            };
-            let wd = d.weekday();
-            GridDay {
-                label: wd_name(wd).into(),
-                num: i32::from(d.d),
-                today: d == today,
-                sel: d == a.cursor,
-                kind: if wd == 6 || hol.is_some() {
-                    2
-                } else {
-                    i32::from(wd == 5)
-                },
-                holiday: hol
-                    .map(|h| if lang() == "ko" { h.name_ko } else { h.name_en })
-                    .unwrap_or_default()
-                    .into(),
-                lunar: lunar_note(d, a.settings.lunar).into(),
-                spoken: day_text_y(d).into(),
-            }
-        })
-        .collect();
-    // All-day and multi-day bands, packed in rows.
-    let mut bands: Vec<GridBand> = Vec::new();
-    let mut rows: Vec<Vec<(i64, i64)>> = Vec::new();
-    let mut put = |c0: i64, c1: i64| -> i32 {
-        for (r, used) in rows.iter_mut().enumerate() {
-            if used.iter().all(|&(s, e)| c1 < s || c0 > e) {
-                used.push((c0, c1));
-                return to_int::<i32>(r);
-            }
-        }
-        rows.push(vec![(c0, c1)]);
-        to_int::<i32>(rows.len()) - 1
+    let (from, days) = grid_range(&a);
+    let to = from.add_days(days);
+    let mut layout = Layout {
+        a: &a,
+        from,
+        days,
+        moving: a.moving.as_ref().map(|mv| (mv.id.clone(), mv.to)),
+        bands: Vec::new(),
+        rows: Vec::new(),
+        blocks: Vec::new(),
+        timed: vec![Vec::new(); to_index(days)],
     };
-    let mut timed: Vec<Vec<(f32, f32, usize)>> = vec![Vec::new(); to_index(n)];
-    let mut blocks: Vec<GridBlock> = Vec::new();
-    for (o, cal) in &all {
-        let id = o.id();
-        let (s, e) = o.days();
-        let multi = s != e;
-        let accent = accent(ui, &cal_tint(&a, cal));
-        let is_moving = moving.as_ref().is_some_and(|(mid, _)| *mid == id);
-        if o.all_day() || multi {
-            // The same cut as the drag's ghost (drag::band_cols).
-            let Some((c0, span)) = glasslet_day_core::drag::band_cols(s, e, from, n) else {
-                continue;
-            };
-            let row = put(c0, c0 + span - 1);
-            bands.push(GridBand {
-                id: id.clone().into(),
-                col: to_int::<i32>(c0),
-                span: to_int::<i32>(span),
-                row,
-                title: o.title.clone().into(),
-                accent,
-                sel: a.sel.as_deref() == Some(&id),
-                task: false,
-                done: false,
-            });
-            continue;
-        }
-        let (st, en) = match (moving.as_ref(), is_moving) {
-            (Some((_, Moment::At(w))), true) => {
-                let len = (o.end_ms - o.start_ms).max(0);
-                let st = glasslet_day_core::time::to_ms(*w, &Zone::Floating);
-                (st, st + len)
-            }
-            _ => (o.start_ms, o.end_ms),
-        };
-        let sw = from_ms(st, &Zone::Floating);
-        let ew = from_ms(en, &Zone::Floating);
-        let col = sw.date.days() - from.days();
-        if !(0..n).contains(&col) {
-            continue;
-        }
-        let top = f32::from(sw.h) * 60.0 + f32::from(sw.m);
-        let end = if ew.date > sw.date {
-            24.0 * 60.0
-        } else {
-            f32::from(ew.h) * 60.0 + f32::from(ew.m)
-        };
-        let len = (end - top).max(15.0);
-        timed[to_index(col)].push((top, top + len, blocks.len()));
-        blocks.push(GridBlock {
-            id: id.clone().into(),
-            col: to_int::<i32>(col),
-            top,
-            len,
-            lane: 0,
-            lanes: 1,
-            title: o.title.clone().into(),
-            time: format!("{}–{}", hm(sw.h, sw.m, h24), hm(ew.h, ew.m, h24)).into(),
-            sub: o.location.clone().into(),
-            accent,
-            sel: a.sel.as_deref() == Some(&id),
-            moving: is_moving,
-            task: false,
-            done: false,
-        });
+    for (o, cal) in &occs(&a, from, to) {
+        layout.event(o, cal);
     }
-    // Tasks: with a time in the grid, without one in the band.
-    for t in &due {
-        let col = t.due.days() - from.days();
-        if !(0..n).contains(&col) {
-            continue;
-        }
-        let id = format!("todo:{}", t.id);
-        if let Some((h, m)) = t.time {
-            let top = f32::from(h) * 60.0 + f32::from(m);
-            timed[to_index(col)].push((top, top + 30.0, blocks.len()));
-            blocks.push(GridBlock {
-                id: id.clone().into(),
-                col: to_int::<i32>(col),
-                top,
-                len: 30.0,
-                lane: 0,
-                lanes: 1,
-                title: t.title.clone().into(),
-                time: hm(h, m, h24).into(),
-                sub: t.list.1.clone().into(),
-                accent: accent(ui, &t.tint),
-                sel: a.sel.as_deref() == Some(&id),
-                moving: false,
-                task: true,
-                done: t.done,
-            });
-        } else {
-            let row = put(col, col);
-            bands.push(GridBand {
-                id: id.clone().into(),
-                col: to_int::<i32>(col),
-                span: 1,
-                row,
-                title: t.title.clone().into(),
-                accent: accent(ui, &t.tint),
-                sel: a.sel.as_deref() == Some(&id),
-                task: true,
-                done: t.done,
-            });
-        }
+    for task in &dues(&a, from, to.add_days(-1)) {
+        layout.task(task);
     }
-    for col in &timed {
-        let pieces: Vec<(f32, f32)> = col.iter().map(|p| (p.0, p.1)).collect();
-        for (i, lane, nl) in lanes(&pieces) {
-            let b = &mut blocks[col[i].2];
-            b.lane = lane;
-            b.lanes = nl;
-        }
-    }
+    layout.set_lanes();
+    ui.set_grid_days(model(day_heads(&a, from, days)));
+    ui.set_grid_band_rows(to_int::<i32>(layout.rows.len()));
+    ui.set_grid_bands(model(layout.bands));
+    ui.set_grid_blocks(model(layout.blocks));
+    set_hours(&a, from, days);
+    ui.set_zone_label(zone_label().into());
+}
+
+/// The hours beside the grid, the line at now and the key cursor's slot.
+fn set_hours(a: &App, from: Date, days: i64) {
+    let ui = &a.ui;
+    let h24 = a.shared.h24;
     let now = from_ms(glasslet_shell::time::now_ms(), &Zone::Floating);
     let now_col = now.date.days() - from.days();
-    ui.set_grid_days(model(days));
-    ui.set_grid_band_rows(to_int::<i32>(rows.len()));
-    ui.set_grid_bands(model(bands));
-    ui.set_grid_blocks(model(blocks));
-    ui.set_now_col(if (0..n).contains(&now_col) {
+    ui.set_now_col(if (0..days).contains(&now_col) {
         to_int::<i32>(now_col)
     } else {
         -1
@@ -293,7 +345,7 @@ pub fn refresh_grid(app: &Shared) {
     ui.set_hours(model(hours));
     ui.set_hour_h(to_f32(a.settings.hour_h));
     let slot_col = a.cursor.days() - from.days();
-    ui.set_slot_col(to_int::<i32>(slot_col.clamp(0, n - 1)));
+    ui.set_slot_col(to_int::<i32>(slot_col.clamp(0, days - 1)));
     ui.set_slot_min(to_f32(a.slot_min));
     ui.set_slot_shown(a.slot_shown);
     ui.set_slot_label(
@@ -308,15 +360,17 @@ pub fn refresh_grid(app: &Shared) {
         )
         .into(),
     );
-    // The zone as Google Calendar labels it: GMT+09.
+}
+
+/// The zone as Google Calendar labels it: GMT+09.
+fn zone_label() -> String {
     let off = glasslet_shell::time::local_offset_secs(glasslet_shell::time::now_ms() / 1000);
-    let (sign, o) = if off < 0 { ('-', -off) } else { ('+', off) };
-    let label = if o % 3600 == 0 {
-        format!("GMT{sign}{:02}", o / 3600)
+    let (sign, secs) = if off < 0 { ('-', -off) } else { ('+', off) };
+    if secs % 3600 == 0 {
+        format!("GMT{sign}{:02}", secs / 3600)
     } else {
-        format!("GMT{sign}{:02}:{:02}", o / 3600, o % 3600 / 60)
-    };
-    ui.set_zone_label(label.into());
+        format!("GMT{sign}{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+    }
 }
 
 /// "2026년 12월" or "2026년 11–12월" for a grid's days.

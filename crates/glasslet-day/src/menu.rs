@@ -28,7 +28,7 @@ fn menu_label(l: &str) -> &str {
     l.rfind(" (").map_or(l, |i| &l[..i])
 }
 
-pub fn popup(app: &Shared, kind: &str, id: &str, items: Vec<(&str, &str)>, at: Option<(f32, f32)>) {
+pub fn popup(app: &Shared, kind: &str, id: &str, items: &[(&str, &str)], at: Option<(f32, f32)>) {
     let a = &mut *app.borrow_mut();
     a.popup = (kind.into(), id.into());
     let entries: Vec<MenuEntry> = items
@@ -62,7 +62,7 @@ pub fn event_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
             app,
             "todo",
             tid,
-            vec![
+            &[
                 ("done", t("Done / not done")),
                 ("open-todo", t("Open in Todo")),
             ],
@@ -99,7 +99,7 @@ pub fn event_menu(app: &Shared, id: &str, at: Option<(f32, f32)>) {
     items.push(("cal", t("Move to calendar…")));
     items.push(("", ""));
     items.push(("delete", t("To the trash")));
-    popup(app, "event", id, items, at);
+    popup(app, "event", id, &items, at);
 }
 
 pub fn popup_chose(app: &Shared, choice: &str) {
@@ -122,60 +122,16 @@ pub fn popup_chose(app: &Shared, choice: &str) {
             copy(app);
             paste(app);
         }
-        ("event", "skip") => delete(app, &id, Some(Scope::This)),
+        ("event", "skip") | ("delete", "this") => delete(app, &id, Some(Scope::This)),
         ("event", "delete") => delete(app, &id, None),
-        ("event", "keep") => {
-            let file = {
-                let a = app.borrow();
-                a.store.resolve(&id).map(|(i, _)| i.file.clone()).ok()
-            };
-            if let Some(f) = file {
-                let r = app.borrow_mut().store.keep_conflict(&f, now_ms());
-                if let Err(e) = r {
-                    app.borrow_mut().toast(&werr(&e), 1, "");
-                }
-                view::refresh_all(app);
-            }
-        }
-        ("event", "cal") => {
-            let cals: Vec<(String, String)> = app
-                .borrow()
-                .store
-                .cals
-                .iter()
-                .map(|c| (c.id.clone(), c.name.clone()))
-                .collect();
-            let items: Vec<(&str, &str)> =
-                cals.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
-            popup(app, "to-cal", &id, items, None);
-        }
+        ("event", "keep") => keep_copy(app, &id),
+        ("event", "cal") => ask_calendar(app, &id),
         ("event", "todo") => make_task(app, &id),
-        ("to-cal", c) => {
-            let uid = glasslet_shell::id::split(&id).0.to_string();
-            let from = app
-                .borrow()
-                .store
-                .item(&uid)
-                .map(|i| i.cal.clone())
-                .unwrap_or_default();
-            let r = app.borrow_mut().store.move_to_cal(&uid, c, now_ms());
-            match r {
-                Ok(()) => {
-                    let mut a = app.borrow_mut();
-                    // Its key names the new calendar now.
-                    a.sel = Some(a.store.in_cal(&id, c));
-                    let uid = a.store.in_cal(&uid, c);
-                    a.push_undo(Undo::Moved { uid, cal: from });
-                }
-                Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
-            }
-            view::refresh_all(app);
-        }
-        ("delete", "this") => delete(app, &id, Some(Scope::This)),
+        ("to-cal", c) => move_to_cal(app, &id, c),
         ("delete", "all") => delete(app, &id, Some(Scope::All)),
         ("todo", "done") => check_task(app, &id),
         ("todo", "open-todo") => {
-            glasslet_shell::reminders::open(&glasslet_shell::reminders::Open {
+            let _ = glasslet_shell::reminders::open(&glasslet_shell::reminders::Open {
                 app: "todo".into(),
                 id,
             });
@@ -207,4 +163,54 @@ pub fn popup_chose(app: &Shared, choice: &str) {
         }
         _ => {}
     }
+}
+
+/// Of two copies a sync kept, this one stays.
+fn keep_copy(app: &Shared, id: &str) {
+    let file = {
+        let a = app.borrow();
+        a.store.resolve(id).map(|(i, _)| i.file.clone()).ok()
+    };
+    if let Some(f) = file {
+        let r = app.borrow_mut().store.keep_conflict(&f, now_ms());
+        if let Err(e) = r {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+        }
+        view::refresh_all(app);
+    }
+}
+
+/// The calendars to move an event to, as a menu.
+fn ask_calendar(app: &Shared, id: &str) {
+    let cals: Vec<(String, String)> = app
+        .borrow()
+        .store
+        .cals
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
+    let items: Vec<(&str, &str)> = cals.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
+    popup(app, "to-cal", id, &items, None);
+}
+
+fn move_to_cal(app: &Shared, id: &str, c: &str) {
+    let uid = glasslet_shell::id::split(id).0.to_string();
+    let from = app
+        .borrow()
+        .store
+        .item(&uid)
+        .map(|i| i.cal.clone())
+        .unwrap_or_default();
+    let r = app.borrow_mut().store.move_to_cal(&uid, c, now_ms());
+    match r {
+        Ok(()) => {
+            let mut a = app.borrow_mut();
+            // Its key names the new calendar now.
+            a.sel = Some(a.store.in_cal(id, c));
+            let uid = a.store.in_cal(&uid, c);
+            a.push_undo(Undo::Moved { uid, cal: from });
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
 }

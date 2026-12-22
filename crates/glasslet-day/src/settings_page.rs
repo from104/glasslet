@@ -99,7 +99,7 @@ pub fn absorb_settings(app: &Shared) {
         if old.lang != a.settings.lang {
             let l = i18n::set_lang(&a.settings.lang);
             let _ = slint::select_bundled_translation(l);
-            ui_words(a.ui.global::<UiTxt>());
+            ui_words(&a.ui.global::<UiTxt>());
         }
         if old.motion != a.settings.motion {
             a.ui.set_motion(a.settings.motion);
@@ -119,8 +119,8 @@ pub fn absorb_settings(app: &Shared) {
     view::refresh_all(app);
 }
 
-pub fn settings_rows(app: &Shared) {
-    let a = app.borrow();
+/// Day's own settings (the accounts and the Drive sync come after).
+fn own_rows(a: &App) -> Vec<SettingRow> {
     let s = &a.settings;
     let lang = match s.lang.as_str() {
         "ko" => 1,
@@ -142,7 +142,7 @@ pub fn settings_rows(app: &Shared) {
         .iter()
         .map(|n| tint_word(n))
         .collect();
-    let rows = vec![
+    vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
         group(
             "look",
@@ -170,8 +170,14 @@ pub fn settings_rows(app: &Shared) {
             &["Off", "1st and 15th", "Every day"],
             s.lunar,
         ),
-        srow("holidays", "Korean holidays", 1, s.holidays, ""),
-        srow("todos", "Task due dates (Glasslet Todo)", 1, s.todos, ""),
+        srow("holidays", "Korean holidays", 1, s.show.holidays, ""),
+        srow(
+            "todos",
+            "Task due dates (Glasslet Todo)",
+            1,
+            s.show.todos,
+            "",
+        ),
         srow("", "", 0, false, ""),
         group(
             "tint",
@@ -196,8 +202,12 @@ pub fn settings_rows(app: &Shared) {
             &["None", "10 min before", "1 hour before"],
             remind,
         ),
-    ];
-    let mut rows = rows;
+    ]
+}
+
+pub fn settings_rows(app: &Shared) {
+    let a = app.borrow();
+    let mut rows = own_rows(&a);
     rows.extend(sync::rows(app));
     // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
     // beside the calendar accounts (their own sign-ins).
@@ -232,42 +242,30 @@ pub fn settings_rows(app: &Shared) {
     a.ui.set_settings(model(rows));
 }
 
+/// A press in the Drive sync's block.
+fn drive_pressed(app: &Shared, id: &str) {
+    let mut a = app.borrow_mut();
+    if id == "sync-now" {
+        a.settings_sync.soon();
+        return;
+    }
+    let cx = glasslet_settings_sync::panel::Ctx {
+        open: platform::open_url,
+        after: glasslet_settings_sync::panel::settings_on,
+        auth_lost: false,
+        extra: &[],
+    };
+    a.settings_sync
+        .press(id, glasslet_shell::time::now_ms(), &cx);
+}
+
 pub fn setting(app: &Shared, id: &str) {
     // "Made with Slint" (Slint's license).
     if id == "made-with" {
         return crate::platform::open_url("https://slint.dev");
     }
-    if glasslet_settings_sync::panel::is_account_row(id) {
-        {
-            let cx = glasslet_settings_sync::panel::Ctx {
-                open: platform::open_url,
-                after: glasslet_settings_sync::panel::settings_on,
-                auth_lost: false,
-                extra: &[],
-            };
-            app.borrow_mut()
-                .settings_sync
-                .press(id, glasslet_shell::time::now_ms(), &cx);
-        }
-        settings_rows(app);
-        return;
-    }
-    if id.starts_with("sync-") {
-        {
-            let mut a = app.borrow_mut();
-            if id == "sync-now" {
-                a.settings_sync.soon();
-            } else {
-                let cx = glasslet_settings_sync::panel::Ctx {
-                    open: platform::open_url,
-                    after: glasslet_settings_sync::panel::settings_on,
-                    auth_lost: false,
-                    extra: &[],
-                };
-                a.settings_sync
-                    .press(id, glasslet_shell::time::now_ms(), &cx);
-            }
-        }
+    if glasslet_settings_sync::panel::is_account_row(id) || id.starts_with("sync-") {
+        drive_pressed(app, id);
         settings_rows(app);
         return;
     }
@@ -290,7 +288,7 @@ pub fn setting(app: &Shared, id: &str) {
                 a.settings.lang = ["", "ko", "en"][to_int::<usize>(i.clamp(0, 2))].into();
                 let l = i18n::set_lang(&a.settings.lang);
                 let _ = slint::select_bundled_translation(l);
-                ui_words(a.ui.global::<UiTxt>());
+                ui_words(&a.ui.global::<UiTxt>());
             }
             ("look", Some(i)) => crate::platform::look::set_mode(i),
             ("motion", _) => {
@@ -307,10 +305,10 @@ pub fn setting(app: &Shared, id: &str) {
                 let _ = a.shared.save(&a.config_root);
             }
             ("lunar", Some(i)) => a.settings.lunar = i,
-            ("holidays", _) => a.settings.holidays = !a.settings.holidays,
-            ("todos", _) => a.settings.todos = !a.settings.todos,
+            ("holidays", _) => a.settings.show.holidays = !a.settings.show.holidays,
+            ("todos", _) => a.settings.show.todos = !a.settings.show.todos,
             ("minutes", Some(i)) => {
-                a.settings.minutes = [30, 60, 120][to_int::<usize>(i.clamp(0, 2))]
+                a.settings.minutes = [30, 60, 120][to_int::<usize>(i.clamp(0, 2))];
             }
             ("remind", Some(i)) => {
                 a.settings.remind = ["", "-10m", "-1h"][to_int::<usize>(i.clamp(0, 2))].into();
@@ -334,7 +332,7 @@ pub fn setting(app: &Shared, id: &str) {
                     .collect();
                 let items: Vec<(&str, &str)> =
                     cals.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
-                popup(app, "settings", "defcal", items, None);
+                popup(app, "settings", "defcal", &items, None);
                 return;
             }
             _ => return,

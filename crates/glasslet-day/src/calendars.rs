@@ -12,8 +12,8 @@ pub fn cal_act(app: &Shared, act: &str, id: &str) {
         "toggle" => {
             let mut a = app.borrow_mut();
             match id {
-                "!holidays" => a.settings.holidays = !a.settings.holidays,
-                "!todos" => a.settings.todos = !a.settings.todos,
+                "!holidays" => a.settings.show.holidays = !a.settings.show.holidays,
+                "!todos" => a.settings.show.todos = !a.settings.show.todos,
                 _ => {
                     if let Some(p) = a.settings.hidden.iter().position(|h| h == id) {
                         a.settings.hidden.remove(p);
@@ -47,7 +47,7 @@ pub fn cal_act(app: &Shared, act: &str, id: &str) {
             items.push(("rename", t("Rename (F2)")));
             items.push(("default", t("Make default")));
             items.push(("delete", t("To the trash (with its events)")));
-            popup(app, "cal-menu", id, items, Some((x, y)));
+            popup(app, "cal-menu", id, &items, Some((x, y)));
             return;
         }
         _ => {}

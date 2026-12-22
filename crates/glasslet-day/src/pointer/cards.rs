@@ -269,7 +269,9 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
         return;
     }
     close_quick_card(app);
-    let Some(o) = occurrence(app, id) else { return };
+    let Some(occ) = occurrence(app, id) else {
+        return;
+    };
     let (cal_name, accent, people, locked, note) = {
         let a = app.borrow();
         let Ok((it, _)) = a.store.resolve(id) else {
@@ -289,8 +291,8 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
             it.event.note.clone(),
         )
     };
-    let (s, e) = shown(&o);
-    let when = when_text(app, s, e);
+    let (start, end) = shown(&occ);
+    let when = when_text(app, start, end);
     {
         let mut a = app.borrow_mut();
         a.sel = Some(id.to_string());
@@ -300,13 +302,13 @@ pub fn open_event_card(app: &Shared, id: &str, x: f32, y: f32) {
     view::refresh_month(app);
     let ui = app.borrow().ui.clone_strong();
     ui.set_day_open(false);
-    ui.set_ev_title(o.title.into());
+    ui.set_ev_title(occ.title.into());
     ui.set_ev_when(when.into());
     ui.set_ev_cal(cal_name.into());
     ui.set_ev_accent(accent);
-    ui.set_ev_place(o.location.into());
+    ui.set_ev_place(occ.location.into());
     ui.set_ev_people(people.join(", ").into());
-    ui.set_ev_repeat(o.recurring);
+    ui.set_ev_repeat(occ.recurring);
     ui.set_ev_locked(locked);
     ui.set_ev_note(note.into());
     ui.set_ev_x(x);

@@ -119,7 +119,7 @@ pub fn delete(app: &Shared, id: &str, scope: Option<Scope>) {
             app,
             "delete",
             id,
-            vec![
+            &[
                 ("this", t("Only this one")),
                 ("all", t("All of the repeat")),
             ],

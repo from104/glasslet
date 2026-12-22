@@ -56,13 +56,13 @@ use crate::wire::wire;
 
 slint::include_modules!();
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
+#[cfg(not(target_os = "android"))]
 const APP_ID: &str = "io.github.from104.glasslet.day";
 
 #[cfg(not(target_os = "android"))]
 fn main() -> Result<(), slint::PlatformError> {
     // Errors and panics to the log file (glasslet_shell::logfile).
-    glasslet_shell::logfile::init("day");
+    let _ = glasslet_shell::logfile::init("day");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
@@ -71,13 +71,13 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     glasslet_shell::choose_display_server();
-    start(args)
+    start(&args)
 }
 
 /// The phone build's entry (mobile/day builds this file as its library).
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-fn android_main(android: slint::android::AndroidApp) {
+extern "Rust" fn android_main(android: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&android);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
     let cat = android_logger::AndroidLogger::new(
@@ -85,7 +85,7 @@ fn android_main(android: slint::android::AndroidApp) {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("glasslet-day"),
     );
-    glasslet_shell::logfile::init_with("day", Some(Box::new(cat)));
+    let _ = glasslet_shell::logfile::init_with("day", Some(Box::new(cat)));
     if let Err(e) = slint::android::init(android) {
         log::error!("day: {e}");
         glasslet_mobile_shell::finish();
@@ -96,13 +96,13 @@ fn android_main(android: slint::android::AndroidApp) {
     // desktop's layout once the window is 600 dp wide).
     glasslet_mobile_shell::java::portrait_on_phones();
     let _theme = glasslet_mobile_shell::look::follow_system();
-    if let Err(e) = start(Vec::new()) {
+    if let Err(e) = start(&[]) {
         log::error!("day: {e}");
     }
     glasslet_mobile_shell::finish();
 }
 
-fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
+fn start(args: &[String]) -> Result<(), slint::PlatformError> {
     let Some(roots) = Roots::resolve(None) else {
         log::error!("no home folder");
         return Ok(());
@@ -119,7 +119,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     } else {
         glasslet_shell::instance::acquire(&roots.state)
     }) else {
-        let _ = glasslet_shell::instance::send(&roots.state, &args_command(&args));
+        let _ = glasslet_shell::instance::send(&roots.state, &args_command(args));
         return Ok(());
     };
     let config_root = glasslet_shell::paths::config_root().unwrap_or_else(|| PathBuf::from("."));
@@ -133,8 +133,91 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     slint::set_xdg_app_id(APP_ID)?;
     ui.set_touch(platform::MOBILE);
     let _ = slint::select_bundled_translation(lang);
-    ui_words(ui.global::<UiTxt>());
+    ui_words(&ui.global::<UiTxt>());
 
+    let store = load_store(&roots);
+    let holidays = load_holidays();
+    show_settings(&ui, &settings);
+    let (size, pos) = settings::load_window(&roots.state);
+    let was_big = settings::load_big(&roots.state);
+    if let Some((w, h)) = size {
+        // Saved logical (crate::platform::window::geometry).
+        ui.window()
+            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
+    }
+
+    let app = new_app(Parts {
+        ui,
+        roots: roots.clone(),
+        store,
+        settings,
+        shared,
+        config,
+        config_root,
+        settings_file,
+        holidays,
+    });
+    wire(&app);
+    // A full screen the window manager starts at once still saves this;
+    // the first run seeds app.slint's preferred size, never the screen's
+    // (agy 2차 #11).
+    app.borrow()
+        .fullscreen
+        .seed((size.unwrap_or((760, 580)), pos));
+    // Day's reminders are current from the start (§18).
+    let _ = glasslet_day_core::reminders::sync(&roots, now_ms());
+    report_problems(&app);
+
+    crate::platform::look::follow("day", {
+        let weak = Rc::downgrade(&app);
+        move |_, _| {
+            if let Some(app) = weak.upgrade() {
+                look_into(&app.borrow().ui.global::<Look>());
+            }
+        }
+    });
+    look_into(&app.borrow().ui.global::<Look>());
+
+    view::refresh_all(&app);
+    sync::load(&app);
+    let first = args_command(args);
+    // Created where it was (no jump from the system's place); checked
+    // again against the monitors once it shows.
+    if let Some(p) = pos {
+        crate::platform::window::restore_position(app.borrow().ui.window(), p);
+    }
+    show(&app);
+    start_tips(&app);
+    show_tips(&app);
+    // `--fullscreen on|off` at the start says it, not the last time.
+    let was_big = was_big.filter(|_| {
+        !first.contains("\"cmd\":\"fullscreen\"") && !first.contains("\"cmd\":\"maximize\"")
+    });
+    settle_window(&app, pos, was_big);
+    if !first.contains("\"cmd\":\"show\"") {
+        let _ = glasslet_shell::instance::send(&roots.state, &first);
+    }
+    let _timer = start_beat(&app);
+    #[cfg(target_os = "android")]
+    save_on_leave(&app);
+    // The first size: a tablet starts in the desktop's layout.
+    if platform::MOBILE {
+        let weak = Rc::downgrade(&app);
+        slint::Timer::single_shot(Duration::from_millis(0), move || {
+            if let Some(app) = weak.upgrade() {
+                layout_sync(&app);
+            }
+        });
+    }
+    let r = slint::run_event_loop();
+    if platform::MOBILE && app.try_borrow_mut().is_ok() {
+        sheet::flush(&app);
+        platform::reminders_beat(&app.borrow().store, now_ms(), true);
+    }
+    r
+}
+
+fn load_store(roots: &Roots) -> Store {
     let mut store = Store::load(roots.clone());
     if store.cals.is_empty() {
         // First run: one calendar (§3.7); an existing vdir is read as it is.
@@ -142,15 +225,53 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             log::error!("{e}");
         }
     }
+    store
+}
+
+/// The beat, once a second while the timer lives.
+fn start_beat(app: &Shared) -> slint::Timer {
+    let timer = slint::Timer::default();
+    let weak = Rc::downgrade(app);
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_secs(1),
+        move || {
+            if let Some(app) = weak.upgrade() {
+                beat(&app);
+            }
+        },
+    );
+    timer
+}
+
+/// A phone may kill the app once it leaves the screen: save then.
+#[cfg(target_os = "android")]
+fn save_on_leave(app: &Shared) {
+    glasslet_mobile_shell::on_leave({
+        let weak = Rc::downgrade(app);
+        move || {
+            if let Some(app) = weak.upgrade()
+                && app.try_borrow_mut().is_ok()
+            {
+                sheet::flush(&app);
+                // The alarms follow what was just written (agy Day #4).
+                platform::reminders_beat(&app.borrow().store, now_ms(), true);
+            }
+        }
+    });
+}
+
+/// The holidays: built in, with Clock's downloaded changes.
+fn load_holidays() -> Holidays {
     let data = glasslet_shell::paths::data_root().unwrap_or_default();
-    let holidays = std::fs::read_to_string(data.join("clock/holidays.json"))
+    std::fs::read_to_string(data.join("clock/holidays.json"))
         .ok()
         .and_then(|t| Holidays::with_overrides(&t).ok())
-        .unwrap_or_else(Holidays::builtin);
-    let clock_state = glasslet_shell::paths::state_root()
-        .unwrap_or_default()
-        .join("clock");
-    let today = today();
+        .unwrap_or_else(Holidays::builtin)
+}
+
+/// The settings the window shows from its first frame.
+fn show_settings(ui: &DayWindow, settings: &Settings) {
     let all: Vec<Tint> = ui.global::<Tints>().get_all().iter().collect();
     ui.set_all_tints(model(all.clone()));
     ui.set_tint_names(model(
@@ -167,32 +288,45 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
     ui.set_motion(settings.motion);
     glasslet_shell::shown::set_animations(settings.motion);
     ui.set_on_top(settings.on_top);
-    let (size, pos) = settings::load_window(&roots.state);
-    let was_big = settings::load_big(&roots.state);
-    if let Some((w, h)) = size {
-        // Saved logical (crate::platform::window::geometry).
-        ui.window()
-            .set_size(slint::LogicalSize::new(to_f32(w), to_f32(h)));
-    }
+}
 
-    let app: Shared = Rc::new_cyclic(|me| {
+/// What [`start`] reads or makes before the app.
+struct Parts {
+    ui: DayWindow,
+    roots: Roots,
+    store: Store,
+    settings: Settings,
+    shared: glasslet_shell::shared::Shared,
+    config: PathBuf,
+    config_root: PathBuf,
+    settings_file: glasslet_settings_sync::local::SettingsFile,
+    holidays: Holidays,
+}
+
+fn new_app(parts: Parts) -> Shared {
+    let clock_state = glasslet_shell::paths::state_root()
+        .unwrap_or_default()
+        .join("clock");
+    let lang = i18n::lang();
+    let today = today();
+    Rc::new_cyclic(|me| {
         RefCell::new(App {
-            ui,
+            ui: parts.ui,
             me: me.clone(),
             search_prev_view: None,
             zone_name: String::new(),
             slot_min: 9 * 60,
             slot_shown: false,
             grid_from: None,
-            roots: roots.clone(),
-            store,
-            settings,
-            shared,
-            config,
-            config_root,
+            roots: parts.roots,
+            store: parts.store,
+            settings: parts.settings,
+            shared: parts.shared,
+            config: parts.config,
+            config_root: parts.config_root,
             clock_state,
             scratch_clock_ok: false,
-            holidays,
+            holidays: parts.holidays,
             // Phone: each app keeps its own data, so Todo's folder is not here;
             // the due row stays away until Todo answers through a ContentProvider
             // (MOBILE-DESIGN §4.2, later).
@@ -214,7 +348,7 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             sheet_timer: Rc::new(slint::Timer::default()),
             sync: sync::Sync::default(),
             settings_sync: glasslet_settings_sync::auto::Auto::new("day"),
-            settings_file,
+            settings_file: parts.settings_file,
             sheet_dirty: HashSet::new(),
             dp_for: String::new(),
             dp_month: (today.y, today.m),
@@ -241,22 +375,11 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             tips: glasslet_shell::tips::Tips::default(),
             slide_seq: 0,
         })
-    });
-    wire(&app);
-    // A full screen the window manager starts at once still saves this;
-    // the first run seeds app.slint's preferred size, never the screen's
-    // (agy 2차 #11).
-    app.borrow()
-        .fullscreen
-        .seed((size.unwrap_or((760, 580)), pos));
-    // Day's reminders are current from the start (§18).
-    let _ = glasslet_day_core::reminders::sync(&roots, now_ms());
-    {
-        let a = app.borrow();
-        for c in &a.store.conflicts {
-            let _ = c;
-        }
-    }
+    })
+}
+
+/// Conflict copies and files that could not be read, said at the start.
+fn report_problems(app: &Shared) {
     let conflicts = app.borrow().store.conflicts.len();
     if conflicts > 0 {
         app.borrow_mut().toast(
@@ -279,109 +402,43 @@ fn start(args: Vec<String>) -> Result<(), slint::PlatformError> {
             "",
         );
     }
+}
 
-    crate::platform::look::follow("day", {
-        let weak = Rc::downgrade(&app);
-        move |_, _| {
-            if let Some(app) = weak.upgrade() {
-                look_into(app.borrow().ui.global::<Look>());
+/// The short tips on the first start (or when asked for at start).
+fn start_tips(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let mut show = a.settings.show_tips;
+    if a.tips.start(&mut show) {
+        a.settings.show_tips = show;
+        a.save_settings();
+    }
+}
+
+/// Once the window is up: the calls that need it shown, its place again,
+/// and maximized or full screen as it was closed.
+fn settle_window(app: &Shared, pos: Option<(i32, i32)>, was_big: Option<Big>) {
+    let ui = app.borrow().ui.clone_strong();
+    let weak = ui.as_weak();
+    let on_top = app.borrow().settings.on_top;
+    if let Some(k) = was_big {
+        app.borrow().fullscreen.choose(k);
+    }
+    slint::Timer::single_shot(Duration::from_millis(30), move || {
+        if let Some(ui) = weak.upgrade() {
+            crate::platform::window::kde_blur_behind(ui.window());
+            crate::platform::window::x11_keep_contents(ui.window());
+            ui.set_app_resize(crate::platform::drag::app_resizes(ui.window()));
+            apply_on_top(ui.window(), on_top);
+            if let Some(p) = pos {
+                crate::platform::window::restore_position(ui.window(), p);
             }
+            // Closed maximized or full screen: opens so, over its normal
+            // place (F1).
+            if let Some(k) = was_big {
+                ui.set_maxed(k == Big::Max);
+                ui.set_fullscreen(true);
+            }
+            ui.invoke_focus_keys();
         }
     });
-    look_into(app.borrow().ui.global::<Look>());
-
-    view::refresh_all(&app);
-    sync::load(&app);
-    let first = args_command(&args);
-    // Created where it was (no jump from the system's place); checked
-    // again against the monitors once it shows.
-    if let Some(p) = pos {
-        crate::platform::window::restore_position(app.borrow().ui.window(), p);
-    }
-    show(&app);
-    // The short tips on the first start (or when asked for at start).
-    {
-        let mut a = app.borrow_mut();
-        let mut show = a.settings.show_tips;
-        if a.tips.start(&mut show) {
-            a.settings.show_tips = show;
-            a.save_settings();
-        }
-    }
-    show_tips(&app);
-    {
-        let ui = app.borrow().ui.clone_strong();
-        let weak = ui.as_weak();
-        let on_top = app.borrow().settings.on_top;
-        // `--fullscreen on|off` at the start says it, not the last time.
-        let was_big = was_big.filter(|_| {
-            !first.contains("\"cmd\":\"fullscreen\"") && !first.contains("\"cmd\":\"maximize\"")
-        });
-        if let Some(k) = was_big {
-            app.borrow().fullscreen.choose(k);
-        }
-        slint::Timer::single_shot(Duration::from_millis(30), move || {
-            if let Some(ui) = weak.upgrade() {
-                crate::platform::window::kde_blur_behind(ui.window());
-                crate::platform::window::x11_keep_contents(ui.window());
-                ui.set_app_resize(crate::platform::drag::app_resizes(ui.window()));
-                apply_on_top(ui.window(), on_top);
-                if let Some(p) = pos {
-                    crate::platform::window::restore_position(ui.window(), p);
-                }
-                // Closed maximized or full screen: opens so, over its normal
-                // place (F1).
-                if let Some(k) = was_big {
-                    ui.set_maxed(k == Big::Max);
-                    ui.set_fullscreen(true);
-                }
-                ui.invoke_focus_keys();
-            }
-        });
-    }
-    if !first.contains("\"cmd\":\"show\"") {
-        let _ = glasslet_shell::instance::send(&roots.state, &first);
-    }
-    let timer = slint::Timer::default();
-    {
-        let weak = Rc::downgrade(&app);
-        timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_secs(1),
-            move || {
-                if let Some(app) = weak.upgrade() {
-                    beat(&app);
-                }
-            },
-        );
-    }
-    // A phone may kill the app once it leaves the screen: save then.
-    #[cfg(target_os = "android")]
-    glasslet_mobile_shell::on_leave({
-        let weak = Rc::downgrade(&app);
-        move || {
-            if let Some(app) = weak.upgrade()
-                && app.try_borrow_mut().is_ok()
-            {
-                sheet::flush(&app);
-                // The alarms follow what was just written (agy Day #4).
-                platform::reminders_beat(&app.borrow().store, now_ms(), true);
-            }
-        }
-    });
-    // The first size: a tablet starts in the desktop's layout.
-    if platform::MOBILE {
-        let weak = Rc::downgrade(&app);
-        slint::Timer::single_shot(Duration::from_millis(0), move || {
-            if let Some(app) = weak.upgrade() {
-                layout_sync(&app);
-            }
-        });
-    }
-    let r = slint::run_event_loop();
-    if platform::MOBILE && app.try_borrow_mut().is_ok() {
-        sheet::flush(&app);
-        platform::reminders_beat(&app.borrow().store, now_ms(), true);
-    }
-    r
 }

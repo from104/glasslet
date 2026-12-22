@@ -15,7 +15,7 @@ pub use glasslet_mobile_shell::look;
 /// A phone build: one full screen, touch first, no tray or window places.
 pub const MOBILE: bool = cfg!(target_os = "android");
 
-/// The phone's layout now (DayWindow `mobile`): an Android window narrower
+/// The phone's layout now (`DayWindow`'s `mobile`): an Android window narrower
 /// than 600 dp. A tablet, an open foldable or a wide split window shows the
 /// desktop's layout, still touch first (MOBILE is true there too). It
 /// follows the window as it folds, turns or splits; never on a desktop.
@@ -29,7 +29,6 @@ pub fn phone() -> bool {
     false
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub fn set_phone(on: bool) {
     #[cfg(target_os = "android")]
     PHONE.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -42,31 +41,11 @@ pub fn open_url(url: &str) {
     glasslet_mobile_shell::java::open_url(url);
 }
 
-/// The phone's window calls, plus the full-screen state Day keeps on the
-/// desktop: a phone app is always full screen, so there is nothing to track.
+/// The phone's window calls, with the words of a full screen request.
 #[cfg(target_os = "android")]
 pub mod native {
     pub use glasslet_mobile_shell::desktop::native::*;
-    pub use glasslet_shell::fullscreen::{Big, Geometry, on_off};
-
-    #[derive(Default)]
-    pub struct Fullscreen;
-
-    impl Fullscreen {
-        pub fn seed(&self, _g: Geometry) {}
-        pub fn kind(&self) -> Big {
-            Big::Full
-        }
-        pub fn choose(&self, _kind: Big) {}
-        pub fn set(&self, _w: &slint::Window, _on: bool) {}
-        pub fn normal_geometry(&self, w: &slint::Window) -> Geometry {
-            let s = w.size().to_logical(w.scale_factor());
-            ((s.width as u32, s.height as u32), None)
-        }
-        pub fn sync(&self, _w: &slint::Window) -> Option<bool> {
-            None
-        }
-    }
+    pub use glasslet_shell::fullscreen::on_off;
 }
 
 /// The phone's reminders (MOBILE-DESIGN §4.2, §6.2): Day posts its own
@@ -76,7 +55,7 @@ pub mod native {
 /// (`uid[@rid]#offset`, `open` names the occurrence), but with the next few
 /// occurrences of a repeating event, as the phone rings them while Day is
 /// closed (`glasslet_day_core::reminders::upcoming`).
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg(target_os = "android")]
 pub fn next_reminders(
     store: &glasslet_day_core::store::Store,
     after: i64,
@@ -86,13 +65,14 @@ pub fn next_reminders(
 }
 
 /// The last hand-over of reminders: (file time, when, next due).
+#[cfg(any(target_os = "android", test))]
 type Seen = (Option<std::time::SystemTime>, i64, Option<i64>);
 
 /// Whether the phone's list must be built again: never built, a forced
 /// look (a write, a time-zone change, the app leaving), Day's reminders file
 /// changed, the soonest reminder handed over is due (the next occurrence
 /// must follow it), or an hour passed.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg(any(target_os = "android", test))]
 fn reminders_stale(
     seen: Option<Seen>,
     stamp: Option<std::time::SystemTime>,
@@ -106,11 +86,12 @@ fn reminders_stale(
 }
 
 /// Hands the reminders to the phone's alarm layer
-/// (`glasslet_mobile_shell::reminders`, group "day") when [`reminders_stale`]
+/// (`glasslet_mobile_shell::reminders`, group "day") when `reminders_stale`
 /// says so. Call it after the store was reloaded. A desktop does nothing
 /// here: Clock reads `reminders/day.json` itself.
-#[cfg_attr(not(target_os = "android"), allow(unused_variables))]
 pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: bool) {
+    #[cfg(not(target_os = "android"))]
+    let _ = (store, now, force);
     #[cfg(target_os = "android")]
     {
         use glasslet_mobile_shell::reminders::{GRACE_MS, MAX, Reminder, schedule};
@@ -119,7 +100,9 @@ pub fn reminders_beat(store: &glasslet_day_core::store::Store, now: i64, force: 
         static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
         let file = glasslet_shell::reminders::file(&store.roots().reminders, "day");
         let stamp = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = SEEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !reminders_stale(*seen, stamp, now, force) {
             return;
         }

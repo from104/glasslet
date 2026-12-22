@@ -104,7 +104,7 @@ pub fn open_selected(app: &Shared) -> bool {
         return false;
     };
     if let Some(tid) = sel.strip_prefix("todo:") {
-        glasslet_shell::reminders::open(&glasslet_shell::reminders::Open {
+        let _ = glasslet_shell::reminders::open(&glasslet_shell::reminders::Open {
             app: "todo".into(),
             id: tid.into(),
         });

@@ -6,6 +6,8 @@
 name = "glasslet-day-mobile"
 version = "0.4.5"
 edition = "2024"
+# As the root workspace: the desktop builds the same code.
+rust-version = "1.95"
 license = "MIT"
 publish = false
 
@@ -17,6 +19,7 @@ path = "../../../crates/glasslet-day/src/main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 glasslet-cal-core = { path = "../../../crates/glasslet-cal-core" }
 glasslet-day-core = { path = "../../../crates/glasslet-day-core" }
 glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }

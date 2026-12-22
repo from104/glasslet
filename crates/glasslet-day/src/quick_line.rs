@@ -5,6 +5,7 @@ use std::time::Duration;
 use glasslet_day_core::event::{Event, Moment};
 use glasslet_day_core::quick;
 use glasslet_day_core::quick::Defaults;
+use glasslet_day_core::store::WriteError;
 use glasslet_day_core::time::Zone;
 use glasslet_num::{to_index, to_int};
 
@@ -91,16 +92,7 @@ pub fn quick_edited(app: &Shared, text: &str) {
     let mode = app.borrow().quick_mode.clone();
     app.borrow().ui.set_quick_plain(mode == "add");
     if mode.starts_with("dav-") {
-        let a = app.borrow();
-        a.ui.set_quick_chips(model(vec![]));
-        let hint = if mode == "dav-url" {
-            t("CalDAV address (https://…) · Enter: next · Esc cancels").to_string()
-        } else if let Some(url) = mode.strip_prefix("dav-user:") {
-            tf("User name for {} · Enter: next", &[url])
-        } else {
-            t("App password (hidden; kept in the system keychain) · Enter signs in").to_string()
-        };
-        a.ui.set_quick_hint(hint.into());
+        dav_hint(app, &mode);
         return;
     }
     if app.borrow().quick_mode.starts_with("rename:") {
@@ -110,18 +102,7 @@ pub fn quick_edited(app: &Shared, text: &str) {
         return;
     }
     if app.borrow().quick_mode == "search" {
-        app.borrow_mut().search = text.trim().to_string();
-        if app.borrow().settings.view != "list" {
-            let prev = app.borrow().settings.view.clone();
-            app.borrow_mut().search_prev_view = Some(prev);
-            set_view(app, "list");
-        }
-        view::refresh_header(app);
-        view::refresh_list(app);
-        app.borrow().ui.set_quick_chips(model(vec![]));
-        app.borrow()
-            .ui
-            .set_quick_hint(t("Search: titles and places · Esc clears").into());
+        search_edited(app, text);
         return;
     }
     if text.trim().is_empty() {
@@ -136,6 +117,40 @@ pub fn quick_edited(app: &Shared, text: &str) {
         a.ui.set_quick_hint(tf(hint, &[&view::day_text(a.cursor)]).into());
         return;
     }
+    show_reading(app, text);
+}
+
+/// What the line asks for while a CalDAV account is added.
+fn dav_hint(app: &Shared, mode: &str) {
+    let a = app.borrow();
+    a.ui.set_quick_chips(model(vec![]));
+    let hint = if mode == "dav-url" {
+        t("CalDAV address (https://…) · Enter: next · Esc cancels").to_string()
+    } else if let Some(url) = mode.strip_prefix("dav-user:") {
+        tf("User name for {} · Enter: next", &[url])
+    } else {
+        t("App password (hidden; kept in the system keychain) · Enter signs in").to_string()
+    };
+    a.ui.set_quick_hint(hint.into());
+}
+
+fn search_edited(app: &Shared, text: &str) {
+    app.borrow_mut().search = text.trim().to_string();
+    if app.borrow().settings.view != "list" {
+        let prev = app.borrow().settings.view.clone();
+        app.borrow_mut().search_prev_view = Some(prev);
+        set_view(app, "list");
+    }
+    view::refresh_header(app);
+    view::refresh_list(app);
+    app.borrow().ui.set_quick_chips(model(vec![]));
+    app.borrow()
+        .ui
+        .set_quick_hint(t("Search: titles and places · Esc clears").into());
+}
+
+/// The chips: what the line was read as.
+fn show_reading(app: &Shared, text: &str) {
     let d = quick_defaults(app);
     let q = quick::parse(text, civil_now(), &d);
     let h24 = app.borrow().shared.h24;
@@ -270,79 +285,15 @@ fn replace_spans(text: &str, spans: &[std::ops::Range<usize>], with: &str) -> St
 pub fn quick_done(app: &Shared, ok: bool) {
     let mode = app.borrow().quick_mode.clone();
     if mode.starts_with("dav-") {
-        let text = app.borrow().ui.get_quick_text().to_string();
-        let next = if !ok || text.trim().is_empty() {
-            None
-        } else if mode == "dav-url" {
-            Some(format!("dav-user:{}", text.trim()))
-        } else if let Some(url) = mode.strip_prefix("dav-user:") {
-            Some(format!("dav-pw:{url}\n{}", text.trim()))
-        } else {
-            if let Some((url, user)) = mode
-                .strip_prefix("dav-pw:")
-                .and_then(|r| r.split_once('\n'))
-            {
-                sync::add_caldav(app, url.to_string(), user.to_string(), text.clone());
-            }
-            None
-        };
-        {
-            let a = app.borrow();
-            a.ui.set_quick_text(SharedString::new());
-            a.ui.set_quick_secret(next.as_deref().is_some_and(|n| n.starts_with("dav-pw:")));
-        }
-        if let Some(n) = next {
-            open_quick(app, &n);
-        } else {
-            let mut a = app.borrow_mut();
-            a.quick_mode = "add".into();
-            a.ui.set_quick_kind("add".into());
-            a.ui.set_quick_open(false);
-            a.ui.invoke_focus_keys();
-        }
+        dav_done(app, &mode, ok);
         return;
     }
     if let Some(cal) = mode.strip_prefix("rename:") {
-        let name = app.borrow().ui.get_quick_text().trim().to_string();
-        if ok && !name.is_empty() {
-            let r = app.borrow_mut().store.cal_rename(cal, &name);
-            if let Err(e) = r {
-                app.borrow_mut().toast(&werr(&e), 1, "");
-            }
-        }
-        {
-            let mut a = app.borrow_mut();
-            a.quick_mode = "add".into();
-            a.ui.set_quick_kind("add".into());
-            a.ui.set_quick_text(SharedString::new());
-            a.ui.set_quick_open(false);
-        }
-        view::refresh_all(app);
-        app.borrow().ui.invoke_focus_keys();
+        rename_done(app, cal, ok);
         return;
     }
     if mode == "search" {
-        if ok {
-            app.borrow().ui.invoke_focus_keys();
-        } else {
-            let empty = app.borrow().search.is_empty();
-            if empty {
-                app.borrow().ui.set_quick_open(false);
-                app.borrow().ui.invoke_focus_keys();
-                // Back to the view before the search (§11).
-                let prev = app.borrow_mut().search_prev_view.take();
-                if let Some(v) = prev {
-                    set_view(app, &v);
-                }
-                app.borrow_mut().quick_mode = "add".into();
-                app.borrow().ui.set_quick_kind("add".into());
-            } else {
-                app.borrow_mut().search.clear();
-                app.borrow().ui.set_quick_text(SharedString::new());
-                quick_edited(app, "");
-            }
-        }
-        view::refresh_all(app);
+        search_done(app, ok);
         return;
     }
     if !ok {
@@ -351,30 +302,136 @@ pub fn quick_done(app: &Shared, ok: bool) {
         app.borrow().ui.invoke_focus_keys();
         return;
     }
+    add_event(app);
+}
+
+fn dav_done(app: &Shared, mode: &str, ok: bool) {
+    let text = app.borrow().ui.get_quick_text().to_string();
+    let next = if !ok || text.trim().is_empty() {
+        None
+    } else if mode == "dav-url" {
+        Some(format!("dav-user:{}", text.trim()))
+    } else if let Some(url) = mode.strip_prefix("dav-user:") {
+        Some(format!("dav-pw:{url}\n{}", text.trim()))
+    } else {
+        if let Some((url, user)) = mode
+            .strip_prefix("dav-pw:")
+            .and_then(|r| r.split_once('\n'))
+        {
+            sync::add_caldav(app, url.to_string(), user.to_string(), text.clone());
+        }
+        None
+    };
+    {
+        let a = app.borrow();
+        a.ui.set_quick_text(SharedString::new());
+        a.ui.set_quick_secret(next.as_deref().is_some_and(|n| n.starts_with("dav-pw:")));
+    }
+    if let Some(n) = next {
+        open_quick(app, &n);
+    } else {
+        let mut a = app.borrow_mut();
+        a.quick_mode = "add".into();
+        a.ui.set_quick_kind("add".into());
+        a.ui.set_quick_open(false);
+        a.ui.invoke_focus_keys();
+    }
+}
+
+fn rename_done(app: &Shared, cal: &str, ok: bool) {
+    let name = app.borrow().ui.get_quick_text().trim().to_string();
+    if ok && !name.is_empty() {
+        let r = app.borrow_mut().store.cal_rename(cal, &name);
+        if let Err(e) = r {
+            app.borrow_mut().toast(&werr(&e), 1, "");
+        }
+    }
+    {
+        let mut a = app.borrow_mut();
+        a.quick_mode = "add".into();
+        a.ui.set_quick_kind("add".into());
+        a.ui.set_quick_text(SharedString::new());
+        a.ui.set_quick_open(false);
+    }
+    view::refresh_all(app);
+    app.borrow().ui.invoke_focus_keys();
+}
+
+fn search_done(app: &Shared, ok: bool) {
+    if ok {
+        app.borrow().ui.invoke_focus_keys();
+    } else {
+        let empty = app.borrow().search.is_empty();
+        if empty {
+            app.borrow().ui.set_quick_open(false);
+            app.borrow().ui.invoke_focus_keys();
+            // Back to the view before the search (§11).
+            let prev = app.borrow_mut().search_prev_view.take();
+            if let Some(v) = prev {
+                set_view(app, &v);
+            }
+            app.borrow_mut().quick_mode = "add".into();
+            app.borrow().ui.set_quick_kind("add".into());
+        } else {
+            app.borrow_mut().search.clear();
+            app.borrow().ui.set_quick_text(SharedString::new());
+            quick_edited(app, "");
+        }
+    }
+    view::refresh_all(app);
+}
+
+/// Enter: the line becomes an event.
+fn add_event(app: &Shared) {
     let text = app.borrow().ui.get_quick_text().to_string();
     if text.trim().is_empty() {
         return;
     }
     let q = quick::parse(&text, civil_now(), &quick_defaults(app));
     let now = now_ms();
-    let cal = {
-        let q_cal = q.cal.clone();
-        let found = q_cal
-            .as_ref()
-            .and_then(|c| app.borrow().store.find_cal(c).map(|x| x.id.clone()));
-        match (q_cal, found) {
-            (_, Some(id)) => Ok(id),
-            (Some(name), None) => app.borrow_mut().store.cal_add(&name, "azalea"),
-            (None, None) => app.borrow_mut().store.ensure_calendar(t("My events")),
-        }
-    };
-    let cal = match cal {
+    let cal = match calendar_for(app, q.cal.as_deref()) {
         Ok(c) => c,
         Err(e) => {
             app.borrow_mut().toast(&werr(&e), 1, "");
             return;
         }
     };
+    let ev = event_of(app, &q);
+    let r = app.borrow_mut().store.create(&cal, ev, now);
+    match r {
+        Ok(uid) => {
+            {
+                let mut a = app.borrow_mut();
+                let uid = key_of(&a, &uid);
+                a.push_undo(Undo::Created { uid: uid.clone() });
+                a.sel = Some(uid);
+                a.ui.set_quick_text(SharedString::new());
+                a.toast(
+                    &tf("Added on {}", &[&view::day_text(q.start.date())]),
+                    0,
+                    "undo",
+                );
+            }
+            set_cursor(app, q.start.date());
+            quick_edited(app, "");
+        }
+        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
+    }
+    view::refresh_all(app);
+}
+
+/// The calendar a line names (made when it is new), else the default one.
+fn calendar_for(app: &Shared, name: Option<&str>) -> Result<String, WriteError> {
+    let found = name.and_then(|c| app.borrow().store.find_cal(c).map(|x| x.id.clone()));
+    match (name, found) {
+        (_, Some(id)) => Ok(id),
+        (Some(name), None) => app.borrow_mut().store.cal_add(name, "azalea"),
+        (None, None) => app.borrow_mut().store.ensure_calendar(t("My events")),
+    }
+}
+
+/// The event a line was read as, with the default reminder.
+fn event_of(app: &Shared, q: &quick::Quick) -> Event {
     let zone = if matches!(q.start, Moment::Day(_)) {
         Zone::Floating
     } else {
@@ -398,27 +455,7 @@ pub fn quick_done(app: &Shared, ok: bool) {
     {
         ev.reminders = vec![r];
     }
-    let r = app.borrow_mut().store.create(&cal, ev, now);
-    match r {
-        Ok(uid) => {
-            {
-                let mut a = app.borrow_mut();
-                let uid = key_of(&a, &uid);
-                a.push_undo(Undo::Created { uid: uid.clone() });
-                a.sel = Some(uid);
-                a.ui.set_quick_text(SharedString::new());
-                a.toast(
-                    &tf("Added on {}", &[&view::day_text(q.start.date())]),
-                    0,
-                    "undo",
-                );
-            }
-            set_cursor(app, q.start.date());
-            quick_edited(app, "");
-        }
-        Err(e) => app.borrow_mut().toast(&werr(&e), 1, ""),
-    }
-    view::refresh_all(app);
+    ev
 }
 
 pub fn quick_to_sheet(app: &Shared) {

@@ -230,7 +230,7 @@ pub fn werr(e: &WriteError) -> String {
     }
 }
 
-pub fn look_into(g: Look<'_>) {
+pub fn look_into(g: &Look<'_>) {
     let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
@@ -238,7 +238,7 @@ pub fn look_into(g: Look<'_>) {
     g.set_system_contrast(crate::platform::look::high_contrast());
 }
 
-pub fn ui_words(g: UiTxt<'_>) {
+pub fn ui_words(g: &UiTxt<'_>) {
     g.set_close(t("Close").into());
     g.set_menu(t("Menu").into());
     g.set_minimize(t("Minimize").into());

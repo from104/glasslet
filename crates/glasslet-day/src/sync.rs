@@ -332,12 +332,19 @@ fn quiet_offline(out: &[(String, Report)]) -> bool {
     errors > 0 && out.iter().all(|(_, r)| r.offline == r.errors.len())
 }
 
+/// Where the Google OAuth client comes from.
+enum GoogleClient {
+    /// The Suite's file or the built-in one: nothing to hand in.
+    Ready,
+    /// A client file's text.
+    Text(String),
+}
+
 /// The Google OAuth client: the saved one, else the newest
 /// `client_secret_*.json` in Downloads (DAY-DESIGN §31.6).
-fn google_client(config: &std::path::Path) -> Option<Option<String>> {
-    // The Suite's file or the built-in client: nothing to hand in.
+fn google_client(config: &std::path::Path) -> Option<GoogleClient> {
     if glasslet_day_sync::glasslet_google::oauth::has_client(config.parent().unwrap_or(config)) {
-        return Some(None);
+        return Some(GoogleClient::Ready);
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let dl = PathBuf::from(home).join("Downloads");
@@ -353,7 +360,9 @@ fn google_client(config: &std::path::Path) -> Option<Option<String>> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();
-    std::fs::read_to_string(&found.last()?.1).ok().map(Some)
+    std::fs::read_to_string(&found.last()?.1)
+        .ok()
+        .map(GoogleClient::Text)
 }
 
 pub fn add_google(app: &Shared) {
@@ -366,6 +375,10 @@ pub fn add_google(app: &Shared) {
         app.borrow_mut()
             .toast(t("Google sign-in is not available in this build"), 1, "");
         return;
+    };
+    let client = match client {
+        GoogleClient::Ready => None,
+        GoogleClient::Text(text) => Some(text),
     };
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -502,7 +515,7 @@ pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
             app,
             "account",
             id,
-            vec![
+            &[
                 ("sync", t("Sync now")),
                 ("", ""),
                 ("remove", t("Remove this account…")),

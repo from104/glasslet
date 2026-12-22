@@ -2,6 +2,7 @@
 //! today panel, the calendar panel (DAY-DESIGN §3, §6–§8).
 
 use glasslet_cal_core::Date;
+use glasslet_cal_core::holidays::Holiday;
 use glasslet_cal_core::lunar;
 use glasslet_day_core::expand::Occurrence;
 use glasslet_day_core::time::{Zone, day_ms, from_ms};
@@ -120,12 +121,12 @@ pub fn hm(h: u8, m: u8, h24: bool) -> String {
 
 /// An occurrence's time for a row: "15:00–16:00", "종일", "~ 12/26".
 pub fn occ_time(o: &Occurrence, on: Date, h24: bool) -> String {
-    let (a, b) = o.days();
+    let (first, last) = o.days();
     if o.all_day() {
-        return if a == b {
+        return if first == last {
             t("All day").into()
         } else {
-            format!("{}/{}–{}/{}", a.m, a.d, b.m, b.d)
+            format!("{}/{}–{}/{}", first.m, first.d, last.m, last.d)
         };
     }
     let s = from_ms(o.start_ms, &Zone::Floating);
@@ -169,8 +170,7 @@ fn hidden(a: &App) -> Vec<String> {
     a.settings.hidden.clone()
 }
 
-/// Occurrences overlapping [from, to) days, with calendar ids.
-/// The shown occurrences with their calendar. Their `uid` is the event's
+/// The shown occurrences overlapping [from, to) days, with their calendar. Their `uid` is the event's
 /// key (`<cal>/<uid>`): the same UID may be in two calendars, and every
 /// id the view hands out names the copy it shows.
 pub fn occs(a: &App, from: Date, to: Date) -> Vec<(Occurrence, String)> {
@@ -182,7 +182,7 @@ pub fn occs(a: &App, from: Date, to: Date) -> Vec<(Occurrence, String)> {
 }
 
 pub fn dues(a: &App, from: Date, to: Date) -> Vec<DueItem> {
-    if !a.settings.todos {
+    if !a.settings.show.todos {
         return Vec::new();
     }
     a.todo.due_between(from, to)
@@ -203,96 +203,102 @@ pub fn cal_tint(a: &App, cal: &str) -> String {
 
 // ---------------------------------------------------------------- month
 
-pub fn refresh_month(app: &Shared) {
-    let a = app.borrow();
-    let ui = &a.ui;
-    let (y, m) = a.month;
-    let ws = a.shared.week_start;
-    let grid = glasslet_cal_core::month_grid(y, m, ws);
-    let from = grid[0];
-    let to = grid[41].add_days(1);
-    let all = occs(&a, from, to);
-    let due = dues(&a, from, to.add_days(-1));
-    let today = today();
-    let h24 = a.shared.h24;
-    // V: the moving event is drawn where it is going (§9, §12).
-    let moving = a.moving.as_ref().map(|mv| mv.id.clone());
-    let shift_days = a
-        .moving
-        .as_ref()
-        .map_or(0, |mv| mv.to.date().days() - mv.from.date().days());
-    let mut cells = Vec::with_capacity(42);
-    let mut empty = true;
-    for (i, d) in grid.iter().enumerate() {
-        let hol = if a.settings.holidays {
-            a.holidays.in_year(d.y).into_iter().find(|h| h.date == *d)
-        } else {
-            None
-        };
-        let mut chips: Vec<CellChip> = Vec::new();
-        let mut count = 0;
-        for (o, cal) in &all {
-            let (s, e) = o.days();
-            let is_moving = moving.as_deref() == Some(&o.id());
-            let (s, e) = if is_moving {
-                (s.add_days(shift_days), e.add_days(shift_days))
-            } else {
-                (s, e)
-            };
-            if *d < s || *d > e {
+/// The holiday on a day, when holidays are shown.
+fn holiday_on(a: &App, d: Date) -> Option<Holiday> {
+    if a.settings.show.holidays {
+        a.holidays.in_year(d.y).into_iter().find(|h| h.date == d)
+    } else {
+        None
+    }
+}
+
+fn holiday_name(h: Holiday) -> String {
+    if lang() == "ko" { h.name_ko } else { h.name_en }
+}
+
+/// A day's colour: 2 a Sunday or a holiday, 1 a Saturday.
+fn day_kind(d: Date, holiday: bool) -> i32 {
+    let wd = d.weekday();
+    if wd == 6 || holiday {
+        2
+    } else {
+        i32::from(wd == 5)
+    }
+}
+
+/// The weekday names and their colours, from the week's first day.
+fn set_weekdays(ui: &DayWindow, week_start: u8) {
+    let names: Vec<SharedString> = (0..7)
+        .map(|i| SharedString::from(wd_name(to_int::<u8>((week_start as usize + i) % 7))))
+        .collect();
+    let kinds: Vec<i32> = (0..7)
+        .map(|i| match (week_start as usize + i) % 7 {
+            6 => 2,
+            5 => 1,
+            _ => 0,
+        })
+        .collect();
+    ui.set_weekdays(model(names));
+    ui.set_weekday_kinds(model(kinds));
+}
+
+/// What a month's cells are drawn from.
+struct MonthView {
+    all: Vec<(Occurrence, String)>,
+    due: Vec<DueItem>,
+    today: Date,
+    /// `V`: the moving event is drawn where it is going (§9, §12).
+    moving: Option<String>,
+    shift_days: i64,
+}
+
+impl MonthView {
+    /// A day's events as chips: the `i`th cell.
+    fn chips(&self, a: &App, i: usize, d: Date) -> Vec<CellChip> {
+        let mut chips = Vec::new();
+        for (o, cal) in &self.all {
+            let (first, last) = o.days();
+            let is_moving = self.moving.as_deref() == Some(&o.id());
+            let shift = if is_moving { self.shift_days } else { 0 };
+            let (first, last) = (first.add_days(shift), last.add_days(shift));
+            if d < first || d > last {
                 continue;
             }
-            count += 1;
-            if d.m == m {
-                empty = false;
-            }
-            let w = from_ms(
-                o.start_ms
-                    + if is_moving {
-                        shift_days * 86_400_000
-                    } else {
-                        0
-                    },
-                &Zone::Floating,
-            );
-            let multi = s != e;
+            let w = from_ms(o.start_ms + shift * 86_400_000, &Zone::Floating);
+            let multi = first != last;
             chips.push(CellChip {
                 id: o.id().into(),
                 title: o.title.clone().into(),
-                time: if crate::platform::phone() || o.all_day() || (multi && *d != s) {
+                time: if crate::platform::phone() || o.all_day() || (multi && d != first) {
                     SharedString::new()
                 } else {
-                    hm(w.h, w.m, h24).into()
+                    hm(w.h, w.m, a.shared.h24).into()
                 },
-                accent: accent(ui, &cal_tint(&a, cal)),
-                join_left: multi && *d != s && i % 7 != 0,
-                join_right: multi && *d != e && i % 7 != 6,
+                accent: accent(&a.ui, &cal_tint(a, cal)),
+                join_left: multi && d != first && !i.is_multiple_of(7),
+                join_right: multi && d != last && i % 7 != 6,
                 all_day: o.all_day() || multi,
                 moving: is_moving,
             });
         }
-        let todos = to_int::<i32>(due.iter().filter(|t| t.due == *d).count());
-        let wd = d.weekday();
-        let kind = if wd == 6 || hol.is_some() {
-            2
-        } else {
-            i32::from(wd == 5)
-        };
-        let room = 6usize;
-        let more = (count - to_int::<i32>(room)).max(0);
-        chips.truncate(room);
+        chips
+    }
+
+    fn cell(&self, a: &App, d: Date, mut chips: Vec<CellChip>) -> MonthCell {
+        const ROOM: usize = 6;
+        let count = chips.len();
+        let more = to_int::<i32>(count.saturating_sub(ROOM));
+        chips.truncate(ROOM);
+        let todos = to_int::<i32>(self.due.iter().filter(|t| t.due == d).count());
+        let hol = holiday_on(a, d);
+        let kind = day_kind(d, hol.is_some());
+        let holiday = hol.map(holiday_name);
         let spoken = format!(
             "{}{}{}",
-            day_text_y(*d),
-            hol.as_ref()
-                .map(|h| format!(
-                    ", {}",
-                    if lang() == "ko" {
-                        &h.name_ko
-                    } else {
-                        &h.name_en
-                    }
-                ))
+            day_text_y(d),
+            holiday
+                .as_ref()
+                .map(|name| format!(", {name}"))
                 .unwrap_or_default(),
             if count > 0 {
                 tf(", {} events", &[&count.to_string()])
@@ -300,32 +306,51 @@ pub fn refresh_month(app: &Shared) {
                 String::new()
             }
         );
-        cells.push(MonthCell {
+        MonthCell {
             day: i32::from(d.d),
-            dim: d.m != m,
-            today: *d == today,
-            sel: *d == a.cursor,
+            dim: d.m != a.month.1,
+            today: d == self.today,
+            sel: d == a.cursor,
             kind,
-            lunar: lunar_note(*d, a.settings.lunar).into(),
-            holiday: hol
-                .map(|h| if lang() == "ko" { h.name_ko } else { h.name_en })
-                .unwrap_or_default()
-                .into(),
+            lunar: lunar_note(d, a.settings.lunar).into(),
+            holiday: holiday.unwrap_or_default().into(),
             chips: model(chips),
             more,
             todos,
             spoken: spoken.into(),
-        });
+        }
+    }
+}
+
+pub fn refresh_month(app: &Shared) {
+    let a = app.borrow();
+    let ui = &a.ui;
+    let week_start = a.shared.week_start;
+    let grid = glasslet_cal_core::month_grid(a.month.0, a.month.1, week_start);
+    let (from, to) = (grid[0], grid[41].add_days(1));
+    let shown = MonthView {
+        all: occs(&a, from, to),
+        due: dues(&a, from, to.add_days(-1)),
+        today: today(),
+        moving: a.moving.as_ref().map(|mv| mv.id.clone()),
+        shift_days: a
+            .moving
+            .as_ref()
+            .map_or(0, |mv| mv.to.date().days() - mv.from.date().days()),
+    };
+    let mut cells = Vec::with_capacity(42);
+    let mut empty = true;
+    for (i, d) in grid.iter().enumerate() {
+        let chips = shown.chips(&a, i, *d);
+        if d.m == a.month.1 && !chips.is_empty() {
+            empty = false;
+        }
+        cells.push(shown.cell(&a, *d, chips));
     }
     // The grid's "+N" counts what does not fit the cell height; the cell
     // view shows as many chips as fit (chip-room), so "more" is a floor.
     // A screen reader's focus follows the key cursor's cell.
-    ui.set_cursor_cell(
-        cells
-            .iter()
-            .position(|c| c.sel)
-            .map_or(-1, |i| to_int::<i32>(i)),
-    );
+    ui.set_cursor_cell(cells.iter().position(|c| c.sel).map_or(-1, to_int::<i32>));
     ui.set_cells(model(cells));
     ui.set_month_empty(empty);
     ui.set_hint(
@@ -336,72 +361,62 @@ pub fn refresh_month(app: &Shared) {
         })
         .into(),
     );
-    let wds: Vec<SharedString> = (0..7)
-        .map(|i| SharedString::from(wd_name(to_int::<u8>((ws as usize + i) % 7))))
-        .collect();
-    let kinds: Vec<i32> = (0..7)
-        .map(|i| match (ws as usize + i) % 7 {
-            6 => 2,
-            5 => 1,
-            _ => 0,
-        })
-        .collect();
-    ui.set_weekdays(model(wds));
-    ui.set_weekday_kinds(model(kinds));
+    set_weekdays(ui, week_start);
+}
+
+/// An event's row.
+fn event_row(a: &App, o: &Occurrence, cal: &str, on: Date) -> DayRow {
+    let name = a.store.cal(cal).map(|c| c.name.clone()).unwrap_or_default();
+    let id = o.id();
+    DayRow {
+        kind: 1,
+        title: o.title.clone().into(),
+        time: occ_time(o, on, a.shared.h24).into(),
+        sub: if o.location.is_empty() {
+            name.into()
+        } else {
+            format!("{name} · {}", o.location).into()
+        },
+        accent: accent(&a.ui, &cal_tint(a, cal)),
+        recurring: o.recurring,
+        sel: a.sel.as_deref() == Some(&id),
+        conflict: conflict(a, &o.uid),
+        id: id.into(),
+        ..DayRow::default()
+    }
+}
+
+/// A due task's row.
+fn task_row(a: &App, task: &DueItem) -> DayRow {
+    let id = format!("todo:{}", task.id);
+    DayRow {
+        kind: 2,
+        title: task.title.clone().into(),
+        time: task
+            .time
+            .map(|(h, m)| hm(h, m, a.shared.h24))
+            .unwrap_or_default()
+            .into(),
+        sub: task.list.1.clone().into(),
+        accent: accent(&a.ui, &task.tint),
+        done: task.done,
+        recurring: task.recurring,
+        sel: a.sel.as_deref() == Some(&id),
+        id: id.into(),
+        ..DayRow::default()
+    }
 }
 
 /// The rows of one day (the pop-up).
 pub fn day_rows(a: &App, d: Date) -> (Vec<DayRow>, Vec<String>) {
-    let ui = &a.ui;
     let mut rows = Vec::new();
-    let mut ids = Vec::new();
     for (o, cal) in occs(a, d, d.add_days(1)) {
-        let name = a
-            .store
-            .cal(&cal)
-            .map(|c| c.name.clone())
-            .unwrap_or_default();
-        let id = o.id();
-        rows.push(DayRow {
-            kind: 1,
-            id: id.clone().into(),
-            title: o.title.clone().into(),
-            time: occ_time(&o, d, a.shared.h24).into(),
-            sub: if o.location.is_empty() {
-                name.into()
-            } else {
-                format!("{name} · {}", o.location).into()
-            },
-            accent: accent(ui, &cal_tint(a, &cal)),
-            done: false,
-            recurring: o.recurring,
-            sel: a.sel.as_deref() == Some(&id),
-            today: false,
-            conflict: conflict(a, &o.uid),
-        });
-        ids.push(id);
+        rows.push(event_row(a, &o, &cal, d));
     }
-    for t in dues(a, d, d) {
-        let id = format!("todo:{}", t.id);
-        rows.push(DayRow {
-            kind: 2,
-            id: id.clone().into(),
-            title: t.title.clone().into(),
-            time: t
-                .time
-                .map(|(h, m)| hm(h, m, a.shared.h24))
-                .unwrap_or_default()
-                .into(),
-            sub: t.list.1.clone().into(),
-            accent: accent(ui, &t.tint),
-            done: t.done,
-            recurring: t.recurring,
-            sel: a.sel.as_deref() == Some(&id),
-            today: false,
-            conflict: false,
-        });
-        ids.push(id);
+    for task in dues(a, d, d) {
+        rows.push(task_row(a, &task));
     }
+    let ids = rows.iter().map(|r| r.id.to_string()).collect();
     (rows, ids)
 }
 
@@ -415,7 +430,7 @@ pub fn refresh_day(app: &Shared) {
     let col_row = glasslet_cal_core::month_grid(a.month.0, a.month.1, a.shared.week_start)
         .iter()
         .position(|x| *x == d)
-        .map_or(-1, |i| to_int::<i32>(i));
+        .map_or(-1, to_int::<i32>);
     a.ui.set_day_cell(col_row);
     a.ui.set_day_title(day_text_y(d).into());
     if rows.is_empty() {
@@ -432,10 +447,64 @@ pub fn refresh_day(app: &Shared) {
 
 // ---------------------------------------------------------------- list
 
-/// The list from `list_from` (or the today panel: overdue tasks, today,
-/// tomorrow, the next 7 days).
-pub fn refresh_list(app: &Shared) {
-    let mut a = app.borrow_mut();
+/// The tasks whose day went by (§3.5); none when tasks are not shown.
+fn overdue_rows(a: &App, today: Date) -> Vec<DayRow> {
+    if !a.settings.show.todos {
+        return Vec::new();
+    }
+    let mut rows: Vec<DayRow> = a
+        .todo
+        .due_between(today.add_days(-60), today.add_days(-1))
+        .into_iter()
+        .filter(|task| !task.done)
+        .map(|task| {
+            let id = format!("todo:{}", task.id);
+            DayRow {
+                kind: 2,
+                title: task.title.into(),
+                time: format!("{}/{}", task.due.m, task.due.d).into(),
+                sub: task.list.1.into(),
+                accent: accent(&a.ui, &task.tint),
+                sel: a.sel.as_deref() == Some(&id),
+                id: id.into(),
+                ..DayRow::default()
+            }
+        })
+        .collect();
+    if !rows.is_empty() {
+        rows.insert(
+            0,
+            DayRow {
+                kind: 0,
+                title: t("Overdue tasks").into(),
+                conflict: true,
+                ..DayRow::default()
+            },
+        );
+    }
+    rows
+}
+
+/// "Today · …", "Tomorrow · …" or the date.
+fn day_head(d: Date, today: Date) -> DayRow {
+    let head = if d == today {
+        format!("{} · {}", t("Today"), day_text(d))
+    } else if d == today.add_days(1) {
+        format!("{} · {}", t("Tomorrow"), day_text(d))
+    } else {
+        day_text_y(d)
+    };
+    DayRow {
+        kind: 0,
+        title: head.into(),
+        today: d == today,
+        ..DayRow::default()
+    }
+}
+
+/// The list's rows (or the today panel's: overdue tasks, today, tomorrow,
+/// the next 7 days).
+fn list_rows(a: &App) -> Vec<DayRow> {
     let today = today();
     let compact = a.compact;
     let (from, to) = if compact {
@@ -443,12 +512,11 @@ pub fn refresh_list(app: &Shared) {
     } else {
         (a.list_from, a.list_to)
     };
-    let all = occs(&a, from, to);
-    let due = dues(&a, from, to.add_days(-1));
-    let h24 = a.shared.h24;
-    let query = a.search.clone();
+    let all = occs(a, from, to);
+    let due = dues(a, from, to.add_days(-1));
+    let query = a.search.as_str();
+    let found = |text: &str| glasslet_memo_core::search::find(text, query).is_some();
     let mut rows: Vec<DayRow> = Vec::new();
-    let mut ids: Vec<String> = Vec::new();
     if !compact && a.list_from > today.add_days(-3650) && query.is_empty() {
         rows.push(DayRow {
             kind: 3,
@@ -456,143 +524,55 @@ pub fn refresh_list(app: &Shared) {
             title: t("Show earlier events").into(),
             ..DayRow::default()
         });
-        ids.push("earlier".into());
     }
     if compact {
-        // Overdue tasks first (§3.5).
-        let late: Vec<DueItem> = if a.settings.todos {
-            a.todo
-                .due_between(today.add_days(-60), today.add_days(-1))
-                .into_iter()
-                .filter(|t| !t.done)
-                .collect()
-        } else {
-            vec![]
-        };
-        if !late.is_empty() {
-            rows.push(DayRow {
-                kind: 0,
-                title: t("Overdue tasks").into(),
-                conflict: true,
-                ..DayRow::default()
-            });
-            ids.push(String::new());
-            for t in late {
-                let id = format!("todo:{}", t.id);
-                rows.push(DayRow {
-                    kind: 2,
-                    id: id.clone().into(),
-                    title: t.title.into(),
-                    time: format!("{}/{}", t.due.m, t.due.d).into(),
-                    sub: t.list.1.into(),
-                    accent: accent(&a.ui, &t.tint),
-                    sel: a.sel.as_deref() == Some(&id),
-                    ..DayRow::default()
-                });
-                ids.push(id);
-            }
-        }
+        rows.extend(overdue_rows(a, today));
     }
     let mut d = from;
-    let ui = a.ui.clone_strong();
     while d < to {
-        let day: Vec<&(Occurrence, String)> = all
+        let events: Vec<&(Occurrence, String)> = all
             .iter()
             .filter(|(o, _)| {
-                let (s, e) = o.days();
+                let (first, last) = o.days();
                 // Multi-day: on its first day, or the window's first day.
-                (s == d || (s < d && d == from)) && d <= e
+                (first == d || (first < d && d == from)) && d <= last
             })
+            .filter(|(o, _)| query.is_empty() || found(&o.title) || found(&o.location))
             .collect();
-        let tasks: Vec<&DueItem> = due.iter().filter(|t| t.due == d).collect();
-        let day: Vec<&(Occurrence, String)> = day
-            .into_iter()
-            .filter(|(o, _)| {
-                query.is_empty()
-                    || glasslet_memo_core::search::find(&o.title, &query).is_some()
-                    || glasslet_memo_core::search::find(&o.location, &query).is_some()
-            })
+        let tasks: Vec<&DueItem> = due
+            .iter()
+            .filter(|task| task.due == d)
+            .filter(|task| query.is_empty() || found(&task.title))
             .collect();
-        let tasks: Vec<&DueItem> = tasks
-            .into_iter()
-            .filter(|t| {
-                query.is_empty() || glasslet_memo_core::search::find(&t.title, &query).is_some()
-            })
-            .collect();
+        let nothing = events.is_empty() && tasks.is_empty();
         let head_always = compact && (d == today || d == today.add_days(1));
-        if !day.is_empty() || !tasks.is_empty() || head_always {
-            let head = if d == today {
-                format!("{} · {}", t("Today"), day_text(d))
-            } else if d == today.add_days(1) {
-                format!("{} · {}", t("Tomorrow"), day_text(d))
-            } else {
-                day_text_y(d)
-            };
+        if !nothing || head_always {
+            rows.push(day_head(d, today));
+        }
+        if nothing && head_always {
             rows.push(DayRow {
-                kind: 0,
-                title: head.into(),
-                today: d == today,
+                kind: 4,
+                title: t("Nothing planned").into(),
                 ..DayRow::default()
             });
-            ids.push(String::new());
-            if day.is_empty() && tasks.is_empty() {
-                rows.push(DayRow {
-                    kind: 4,
-                    title: t("Nothing planned").into(),
-                    ..DayRow::default()
-                });
-                ids.push(String::new());
-            }
         }
-        for (o, cal) in day {
-            let id = o.id();
-            let name = a.store.cal(cal).map(|c| c.name.clone()).unwrap_or_default();
-            rows.push(DayRow {
-                kind: 1,
-                id: id.clone().into(),
-                title: o.title.clone().into(),
-                time: occ_time(o, d, h24).into(),
-                sub: if o.location.is_empty() {
-                    name.into()
-                } else {
-                    format!("{name} · {}", o.location).into()
-                },
-                accent: accent(&ui, &cal_tint(&a, cal)),
-                recurring: o.recurring,
-                sel: a.sel.as_deref() == Some(&id),
-                conflict: conflict(&a, &o.uid),
-                ..DayRow::default()
-            });
-            ids.push(id);
-        }
-        for t in tasks {
-            let id = format!("todo:{}", t.id);
-            rows.push(DayRow {
-                kind: 2,
-                id: id.clone().into(),
-                title: t.title.clone().into(),
-                time: t
-                    .time
-                    .map(|(h, m)| hm(h, m, h24))
-                    .unwrap_or_default()
-                    .into(),
-                sub: t.list.1.clone().into(),
-                accent: accent(&ui, &t.tint),
-                done: t.done,
-                recurring: t.recurring,
-                sel: a.sel.as_deref() == Some(&id),
-                ..DayRow::default()
-            });
-            ids.push(id);
-        }
+        rows.extend(events.into_iter().map(|(o, cal)| event_row(a, o, cal, d)));
+        rows.extend(tasks.into_iter().map(|task| task_row(a, task)));
         d = d.add_days(1);
     }
-    let only_earlier = rows.iter().all(|r| r.kind == 3);
-    if only_earlier {
+    if rows.iter().all(|r| r.kind == 3) {
         rows.clear();
-        ids.clear();
     }
-    a.ui.set_list_empty(if query.is_empty() {
+    rows
+}
+
+/// The list from `list_from`, or the today panel. `list_ids` keeps a row's
+/// id at its place ("" for a head).
+pub fn refresh_list(app: &Shared) {
+    let mut a = app.borrow_mut();
+    let rows = list_rows(&a);
+    let ids = rows.iter().map(|r| r.id.to_string()).collect();
+    a.ui.set_list_empty(if a.search.is_empty() {
         t("No events coming up").into()
     } else {
         t("Nothing found").into()
@@ -620,8 +600,8 @@ pub fn refresh_cals(app: &Shared) {
         })
         .collect();
     a.ui.set_cal_rows(model(rows));
-    a.ui.set_show_holidays(a.settings.holidays);
-    a.ui.set_show_todos(a.settings.todos);
+    a.ui.set_show_holidays(a.settings.show.holidays);
+    a.ui.set_show_todos(a.settings.show.todos);
 }
 
 pub fn refresh_header(app: &Shared) {
@@ -716,54 +696,42 @@ pub fn refresh_mini(app: &Shared) {
         a.mini_seen = a.cursor;
         a.mini_month = (a.cursor.y, a.cursor.m);
     }
-    let (y, m) = a.mini_month;
-    let cells = date_cells(&a, y, m, Some(a.cursor), false);
-    let grid = glasslet_cal_core::month_grid(y, m, a.shared.week_start);
-    let (mut ra, mut rb) = (-1, -1);
-    if grid_on(&a) {
-        let (from, n) = grid_range(&a);
-        if n > 1 {
-            let to = from.add_days(n - 1);
-            let inside: Vec<usize> = grid
-                .iter()
-                .enumerate()
-                .filter(|(_, d)| **d >= from && **d <= to)
-                .map(|(i, _)| i)
-                .collect();
-            if let (Some(f), Some(l)) = (inside.first(), inside.last()) {
-                ra = to_int::<i32>(*f);
-                rb = to_int::<i32>(*l);
-            }
-        }
-    }
+    let (year, month) = a.mini_month;
+    let cells = date_cells(&a, year, month, Some(a.cursor), false);
+    let grid = glasslet_cal_core::month_grid(year, month, a.shared.week_start);
+    let (first, last) = shown_band(&a, &grid).unwrap_or((-1, -1));
     // A dot on every day with an event (shown calendars), 기현님 2026-12-08.
     let all = occs(&a, grid[0], grid[41].add_days(1));
     let busy: Vec<bool> = grid
         .iter()
         .map(|d| {
             all.iter().any(|(o, _)| {
-                let (s, e) = o.days();
-                s <= *d && *d <= e
+                let (from, to) = o.days();
+                from <= *d && *d <= to
             })
         })
         .collect();
-    let ws = a.shared.week_start;
     let ui = &a.ui;
     ui.set_mini_busy(model(busy));
     ui.set_mini_cells(model(cells));
-    ui.set_mini_title(month_title(y, m).into());
-    ui.set_mini_a(ra);
-    ui.set_mini_b(rb);
-    let wds: Vec<SharedString> = (0..7)
-        .map(|i| SharedString::from(wd_name(to_int::<u8>((ws as usize + i) % 7))))
-        .collect();
-    let kinds: Vec<i32> = (0..7)
-        .map(|i| match (ws as usize + i) % 7 {
-            6 => 2,
-            5 => 1,
-            _ => 0,
-        })
-        .collect();
-    ui.set_weekdays(model(wds));
-    ui.set_weekday_kinds(model(kinds));
+    ui.set_mini_title(month_title(year, month).into());
+    ui.set_mini_a(first);
+    ui.set_mini_b(last);
+    set_weekdays(ui, a.shared.week_start);
+}
+
+/// The first and last cell of the days a time grid shows (more than one).
+fn shown_band(a: &App, cells: &[Date]) -> Option<(i32, i32)> {
+    if !grid_on(a) {
+        return None;
+    }
+    let (from, days) = grid_range(a);
+    if days <= 1 {
+        return None;
+    }
+    let to = from.add_days(days - 1);
+    let inside = |d: &Date| *d >= from && *d <= to;
+    let first = cells.iter().position(inside)?;
+    let last = cells.iter().rposition(inside)?;
+    Some((to_int(first), to_int(last)))
 }

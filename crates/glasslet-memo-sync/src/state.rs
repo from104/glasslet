@@ -109,6 +109,11 @@ impl State {
         st
     }
 
+    /// Write the sync state under `state_memo`.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or the file cannot be written.
     pub fn save(&self, state_memo: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(state_memo)?;
         let items: Map<String, Value> = self

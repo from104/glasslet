@@ -61,7 +61,6 @@ impl Pc {
     }
     /// Every text in the data folder (memos, conflict copies, trash, backups).
     fn texts(&self) -> Vec<String> {
-        let mut out = Vec::new();
         fn walk(d: &Path, out: &mut Vec<String>) {
             for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
                 if e.file_type().unwrap().is_dir() {
@@ -71,6 +70,7 @@ impl Pc {
                 }
             }
         }
+        let mut out = Vec::new();
         walk(&self.root, &mut out);
         out
     }
@@ -148,31 +148,31 @@ fn both_ways_and_first_sync_is_a_union() {
 #[test]
 fn edits_go_across_and_conflicts_keep_both() {
     let dir = tmp("conflict");
-    let d = Fake::new();
-    let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
-    a.put("m.md", "v1");
-    settle(&mut a, &mut b, &d);
-    a.put("m.md", "v2 from a");
-    a.sync(&d);
-    b.sync(&d);
-    assert_eq!(b.get("m.md").as_deref(), Some("v2 from a"));
+    let drive = Fake::new();
+    let (mut pc_a, mut pc_b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
+    pc_a.put("m.md", "v1");
+    settle(&mut pc_a, &mut pc_b, &drive);
+    pc_a.put("m.md", "v2 from a");
+    pc_a.sync(&drive);
+    pc_b.sync(&drive);
+    assert_eq!(pc_b.get("m.md").as_deref(), Some("v2 from a"));
     // Both edit offline.
-    a.put("m.md", "a's v3");
-    b.put("m.md", "b's v3");
-    let before = all_texts(&[&a, &b], &d);
-    a.sync(&d);
-    let r = b.sync(&d);
+    pc_a.put("m.md", "a's v3");
+    pc_b.put("m.md", "b's v3");
+    let before = all_texts(&[&pc_a, &pc_b], &drive);
+    pc_a.sync(&drive);
+    let r = pc_b.sync(&drive);
     assert_eq!(r.conflicts.len(), 1);
-    settle(&mut a, &mut b, &d);
-    assert_eq!(a.memos(), b.memos());
-    assert_eq!(b.get("m.md").as_deref(), Some("b's v3"));
-    assert!(a.memos().values().any(|t| t == "a's v3"));
-    invariant(&before, &[&a, &b], &d);
+    settle(&mut pc_a, &mut pc_b, &drive);
+    assert_eq!(pc_a.memos(), pc_b.memos());
+    assert_eq!(pc_b.get("m.md").as_deref(), Some("b's v3"));
+    assert!(pc_a.memos().values().any(|t| t == "a's v3"));
+    invariant(&before, &[&pc_a, &pc_b], &drive);
     // A third PC settles nothing new and makes no extra copies.
     let mut c = Pc::new(&dir, "c");
-    c.sync(&d);
-    c.sync(&d);
-    assert_eq!(c.memos(), a.memos());
+    c.sync(&drive);
+    c.sync(&drive);
+    assert_eq!(c.memos(), pc_a.memos());
 }
 
 #[test]
@@ -387,29 +387,30 @@ fn three_pcs_revive_a_delete_without_losing_either_edit() {
 #[test]
 fn two_uploads_at_once_keep_both() {
     let dir = tmp("race");
-    let d = Fake::new();
-    let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
-    a.put("m.md", "x");
-    settle(&mut a, &mut b, &d);
-    a.put("m.md", "a's");
-    a.sync(&d);
+    let drive = Fake::new();
+    let (mut pc_a, mut pc_b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
+    pc_a.put("m.md", "x");
+    settle(&mut pc_a, &mut pc_b, &drive);
+    pc_a.put("m.md", "a's");
+    pc_a.sync(&drive);
     // b uploaded at the same moment, over "x" (it never saw "a's"): what
     // its write leaves on Drive.
     {
-        let mut r = d.clone();
-        let id =
-            d.0.borrow()
-                .files
-                .iter()
-                .find(|(_, (f, _))| f.name == "m.md")
-                .map(|(k, _)| k.clone())
-                .unwrap();
+        let mut r = drive.clone();
+        let id = drive
+            .0
+            .borrow()
+            .files
+            .iter()
+            .find(|(_, (f, _))| f.name == "m.md")
+            .map(|(k, _)| k.clone())
+            .unwrap();
         let h = BTreeMap::from([("h".to_string(), Some(md5_hex(b"x")[..8].to_string()))]);
         r.update(&id, None, &h, Some("b's")).unwrap();
     }
-    let r = a.sync(&d);
+    let r = pc_a.sync(&drive);
     assert_eq!(r.conflicts.len(), 1, "{r:?}");
-    let texts: Vec<String> = a.memos().into_values().collect();
+    let texts: Vec<String> = pc_a.memos().into_values().collect();
     assert!(texts.contains(&"a's".to_string()) && texts.contains(&"b's".to_string()));
 }
 
@@ -418,13 +419,13 @@ fn a_deleted_board_goes_on_every_pc() {
     use glasslet_memo_core::board::Card;
     use glasslet_memo_core::store::Store;
     let dir = tmp("board-delete");
-    let d = Fake::new();
-    let (mut a, mut b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
+    let drive = Fake::new();
+    let (mut pc_a, mut pc_b) = (Pc::new(&dir, "a"), Pc::new(&dir, "b"));
     for i in 0..6 {
-        a.put(&format!("keep{i}.md"), &format!("keep {i}"));
+        pc_a.put(&format!("keep{i}.md"), &format!("keep {i}"));
     }
     {
-        let mut s = Store::open(&a.root).unwrap();
+        let mut s = Store::open(&pc_a.root).unwrap();
         let w = s.new_board("", "업무", "Board").unwrap();
         let sub = s.new_board(&w, "회의", "Board").unwrap();
         s.create(&w, "할 일", "Untitled", Some(Card::new(1.0, 2.0, "azalea")))
@@ -432,19 +433,19 @@ fn a_deleted_board_goes_on_every_pc() {
         s.create(&sub, "안건", "Untitled", Some(Card::new(3.0, 4.0, "ocean")))
             .unwrap();
     }
-    settle(&mut a, &mut b, &d);
-    assert!(b.root.join("업무/회의").is_dir());
+    settle(&mut pc_a, &mut pc_b, &drive);
+    assert!(pc_b.root.join("업무/회의").is_dir());
     assert!(
-        b.root.join("업무/.glasslet/board.json").exists(),
+        pc_b.root.join("업무/.glasslet/board.json").exists(),
         "layout synced"
     );
-    let before = all_texts(&[&a, &b], &d);
-    let mut s = Store::open(&a.root).unwrap();
+    let before = all_texts(&[&pc_a, &pc_b], &drive);
+    let mut s = Store::open(&pc_a.root).unwrap();
     let t = s.trash_board("업무").unwrap();
-    assert!(!t.kept && !a.root.join("업무").exists());
-    settle(&mut a, &mut b, &d);
-    settle(&mut a, &mut b, &d);
-    for pc in [&a, &b] {
+    assert!(!t.kept && !pc_a.root.join("업무").exists());
+    settle(&mut pc_a, &mut pc_b, &drive);
+    settle(&mut pc_a, &mut pc_b, &drive);
+    for pc in [&pc_a, &pc_b] {
         assert!(
             !pc.root.join("업무").exists(),
             "board came back on {:?}",
@@ -454,7 +455,7 @@ fn a_deleted_board_goes_on_every_pc() {
     }
     // On b they are in the trash, in their board's place there.
     let in_trash = |sub: &str| -> Vec<String> {
-        std::fs::read_dir(b.root.join(".glasslet/trash").join(sub))
+        std::fs::read_dir(pc_b.root.join(".glasslet/trash").join(sub))
             .unwrap()
             .flatten()
             .filter(|e| e.path().is_file())
@@ -463,16 +464,16 @@ fn a_deleted_board_goes_on_every_pc() {
     };
     assert_eq!(in_trash("업무"), vec!["할 일".to_string()]);
     assert_eq!(in_trash("업무/회의"), vec!["안건".to_string()]);
-    invariant(&before, &[&a, &b], &d);
+    invariant(&before, &[&pc_a, &pc_b], &drive);
     // Undo on a after the sync: the board comes back everywhere.
     s.untrash_board(&t).unwrap();
-    settle(&mut a, &mut b, &d);
+    settle(&mut pc_a, &mut pc_b, &drive);
     assert!(
-        b.memos()
+        pc_b.memos()
             .iter()
             .any(|(k, v)| k.starts_with("업무/회의/") && v == "안건")
     );
-    assert_eq!(a.memos(), b.memos());
+    assert_eq!(pc_a.memos(), pc_b.memos());
 }
 
 #[test]

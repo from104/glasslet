@@ -11,10 +11,10 @@ use glasslet_drive::remote::Remote;
 use glasslet_todo_core::store::DAY_MS;
 use glasslet_todo_core::{Change, Due, Expect, NewTask, Repeat, RepeatFrom, Roots, Store};
 
-use super::api::{GTask, TErr};
+use super::api::{GTask, Origin, TErr};
 use super::fake::{Fail, FakeTasks};
 use super::gstate::GState;
-use super::mirror::{Env, Opts, Report, gid};
+use super::mirror::{Env, Opts, Pace, Report, gid};
 use super::pairs::{self, Pairs};
 use super::service;
 use crate::engine;
@@ -81,13 +81,13 @@ impl Pc {
             )
             .unwrap()
     }
-    fn opts(&self, now: i64) -> Opts {
+    fn opts(now: i64) -> Opts {
         Opts {
             lock_wait: std::time::Duration::from_millis(300),
             ..Opts::new(now)
         }
     }
-    fn mirror_o(&self, d: &Fake, g: &FakeTasks, o: Opts) -> Report {
+    fn mirror_o(&self, d: &Fake, g: &FakeTasks, o: &Opts) -> Report {
         let t = Cell::new(0i64);
         let mut clock = || t.get();
         let mut sleep = |ms: i64| t.set(t.get() + ms);
@@ -100,12 +100,12 @@ impl Pc {
             &self.dir,
             &mut g.clone(),
             Some(&mut d.clone()),
-            &o,
+            o,
             &mut env,
         )
     }
     fn mirror(&self, d: &Fake, g: &FakeTasks, now: i64) -> Report {
-        self.mirror_o(d, g, self.opts(now))
+        self.mirror_o(d, g, &Self::opts(now))
     }
     fn ok(&self, d: &Fake, g: &FakeTasks, now: i64) -> Report {
         let r = self.mirror(d, g, now);
@@ -486,7 +486,7 @@ fn moves_between_lists_each_side() {
     assert_eq!(s.lists[li].list.id, w);
     assert_eq!(pc.pairs().tasks[&a].l, tw);
     assert_eq!(pc.pairs().tasks[&b].l, tw);
-    assert!(g.live(&tl).is_empty());
+    assert_eq!(g.live(&tl).len(), 0);
     quiet(&pc, &d, &g, NOW + 2 * MIN);
 }
 
@@ -620,7 +620,7 @@ fn assigned_items_are_never_taken() {
     pc.ok(&d, &g, NOW);
     let tl = pc.tl();
     let x = g.user_add(&tl, "from Docs", None);
-    g.user_edit(&x, |t| t.assigned = true);
+    g.user_edit(&x, |t| t.origin = Origin::Assigned);
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(r.created_here, 0);
 }
@@ -751,7 +751,10 @@ fn rate_limits_and_server_errors_back_off_and_go_on() {
     pc.add(None, "later", None);
     g.0.borrow_mut().fail_from = Some((g.requests() + 2, TErr::Limit("quota".into())));
     let r = pc.mirror(&d, &g, NOW + MIN);
-    assert!(r.more && !r.errors.is_empty() && r.off.is_none(), "{r:?}");
+    assert!(
+        r.pace != Pace::Done && !r.errors.is_empty() && r.off.is_none(),
+        "{r:?}"
+    );
     assert!(pc.gs().more && pc.gs().slow_ms > 500);
     assert_eq!(
         pc.gs().cursor.get(&tl).cloned(),
@@ -776,13 +779,13 @@ fn a_run_stops_at_its_request_limit_and_the_next_goes_on() {
         let r = pc.mirror_o(
             &d,
             &g,
-            Opts {
+            &Opts {
                 max_requests: 8,
-                ..pc.opts(NOW + runs * MIN)
+                ..Pc::opts(NOW + runs * MIN)
             },
         );
         assert!(r.errors.is_empty() && r.requests <= 8, "{r:?}");
-        if !r.more {
+        if r.pace == Pace::Done {
             break;
         }
         assert!(runs < 20);
@@ -803,12 +806,12 @@ fn the_time_limit_counts_the_pace_between_writes() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             max_ms: 3000,
-            ..pc.opts(NOW)
+            ..Pc::opts(NOW)
         },
     );
-    assert!(r.more && r.created_there < 10, "{r:?}");
+    assert!(r.pace != Pace::Done && r.created_there < 10, "{r:?}");
 }
 
 #[test]
@@ -825,7 +828,7 @@ fn a_revoked_sign_in_turns_the_mirror_off_with_a_note() {
                 .is_some_and(|o| o.contains("Sign in again")),
         "{r:?}"
     );
-    assert!(!pc.gs().off_note.is_empty());
+    assert_ne!(pc.gs().off_note.len(), 0);
     assert!(
         pc.store()
             .get(&pc.pairs().tasks.keys().next().unwrap().clone())
@@ -857,9 +860,9 @@ fn many_google_deletes_stop_until_allowed() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             allow_deletes: true,
-            ..pc.opts(NOW + 2 * MIN)
+            ..Pc::opts(NOW + 2 * MIN)
         },
     );
     assert_eq!(r.to_trash, 4, "{r:?}");
@@ -1035,7 +1038,7 @@ fn todos_and_memos_engines_leave_the_pairs_document_alone() {
             account: "me@example.com".into(),
         },
     );
-    assert!(r.errors.is_empty());
+    assert_eq!(r.errors.len(), 0);
     let after = doc(&d).unwrap();
     assert_eq!(before.1, after.1);
     assert!(!after.0.props.contains_key("gone"));
@@ -1119,9 +1122,9 @@ fn many_items_gone_from_a_full_listing_stop_too() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             allow_deletes: true,
-            ..pc.opts(NOW + DAY_MS + 2 * MIN)
+            ..Pc::opts(NOW + DAY_MS + 2 * MIN)
         },
     );
     assert_eq!(r.to_trash, 4, "{r:?}");
@@ -1173,18 +1176,18 @@ fn the_days_request_cap_waits_for_tomorrow() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             day_max: 3,
-            ..pc.opts(NOW)
+            ..Pc::opts(NOW)
         },
     );
-    assert!(r.more && !r.cut && !r.notes.is_empty(), "{r:?}");
+    assert!(r.pace == Pace::Later && !r.notes.is_empty(), "{r:?}");
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             day_max: 3,
-            ..pc.opts(NOW + MIN)
+            ..Pc::opts(NOW + MIN)
         },
     );
     assert_eq!(r.requests, 0, "{r:?}");
@@ -1192,12 +1195,12 @@ fn the_days_request_cap_waits_for_tomorrow() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             day_max: 300,
-            ..pc.opts(NOW + DAY_MS)
+            ..Pc::opts(NOW + DAY_MS)
         },
     );
-    assert!(!r.more, "{r:?}");
+    assert!(r.pace == Pace::Done, "{r:?}");
     assert_eq!(live_titles(&g, &pc.tl()).len(), 5);
 }
 
@@ -1235,7 +1238,10 @@ fn the_mirror_runs_only_after_a_clean_drive_round() {
     assert!(!crate::service::mirror_may_run(
         &c,
         &R {
-            join: true,
+            halt: crate::engine::Halt {
+                join: true,
+                ..Default::default()
+            },
             ..R::default()
         }
     ));
@@ -1341,8 +1347,13 @@ fn subtasks_and_order_go_to_google_in_place_then_nothing() {
         NOW + 2 * MIN,
     )
     .unwrap();
-    s.set_parent(&a2, Some(&b), &glasslet_todo_core::Place::Top, NOW + 2 * MIN)
-        .unwrap();
+    s.set_parent(
+        &a2,
+        Some(&b),
+        &glasslet_todo_core::Place::Top,
+        NOW + 2 * MIN,
+    )
+    .unwrap();
     let w = g.writes();
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
     assert!(r.placed_there >= 1 && r.placed_here == 0, "{r:?}");
@@ -1368,7 +1379,7 @@ fn google_s_moves_and_subtasks_come_here_without_writing_back() {
     // In Google's app: c first, b under a, a new subtask under c.
     g.user_place(&gc, None, None);
     g.user_place(&gb, Some(&ga), None);
-    g.user_add_under(&tl, &gc, "c1");
+    let _ = g.user_add_under(&tl, &gc, "c1");
     let w = g.writes();
     let r = pc.ok(&d, &g, NOW + MIN);
     assert_eq!(g.writes(), w, "nothing sent back: {r:?}");
@@ -1394,8 +1405,8 @@ fn first_mirror_takes_google_s_lists_tasks_subtasks_and_order() {
     let x = g.user_add(&mine, "x", None);
     let y = g.user_add(&mine, "y", Some("2026-12-24"));
     g.user_place(&x, None, Some(&y));
-    g.user_add_under(&mine, &y, "y1");
-    g.user_add_under(&mine, &y, "y2");
+    let _ = g.user_add_under(&mine, &y, "y1");
+    let _ = g.user_add_under(&mine, &y, "y2");
     g.user_add(&groc, "milk", None);
     let gl = pc.store().list_add("groceries", None, NOW).unwrap();
     pc.add(Some(&gl), "eggs", None);
@@ -1436,7 +1447,7 @@ fn first_mirror_takes_google_s_lists_tasks_subtasks_and_order() {
     let mut st = pc.gs();
     st.only = Some(["tasks".to_string()].into());
     st.save(&pc.dir).unwrap();
-    g.user_list("Not taken");
+    let _ = g.user_list("Not taken");
     pc.ok(&d, &g, NOW + 3 * MIN);
     assert!(pc.store().lists.iter().all(|e| e.list.name != "Not taken"));
 }
@@ -1492,14 +1503,14 @@ fn a_run_cut_while_ordering_goes_on_and_this_pc_s_order_wins() {
     }
     let o = Opts {
         max_requests: 5,
-        ..pc.opts(NOW + MIN)
+        ..Pc::opts(NOW + MIN)
     };
-    let r = pc.mirror_o(&d, &g, o);
-    assert!(r.cut && r.placed_there > 0, "{r:?}");
+    let r = pc.mirror_o(&d, &g, &o);
+    assert!(r.pace == Pace::Soon && r.placed_there > 0, "{r:?}");
     assert!(pc.gs().pushing.contains(&tl));
     for i in 0..10 {
         let r = pc.mirror(&d, &g, NOW + 2 * MIN + i);
-        if !r.more {
+        if r.pace == Pace::Done {
             break;
         }
     }
@@ -1557,7 +1568,7 @@ fn mirror_only_keeps_the_pairs_on_this_pc_and_still_takes_google_s_lists() {
             &pc.dir,
             &mut g.clone(),
             None,
-            &pc.opts(now),
+            &Pc::opts(now),
             &mut env,
         )
     };
@@ -2046,7 +2057,7 @@ fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
     let w = g.writes();
     let r = pc.mirror(&d, &g, NOW + 3 * MIN);
     assert_eq!(g.writes() - w, 1, "only the subtask's move is tried: {r:?}");
-    assert!(!r.errors.is_empty());
+    assert_ne!(r.errors.len(), 0);
     assert_eq!(
         here_outline(&pc, "tasks"),
         ["a", "  b"],
@@ -2087,7 +2098,7 @@ fn one_work_list(pcs: [&Pc; 2], d: &Fake, g: &FakeTasks, want: &[&str], now: i64
     );
     let mut live = g.outline(&gw[0]);
     live.sort();
-    let mut w: Vec<String> = want.iter().map(|x| x.to_string()).collect();
+    let mut w: Vec<String> = want.iter().map(ToString::to_string).collect();
     w.sort();
     assert_eq!(live, w, "each task once in Google");
     for pc in pcs {
@@ -2136,7 +2147,7 @@ fn two_pcs_with_a_list_of_one_name_end_with_one_google_list() {
                     "drive_first {drive_first} second_first {second_first} empty {empty:?}"
                 );
                 let (d, g) = (Fake::new(), FakeTasks::new());
-                g.user_list("My Tasks");
+                let _ = g.user_list("My Tasks");
                 let (mut pc1, mut pc2) = (Pc::new(), Pc::new());
                 let w1 = pc1.store().list_add("Work", None, NOW).unwrap();
                 let w2 = pc2.store().list_add(" work ", None, NOW).unwrap();
@@ -2409,18 +2420,18 @@ fn a_run_cut_after_a_parent_s_move_to_another_list_keeps_it() {
     let r = pc.mirror_o(
         &d,
         &g,
-        Opts {
+        &Opts {
             max_requests: 4,
-            ..pc.opts(NOW + 2 * MIN)
+            ..Pc::opts(NOW + 2 * MIN)
         },
     );
-    assert!(r.cut || r.more, "{r:?}");
+    assert!(r.pace != Pace::Done, "{r:?}");
     assert_eq!(g.list_of(&pc.g(&p)), tw);
     assert_eq!(pc.pairs().tasks[&p].l, tw, "the move is kept");
     let r = pc.ok(&d, &g, NOW + 3 * MIN);
     assert!(r.errors.is_empty(), "{r:?}");
     assert_eq!(pc.pairs().tasks[&c].l, tw);
-    assert!(g.live(&tl).is_empty());
+    assert_eq!(g.live(&tl).len(), 0);
     no_twins(&g, &tw);
     assert_eq!(here_outline(&pc, &w), ["p", "  c"]);
     assert_eq!(g.outline(&tw), here_outline(&pc, &w));
@@ -2440,9 +2451,9 @@ fn first_run_backs_up_and_another_account_starts_over() {
     let o = |acct: &str, now: i64| Opts {
         account: acct.into(),
         backup_root: Some(bk.clone()),
-        ..pc.opts(now)
+        ..Pc::opts(now)
     };
-    let r = pc.mirror_o(&d, &g, o("a@example.com", NOW));
+    let r = pc.mirror_o(&d, &g, &o("a@example.com", NOW));
     assert!(r.ok(), "{r:?}");
     let first = crate::backup::list(&bk);
     assert!(
@@ -2452,11 +2463,11 @@ fn first_run_backs_up_and_another_account_starts_over() {
     let gs = pc.gs();
     assert!(gs.backed_up && gs.account == "a@example.com");
     // Same account again: no new backup, no note.
-    let r = pc.mirror_o(&d, &g, o("a@example.com", NOW + MIN));
+    let r = pc.mirror_o(&d, &g, &o("a@example.com", NOW + MIN));
     assert!(r.ok() && r.notes.is_empty(), "{r:?}");
     // Another account: its own Google Tasks; the old ids are not used there.
     let (d2, g2) = (Fake::new(), FakeTasks::new());
-    let r = pc.mirror_o(&d2, &g2, o("b@example.com", NOW + 2 * MIN));
+    let r = pc.mirror_o(&d2, &g2, &o("b@example.com", NOW + 2 * MIN));
     assert!(r.ok(), "{r:?}");
     assert!(r.notes.iter().any(|n| n.contains("b@example.com")), "{r:?}");
     let tl2 = pc.tl();
@@ -2514,7 +2525,7 @@ fn run_as(pc: &Pc, d: &Fake, g: &FakeTasks, acct: Option<&str>, now: i64) -> Rep
         }),
         secondary: acct.is_some(),
         others: service::owned_elsewhere(&pc.roots, acct, "", now).unwrap(),
-        ..pc.opts(now)
+        ..Pc::opts(now)
     };
     let r = service::run_with_for(
         &pc.roots,
@@ -2664,7 +2675,7 @@ fn moving_the_drive_account_moves_the_pairs() {
             email: "a@x".into(),
             keys: vec![],
             tasks: true,
-        })
+        });
     })
     .unwrap();
     service::follow_drive(&p, "gb").unwrap();
@@ -2735,7 +2746,7 @@ fn a_drive_move_that_fails_stops_and_finishes_later() {
             email: "a@x".into(),
             keys: vec![],
             tasks: true,
-        })
+        });
     })
     .unwrap();
     // A folder where A's pairs file must go: the last rename is refused.

@@ -337,7 +337,7 @@ fn take_config(s: &mut Sync, c: &Config) {
 /// The question before a stopped sync goes on: the many tasks to the
 /// trash when that is the stop, else the stop's own words.
 fn deletes_text(r: &Report, why: &str) -> String {
-    if r.trash_stop {
+    if r.halt.trash_stop {
         tf(
             "This sync sends {} tasks to the trash.",
             &[&r.to_trash.to_string()],
@@ -449,10 +449,10 @@ fn finished(app: &Shared, m: Msg) {
                     if let Some(c) = &r.clock {
                         a.sync.error.clone_from(c);
                         a.toast(t("Set this PC's clock: it is more than a day off, so tasks do not sync."), 1, "");
-                    } else if (r.join || r.blocked.is_some()) && !a.confirm.is_empty() {
+                    } else if (r.halt.join || r.blocked.is_some()) && !a.confirm.is_empty() {
                         // Another question is open: this one comes again at the next run.
                         a.sync.error = r.blocked.clone().unwrap_or_default();
-                    } else if r.join {
+                    } else if r.halt.join {
                         a.sync.error = r.blocked.clone().unwrap_or_default();
                         let n = a.store.all_tasks().count();
                         let email = a.sync.email.clone();
@@ -468,7 +468,7 @@ fn finished(app: &Shared, m: Msg) {
                         a.ui.set_confirm_danger(false);
                         a.ui.set_confirm_yes(false);
                         a.ui.set_confirm_id("sync-join".into());
-                    } else if let (Some(b), true) = (&r.blocked, r.can_allow) {
+                    } else if let (Some(b), true) = (&r.blocked, r.halt.can_allow) {
                         a.sync.error.clone_from(b);
                         let text = deletes_text(&r, b);
                         a.confirm = "sync-deletes".into();
@@ -666,7 +666,7 @@ fn gtasks_finished(a: &mut crate::App, m: &glasslet_todo_sync::gtasks::Report, m
         a.sync.gtasks_note.clear();
         a.sync.gtasks_last = now_ms();
     }
-    if m.cut {
+    if m.pace == glasslet_todo_sync::gtasks::mirror::Pace::Soon {
         // A big first mirror goes on in steps without waiting three minutes
         // (not after a rate limit or the day's cap: those wait).
         a.sync.next = a.sync.next.min(now_ms() + 15_000);
@@ -1027,7 +1027,10 @@ mod tests {
         assert!(deletes_text(&r, r.blocked.as_deref().unwrap()).contains("50"));
         let r = Report {
             to_trash: 12,
-            trash_stop: true,
+            halt: glasslet_todo_sync::engine::Halt {
+                trash_stop: true,
+                ..Default::default()
+            },
             ..Report::default()
         };
         assert!(deletes_text(&r, "").contains("12"));

@@ -2,6 +2,7 @@
 //! sync now, status, on and off (TODO-SYNC-DESIGN §11, §14). Signing in
 //! is the Suite's (`glasslet_drive::account`): one sign-in for every app.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -176,7 +177,7 @@ pub fn sync_all(
             r.aside.extend(r2.aside);
             r.frozen.extend(r2.frozen);
             r.blocked = r.blocked.or(r2.blocked);
-            r.can_allow |= r2.can_allow;
+            r.halt.can_allow |= r2.halt.can_allow;
             r.auth |= r2.auth;
             r.clock = r.clock.or(r2.clock);
             r.errors.extend(r2.errors);
@@ -194,7 +195,7 @@ pub fn mirror_may_run(c: &Config, r: &Report) -> bool {
     (c.gtasks || c.accounts.iter().any(|a| a.tasks))
         && r.ok()
         && r.frozen.is_empty()
-        && !r.join
+        && !r.halt.join
         && r.blocked.is_none()
 }
 
@@ -320,27 +321,27 @@ fn drive_round(
 pub fn line(r: &Report) -> String {
     let mut s = format!("↑{} ↓{}", r.up, r.down);
     if r.to_trash > 0 {
-        s += &format!(" · to trash {}", r.to_trash);
+        let _ = write!(s, " · to trash {}", r.to_trash);
     }
     if !r.aside.is_empty() {
-        s += &format!(" · kept aside {}", r.aside.len());
+        let _ = write!(s, " · kept aside {}", r.aside.len());
     }
     if !r.restored_lists.is_empty() {
-        s += &format!(" · lists back {}", r.restored_lists.len());
+        let _ = write!(s, " · lists back {}", r.restored_lists.len());
     }
     if !r.frozen.is_empty() {
-        s += &format!(" · frozen {}", r.frozen.len());
+        let _ = write!(s, " · frozen {}", r.frozen.len());
     }
     if let Some(c) = &r.clock {
-        s += &format!(" · stopped: {c}");
+        let _ = write!(s, " · stopped: {c}");
     } else if let Some(b) = &r.blocked {
-        s += &format!(" · stopped: {b}");
+        let _ = write!(s, " · stopped: {b}");
     }
     if let Some(w) = &r.clock_warn {
-        s += &format!(" · {w}");
+        let _ = write!(s, " · {w}");
     }
     for e in &r.errors {
-        s += &format!(" · {e}");
+        let _ = write!(s, " · {e}");
     }
     s
 }
@@ -350,7 +351,7 @@ pub fn json(r: &Report) -> serde_json::Value {
     serde_json::json!({
         "up": r.up, "down": r.down, "to_trash": r.to_trash, "purged": r.purged, "aside": r.aside,
         "restored_lists": r.restored_lists, "same_names": r.same_names, "frozen": r.frozen,
-        "blocked": r.clock.clone().or(r.blocked.clone()), "join_account": r.join, "clock_warn": r.clock_warn,
+        "blocked": r.clock.clone().or(r.blocked.clone()), "join_account": r.halt.join, "clock_warn": r.clock_warn,
         "auth": r.auth, "errors": r.errors, "changed": r.changed,
     })
 }
@@ -380,9 +381,9 @@ impl glasslet_drive::Part for TodoPart {
                 let mut line = line(&r);
                 let mut js = json(&r);
                 let (mut ok, mut blocked, mut auth) =
-                    (r.ok(), r.blocked.is_some() && r.can_allow, r.auth);
+                    (r.ok(), r.blocked.is_some() && r.halt.can_allow, r.auth);
                 if let Some(m) = &m {
-                    line += &format!(" · {}", crate::gtasks::service::line(m));
+                    let _ = write!(line, " · {}", crate::gtasks::service::line(m));
                     js["gtasks"] = crate::gtasks::service::json(m);
                     ok &= m.ok();
                     blocked |= m.blocked.is_some();

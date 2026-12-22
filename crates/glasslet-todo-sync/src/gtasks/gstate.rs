@@ -104,6 +104,37 @@ fn side_of(v: &Value) -> Side {
     }
 }
 
+/// The mirror's record of each task, as saved.
+fn read_proj(v: &Value, st: &mut GState) {
+    for (k, p) in v
+        .get("proj")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let s = |n: &str| p.get(n).and_then(Value::as_str).unwrap_or("").to_string();
+        let opt = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
+        let base = p
+            .get("b")
+            .and_then(Value::as_array)
+            .map(|b| (opt(b.first()), opt(b.get(1))));
+        st.proj.insert(
+            k.clone(),
+            Proj {
+                l: s("l"),
+                g: s("g"),
+                etag: s("e"),
+                here: side_of(&p["here"]),
+                there: side_of(&p["there"]),
+                gone: p.get("x").and_then(Value::as_bool).unwrap_or(false),
+                gp: opt(p.get("gp")),
+                pos: s("ps"),
+                base,
+            },
+        );
+    }
+}
+
 impl GState {
     pub fn load(dir: &Path) -> GState {
         let Ok(text) = std::fs::read_to_string(path(dir)) else {
@@ -128,33 +159,7 @@ impl GState {
             backed_up: v.get("backed_up").and_then(Value::as_bool).unwrap_or(false),
             ..GState::default()
         };
-        for (k, p) in v
-            .get("proj")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            let s = |n: &str| p.get(n).and_then(Value::as_str).unwrap_or("").to_string();
-            let opt = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
-            let base = p
-                .get("b")
-                .and_then(Value::as_array)
-                .map(|b| (opt(b.first()), opt(b.get(1))));
-            st.proj.insert(
-                k.clone(),
-                Proj {
-                    l: s("l"),
-                    g: s("g"),
-                    etag: s("e"),
-                    here: side_of(&p["here"]),
-                    there: side_of(&p["there"]),
-                    gone: p.get("x").and_then(Value::as_bool).unwrap_or(false),
-                    gp: opt(p.get("gp")),
-                    pos: s("ps"),
-                    base,
-                },
-            );
-        }
+        read_proj(&v, &mut st);
         for (k, c) in v
             .get("cursor")
             .and_then(Value::as_object)

@@ -62,17 +62,17 @@ impl Pc {
             crash_after: None,
         }
     }
-    fn sync_with(&mut self, r: &mut dyn Remote, o: Opts) -> Report {
+    fn sync_with(&mut self, r: &mut dyn Remote, o: &Opts) -> Report {
         let dir = self.dir.clone();
         let mut save = |s: &State| s.save(&dir).unwrap();
         let mut st = std::mem::take(&mut self.st);
-        let rep = engine::sync(&self.roots, &mut st, &mut save, r, &o);
+        let rep = engine::sync(&self.roots, &mut st, &mut save, r, o);
         self.st = st;
         rep
     }
     fn sync(&mut self, d: &Fake, now: i64) -> Report {
         let o = self.opts(now);
-        self.sync_with(&mut d.clone(), o)
+        self.sync_with(&mut d.clone(), &o)
     }
     fn ok(&mut self, d: &Fake, now: i64) -> Report {
         let r = self.sync(d, now);
@@ -131,9 +131,9 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
         if p.is_dir() {
-            out.extend(walk(&p))
+            out.extend(walk(&p));
         } else {
-            out.push(p)
+            out.push(p);
         }
     }
     out
@@ -153,8 +153,8 @@ fn settle(pcs: &mut [&mut Pc], d: &Fake, now: i64) {
     }
 }
 
-fn edit(pc: &Pc, id: &str, ch: Change, now: i64) {
-    pc.store().edit(id, &ch, now).unwrap();
+fn edit(pc: &Pc, id: &str, ch: &Change, now: i64) {
+    pc.store().edit(id, ch, now).unwrap();
 }
 
 fn names(d: &Fake) -> BTreeSet<String> {
@@ -203,7 +203,7 @@ fn edits_on_both_sides_merge_by_field_and_losers_are_kept() {
     edit(
         &a,
         &x,
-        Change {
+        &Change {
             title: Some("x by a".into()),
             ..Change::default()
         },
@@ -212,7 +212,7 @@ fn edits_on_both_sides_merge_by_field_and_losers_are_kept() {
     edit(
         &b,
         &x,
-        Change {
+        &Change {
             note: Some("note by b".into()),
             ..Change::default()
         },
@@ -221,7 +221,7 @@ fn edits_on_both_sides_merge_by_field_and_losers_are_kept() {
     edit(
         &a,
         &y,
-        Change {
+        &Change {
             title: Some("y by a".into()),
             ..Change::default()
         },
@@ -230,7 +230,7 @@ fn edits_on_both_sides_merge_by_field_and_losers_are_kept() {
     edit(
         &b,
         &y,
-        Change {
+        &Change {
             title: Some("y by b".into()),
             ..Change::default()
         },
@@ -268,7 +268,7 @@ fn delete_against_edit_keeps_the_task_and_a_plain_delete_travels() {
     edit(
         &b,
         &x,
-        Change {
+        &Change {
             title: Some("x edited".into()),
             ..Change::default()
         },
@@ -294,7 +294,7 @@ fn a_move_between_lists_travels_with_an_edit() {
     edit(
         &b,
         &x,
-        Change {
+        &Change {
             note: Some("n".into()),
             ..Change::default()
         },
@@ -354,7 +354,7 @@ fn repeats_and_their_history_travel_and_an_undone_stays_undone() {
     );
     settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
     assert_eq!(due(&a), "2026-11-28");
-    assert!(hist(&a).is_empty());
+    assert_eq!(hist(&a).len(), 0);
 }
 
 #[test]
@@ -405,7 +405,7 @@ fn a_deleted_list_comes_back_when_another_pc_edited_it() {
     edit(
         &b,
         &x,
-        Change {
+        &Change {
             title: Some("x edited".into()),
             ..Change::default()
         },
@@ -431,7 +431,7 @@ fn a_crash_at_any_request_converges_and_loses_nothing() {
         edit(
             &a,
             &x,
-            Change {
+            &Change {
                 title: Some("x by a".into()),
                 ..Change::default()
             },
@@ -472,7 +472,7 @@ fn a_crash_while_writing_this_pc_converges() {
         a.ok(&d, NOW + 3 * MIN);
         let mut o = b.opts(NOW + 4 * MIN);
         o.crash_after = Some(n);
-        b.sync_with(&mut d.clone(), o);
+        b.sync_with(&mut d.clone(), &o);
         // Never a hole: x is somewhere on b.
         assert!(b.tasks().contains_key(&x), "n={n}");
         settle(&mut [&mut a, &mut b], &d, NOW + 5 * MIN);
@@ -564,7 +564,7 @@ fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
     edit(
         &a,
         &x,
-        Change {
+        &Change {
             title: Some("x by a".into()),
             ..Change::default()
         },
@@ -573,7 +573,7 @@ fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
     edit(
         &b,
         &y,
-        Change {
+        &Change {
             note: Some("y note by b".into()),
             ..Change::default()
         },
@@ -586,14 +586,14 @@ fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
         let mut spy = Spy {
             inner: d.clone(),
             hook: Some(Box::new(move || {
-                assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok())
+                assert!(a_ref.sync(&d2, NOW + 4 * MIN).ok());
             })),
             on_download: false,
             lock: None,
             held: Rc::default(),
         };
         let o = b.opts(NOW + 5 * MIN);
-        let r = b.sync_with(&mut spy, o);
+        let r = b.sync_with(&mut spy, &o);
         assert!(r.ok(), "{r:?}");
     }
     // Drive now has b's text without a's edit; a notices by the generations.
@@ -609,7 +609,7 @@ fn an_upload_overwritten_right_after_is_noticed_and_the_edit_survives() {
         !on_drive.contains("x by a") && on_drive.contains("y note by b"),
         "the race did not happen"
     );
-    assert!(a.tasks()[&x].1 == "x by a");
+    assert_eq!(a.tasks()[&x].1, "x by a");
     let r = a.ok(&d, NOW + 6 * MIN);
     assert!(r.up > 0, "a uploads its edit again: {r:?}");
     settle(&mut [&mut a, &mut b], &d, NOW + 6 * MIN);
@@ -634,7 +634,7 @@ fn todo_s_lock_is_never_held_during_a_request() {
         held: held.clone(),
     };
     let o = b.opts(NOW + 2 * MIN);
-    assert!(b.sync_with(&mut spy, o).ok());
+    assert!(b.sync_with(&mut spy, &o).ok());
     assert_eq!(held.get(), 0);
     // And a Clock "done" during a sync is not kept waiting (0.4 s).
     let id = b.tasks().keys().next().unwrap().clone();
@@ -649,13 +649,13 @@ fn the_clock_guard_stops_and_warns() {
     a.add(None, "x", NOW);
     let mut o = a.opts(NOW);
     o.server_now = Some(NOW - 2 * DAY_MS);
-    let r = a.sync_with(&mut d.clone(), o.clone());
+    let r = a.sync_with(&mut d.clone(), &o);
     assert!(r.clock.is_some() && !r.ok());
     assert!(names(&d).is_empty(), "nothing uploaded");
     o.allow_deletes = true; // not waved through
-    assert!(a.sync_with(&mut d.clone(), o.clone()).clock.is_some());
+    assert!(a.sync_with(&mut d.clone(), &o).clock.is_some());
     o.server_now = Some(NOW - 20 * MIN);
-    let r = a.sync_with(&mut d.clone(), o);
+    let r = a.sync_with(&mut d.clone(), &o);
     assert!(r.ok() && r.clock_warn.is_some());
     // A Drive file from more than a day in the future: this PC is behind.
     d.0.borrow_mut()
@@ -677,7 +677,7 @@ fn clocks_a_day_or_a_year_apart_do_not_decide_one_sided_edits() {
         edit(
             &b,
             &x,
-            Change {
+            &Change {
                 title: Some("x by b".into()),
                 ..Change::default()
             },
@@ -703,18 +703,18 @@ fn safety_stops_ask_first_and_go_on_when_allowed() {
     b.ok(&d, NOW + 3 * MIN);
     let r = a.sync(&d, NOW + 4 * MIN);
     assert!(
-        r.blocked.is_some() && r.can_allow && r.to_trash == 4,
+        r.blocked.is_some() && r.halt.can_allow && r.to_trash == 4,
         "{r:?}"
     );
     assert_eq!(a.tasks().len(), 4, "nothing changed");
     let mut o = a.opts(NOW + 5 * MIN);
     o.allow_deletes = true;
-    assert!(a.sync_with(&mut d.clone(), o).ok());
+    assert!(a.sync_with(&mut d.clone(), &o).ok());
     assert_eq!(a.trash().len(), 4);
     // An empty lists/ folder (not mounted): stop.
     std::fs::remove_dir_all(a.roots.lists()).unwrap();
     let r = a.sync(&d, NOW + 6 * MIN);
-    assert!(r.blocked.is_some() && r.can_allow);
+    assert!(r.blocked.is_some() && r.halt.can_allow);
 }
 
 #[test]
@@ -726,10 +726,10 @@ fn another_account_asks_first() {
     a.account = "other@example.com".into();
     let d2 = Fake::new();
     let r = a.sync(&d2, NOW + MIN);
-    assert!(r.join && !r.can_allow && names(&d2).is_empty());
+    assert!(r.halt.join && !r.halt.can_allow && names(&d2).is_empty());
     let mut o = a.opts(NOW + 2 * MIN);
     o.join_account = true;
-    assert!(a.sync_with(&mut d2.clone(), o).ok());
+    assert!(a.sync_with(&mut d2.clone(), &o).ok());
     assert!(!names(&d2).is_empty());
 }
 
@@ -741,7 +741,7 @@ fn twins_from_two_first_uploads_are_merged_and_marked() {
     let y = b.add(None, "y", NOW);
     // Both upload first at the same time: two tasks.json on Drive.
     let mut d1 = Fake::new();
-    a.sync_with(&mut d1, a.opts(NOW + MIN));
+    a.sync_with(&mut d1, &a.opts(NOW + MIN));
     for (f, t) in d1.0.borrow().files.values() {
         let props = f.props.clone();
         d.clone().create(&f.name, &props, t).unwrap();
@@ -805,7 +805,7 @@ fn a_frozen_list_is_left_alone_and_others_sync() {
     edit(
         &a,
         &x,
-        Change {
+        &Change {
             title: Some("x2".into()),
             ..Change::default()
         },
@@ -897,7 +897,7 @@ fn three_pcs_and_a_lost_state_meet_without_losing_anything() {
     edit(
         &a,
         &ids[0],
-        Change {
+        &Change {
             title: Some("edit a".into()),
             ..Change::default()
         },
@@ -906,7 +906,7 @@ fn three_pcs_and_a_lost_state_meet_without_losing_anything() {
     edit(
         &b,
         &ids[0],
-        Change {
+        &Change {
             title: Some("edit b".into()),
             ..Change::default()
         },
@@ -916,7 +916,7 @@ fn three_pcs_and_a_lost_state_meet_without_losing_anything() {
     edit(
         &b,
         &ids[1],
-        Change {
+        &Change {
             note: Some("b note".into()),
             ..Change::default()
         },
@@ -1015,7 +1015,7 @@ fn a_loser_is_kept_even_when_this_pc_changes_nothing() {
     edit(
         &b,
         &y,
-        Change {
+        &Change {
             title: Some("y by b (older)".into()),
             ..Change::default()
         },
@@ -1024,7 +1024,7 @@ fn a_loser_is_kept_even_when_this_pc_changes_nothing() {
     edit(
         &a,
         &y,
-        Change {
+        &Change {
             title: Some("y by a (newer)".into()),
             ..Change::default()
         },
@@ -1058,7 +1058,7 @@ fn signing_out_keeps_the_account_so_another_one_still_asks() {
     assert!(a.st.docs.is_empty() && a.st.account == "me@example.com");
     a.account = "other@example.com".into();
     let r = a.sync(&Fake::new(), NOW + MIN);
-    assert!(r.join);
+    assert!(r.halt.join);
 }
 
 #[test]
@@ -1070,7 +1070,7 @@ fn an_app_save_during_a_sync_is_merged_again_not_lost() {
     edit(
         &a,
         &x,
-        Change {
+        &Change {
             title: Some("x by a".into()),
             ..Change::default()
         },
@@ -1101,7 +1101,7 @@ fn an_app_save_during_a_sync_is_merged_again_not_lost() {
         held: Rc::default(),
     };
     let o = b.opts(NOW + 5 * MIN);
-    let r = b.sync_with(&mut spy, o);
+    let r = b.sync_with(&mut spy, &o);
     assert!(saved.get() && r.ok(), "{r:?}");
     let t = b.tasks();
     assert_eq!(t[&x].1, "x by a");
@@ -1321,7 +1321,7 @@ fn an_upload_overwritten_by_an_older_generation_is_noticed() {
     edit(
         &b,
         &y,
-        Change {
+        &Change {
             note: Some("y note by b".into()),
             ..Change::default()
         },
@@ -1335,7 +1335,7 @@ fn an_upload_overwritten_by_an_older_generation_is_noticed() {
             edit(
                 a_ref,
                 &x2,
-                Change {
+                &Change {
                     title: Some("x by a".into()),
                     ..Change::default()
                 },
@@ -1345,7 +1345,7 @@ fn an_upload_overwritten_by_an_older_generation_is_noticed() {
             edit(
                 a_ref,
                 &x2,
-                Change {
+                &Change {
                     note: Some("x note by a".into()),
                     ..Change::default()
                 },
@@ -1361,7 +1361,7 @@ fn an_upload_overwritten_by_an_older_generation_is_noticed() {
             held: Rc::default(),
         };
         let o = b.opts(NOW + 5 * MIN);
-        assert!(b.sync_with(&mut spy, o).ok());
+        assert!(b.sync_with(&mut spy, &o).ok());
     }
     let (f, on_drive) = drive_doc(&d, "todo/lists/tasks.json").unwrap();
     assert!(
@@ -1451,7 +1451,7 @@ fn a_clock_a_year_ahead_stops_by_google_s_clock_and_mid_upload() {
         now: NOW,
         tell: true,
     };
-    let r = a.sync_with(&mut c, a.opts(NOW + year));
+    let r = a.sync_with(&mut c, &a.opts(NOW + year));
     assert!(r.clock.is_some() && names(&d).is_empty(), "{r:?}");
     // Without Google's clock, the first upload's time tells: it stops there.
     let mut c = Clocked {
@@ -1459,7 +1459,7 @@ fn a_clock_a_year_ahead_stops_by_google_s_clock_and_mid_upload() {
         now: NOW,
         tell: false,
     };
-    let r = a.sync_with(&mut c, a.opts(NOW + year));
+    let r = a.sync_with(&mut c, &a.opts(NOW + year));
     assert!(r.clock.is_some() && r.up == 1, "{r:?}");
 }
 
@@ -1508,7 +1508,7 @@ fn a_lost_done_file_base_does_not_bring_a_deleted_list_back() {
     a.ok(&d, NOW + 3 * MIN);
     let mut o = b.opts(NOW + 4 * MIN);
     o.allow_deletes = true; // its open repeat goes to the trash with it
-    let r = b.sync_with(&mut d.clone(), o);
+    let r = b.sync_with(&mut d.clone(), &o);
     assert!(
         r.ok() && r.restored_lists.is_empty() && b.store().list(&w).is_none(),
         "{r:?}"
@@ -1548,7 +1548,7 @@ fn a_task_moved_into_a_list_this_pc_cannot_read_is_not_sent_back() {
     edit(
         &b,
         &y,
-        Change {
+        &Change {
             title: Some("y2".into()),
             ..Change::default()
         },
@@ -1591,7 +1591,7 @@ fn a_bad_trash_file_seen_on_a_second_read_still_stops() {
     edit(
         &a,
         &x,
-        Change {
+        &Change {
             title: Some("x by a".into()),
             ..Change::default()
         },
@@ -1610,7 +1610,7 @@ fn a_bad_trash_file_seen_on_a_second_read_still_stops() {
         held: Rc::default(),
     };
     let o = b.opts(NOW + 3 * MIN);
-    let r = b.sync_with(&mut spy, o);
+    let r = b.sync_with(&mut spy, &o);
     assert!(
         !r.ok() && r.frozen.iter().any(|f| f == "todo/trash.json"),
         "{r:?}"
@@ -1629,7 +1629,10 @@ fn live_tasks_deleted_for_good_elsewhere_ask_first() {
     }
     b.ok(&d, NOW + 3 * MIN);
     let r = a.sync(&d, NOW + 4 * MIN);
-    assert!(r.blocked.is_some() && r.can_allow && !r.trash_stop, "{r:?}");
+    assert!(
+        r.blocked.is_some() && r.halt.can_allow && !r.halt.trash_stop,
+        "{r:?}"
+    );
     assert_eq!(a.tasks().len(), 4);
 }
 
@@ -1669,7 +1672,7 @@ fn a_list_deleted_and_emptied_before_a_sync_goes_everywhere() {
     let mut o = b.opts(NOW + 3 * MIN);
     a.ok(&d, NOW + 3 * MIN);
     o.allow_deletes = true; // an open task goes for good
-    let r = b.sync_with(&mut d.clone(), o);
+    let r = b.sync_with(&mut d.clone(), &o);
     assert!(r.ok(), "{r:?}");
     settle(&mut [&mut a, &mut b], &d, NOW + 4 * MIN);
     assert!(a.store().list(&w).is_none() && b.store().list(&w).is_none());

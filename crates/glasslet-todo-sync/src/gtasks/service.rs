@@ -5,6 +5,7 @@
 
 use glasslet_num::to_int;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use glasslet_drive::account;
@@ -14,7 +15,7 @@ use glasslet_todo_core::Roots;
 
 use super::api::{Google, SCOPE, TasksApi};
 use super::gstate::GState;
-use super::mirror::{self, Env, Opts, Report};
+use super::mirror::{self, Env, Opts, Pace, Report};
 use super::pairs::{self, Pairs};
 
 #[must_use]
@@ -58,7 +59,9 @@ fn state_dir_for(p: &Paths, acct: Option<&str>) -> PathBuf {
 /// `stem (conflicted copy).json`): the stem, then not a letter, digit or
 /// `@` (so `gtasks@….json` is never a copy of `gtasks.json`, agy design #6).
 fn is_copy_of(name: &str, stem: &str) -> bool {
-    name.ends_with(".json")
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|e| e == "json")
         && name != format!("{stem}.json")
         && name.to_lowercase().contains("conflict")
         && name.strip_prefix(stem).is_some_and(|rest| {
@@ -640,8 +643,7 @@ fn absorb(r: &mut Report, o: Report, who: &str) {
     r.deleted_there += o.deleted_there;
     r.to_trash += o.to_trash;
     r.aside += o.aside;
-    r.more |= o.more;
-    r.cut |= o.cut;
+    r.pace = r.pace.max(o.pace);
     r.changed_here |= o.changed_here;
     r.requests += o.requests;
     r.placed_there += o.placed_there;
@@ -996,13 +998,13 @@ pub fn joined_names(j: &[(String, String)]) -> String {
 pub fn line(r: &Report) -> String {
     let mut s = format!("Google Tasks ↑{} ↓{}", r.sent, r.received);
     if r.to_trash > 0 {
-        s += &format!(" · to trash {}", r.to_trash);
+        let _ = write!(s, " · to trash {}", r.to_trash);
     }
     if r.aside > 0 {
-        s += &format!(" · kept aside {}", r.aside);
+        let _ = write!(s, " · kept aside {}", r.aside);
     }
     if !r.lists_taken.is_empty() {
-        s += &format!(" · lists from Google {}", r.lists_taken.len());
+        let _ = write!(s, " · lists from Google {}", r.lists_taken.len());
         let joined: Vec<&str> = r
             .lists_taken
             .iter()
@@ -1010,26 +1012,26 @@ pub fn line(r: &Report) -> String {
             .map(|(t, _)| t.as_str())
             .collect();
         if !joined.is_empty() {
-            s += &format!(" (joined by name: {})", joined.join(", "));
+            let _ = write!(s, " (joined by name: {})", joined.join(", "));
         }
     }
     if !r.lists_joined.is_empty() {
-        s += &format!(" · lists joined: {}", joined_names(&r.lists_joined));
+        let _ = write!(s, " · lists joined: {}", joined_names(&r.lists_joined));
     }
-    if r.more {
+    if r.pace != Pace::Done {
         s += " · more next sync";
     }
     if let Some(b) = &r.blocked {
-        s += &format!(" · stopped: {b}");
+        let _ = write!(s, " · stopped: {b}");
     }
     if let Some(o) = &r.off {
-        s += &format!(" · {o}");
+        let _ = write!(s, " · {o}");
     }
     for n in &r.notes {
-        s += &format!(" · {n}");
+        let _ = write!(s, " · {n}");
     }
     for e in &r.errors {
-        s += &format!(" · {e}");
+        let _ = write!(s, " · {e}");
     }
     s
 }
@@ -1038,7 +1040,7 @@ pub fn line(r: &Report) -> String {
 pub fn json(r: &Report) -> serde_json::Value {
     serde_json::json!({
         "sent": r.sent, "received": r.received, "created_there": r.created_there, "created_here": r.created_here,
-        "deleted_there": r.deleted_there, "to_trash": r.to_trash, "aside": r.aside, "more": r.more, "blocked": r.blocked,
+        "deleted_there": r.deleted_there, "to_trash": r.to_trash, "aside": r.aside, "more": r.pace != Pace::Done, "blocked": r.blocked,
         "off": r.off, "auth": r.auth, "notes": r.notes, "errors": r.errors, "requests": r.requests,
         "lists_joined": r.lists_joined.iter().map(|(from, to)| serde_json::json!({"list": from, "into": to})).collect::<Vec<_>>(),
         "lists_taken": r.lists_taken.iter().map(|(t, joined)| serde_json::json!({"title": t, "joined": joined})).collect::<Vec<_>>(),

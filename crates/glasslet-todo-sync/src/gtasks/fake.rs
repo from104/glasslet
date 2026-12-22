@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use super::api::{Fields, GList, GTask, Page, Spot, TErr, TasksApi};
+use super::api::{Fields, GList, GTask, Origin, Page, Spot, TErr, TasksApi};
 
 /// How the k-th request fails.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,8 +126,8 @@ impl FakeTasks {
         }
     }
 
-    fn end<T>(lost: bool, v: T) -> Result<T, TErr> {
-        if lost {
+    fn end<T>(dropped: bool, v: T) -> Result<T, TErr> {
+        if dropped {
             Err(TErr::Net("connection lost".into()))
         } else {
             Ok(v)
@@ -259,14 +259,14 @@ impl FakeTasks {
     /// Adds a subtask at the end of `parent`'s subtasks.
     #[must_use]
     pub fn user_add_under(&self, list: &str, parent: &str, title: &str) -> String {
-        let last = self
+        let prev = self
             .live(list)
             .into_iter()
             .filter(|t| t.parent.as_deref() == Some(parent))
             .max_by(|a, b| a.position.cmp(&b.position))
             .map(|t| t.id);
         let id = self.user_add(list, title, None);
-        self.user_place(&id, Some(parent), last.as_deref());
+        self.user_place(&id, Some(parent), prev.as_deref());
         id
     }
 
@@ -404,13 +404,13 @@ impl FakeTasks {
 
 impl TasksApi for FakeTasks {
     fn tasklists(&mut self) -> Result<Vec<GList>, TErr> {
-        let lost = self.begin("tasklists".into(), false)?;
+        let dropped = self.begin("tasklists".into(), false)?;
         let v = self.0.borrow().lists.clone();
-        Self::end(lost, v)
+        Self::end(dropped, v)
     }
 
     fn insert_tasklist(&mut self, title: &str) -> Result<GList, TErr> {
-        let lost = self.begin(format!("insert_tasklist {title}"), true)?;
+        let dropped = self.begin(format!("insert_tasklist {title}"), true)?;
         let mut s = self.0.borrow_mut();
         let id = Self::id(&mut s, "L");
         let l = GList {
@@ -418,18 +418,18 @@ impl TasksApi for FakeTasks {
             title: title.into(),
         };
         s.lists.push(l.clone());
-        Self::end(lost, l)
+        Self::end(dropped, l)
     }
 
     fn delete_tasklist(&mut self, list: &str) -> Result<(), TErr> {
-        let lost = self.begin(format!("delete_tasklist {list}"), true)?;
+        let dropped = self.begin(format!("delete_tasklist {list}"), true)?;
         let mut s = self.0.borrow_mut();
         if !s.lists.iter().any(|l| l.id == list) {
             return Err(TErr::NotFound);
         }
         s.lists.retain(|l| l.id != list);
         s.tasks.retain(|_, f| f.list != list);
-        Self::end(lost, ())
+        Self::end(dropped, ())
     }
 
     fn list(
@@ -438,7 +438,7 @@ impl TasksApi for FakeTasks {
         updated_min: Option<&str>,
         page: Option<&str>,
     ) -> Result<Page, TErr> {
-        let lost = self.begin(format!("list {list} {}", updated_min.unwrap_or("-")), false)?;
+        let dropped = self.begin(format!("list {list} {}", updated_min.unwrap_or("-")), false)?;
         let s = self.0.borrow();
         if !s.lists.iter().any(|l| l.id == list) {
             return Err(TErr::NotFound);
@@ -448,7 +448,7 @@ impl TasksApi for FakeTasks {
         let all: Vec<GTask> = s
             .tasks
             .values()
-            .filter(|f| f.list == list && !f.t.assigned)
+            .filter(|f| f.list == list && f.t.origin == Origin::Own)
             .filter(|f| {
                 min.is_none_or(|m| {
                     glasslet_todo_core::model::ms_of(Some(&f.t.updated)).unwrap_or(0) >= m
@@ -460,7 +460,7 @@ impl TasksApi for FakeTasks {
         let end = (start + s.page_size).min(all.len());
         let next = (end < all.len()).then(|| end.to_string());
         Self::end(
-            lost,
+            dropped,
             Page {
                 items: all[start.min(all.len())..end].to_vec(),
                 next,
@@ -469,18 +469,18 @@ impl TasksApi for FakeTasks {
     }
 
     fn get(&mut self, list: &str, id: &str) -> Result<GTask, TErr> {
-        let lost = self.begin(format!("get {id}"), false)?;
+        let dropped = self.begin(format!("get {id}"), false)?;
         let s = self.0.borrow();
         match s.tasks.get(id) {
             Some(f) if f.list == list && !(f.t.deleted && s.get_deleted_404) => {
-                Self::end(lost, f.t.clone())
+                Self::end(dropped, f.t.clone())
             }
             _ => Err(TErr::NotFound),
         }
     }
 
     fn insert(&mut self, list: &str, f: &Fields, at: &Spot) -> Result<GTask, TErr> {
-        let lost = self.begin(format!("insert {}", f.title.as_deref().unwrap_or("")), true)?;
+        let dropped = self.begin(format!("insert {}", f.title.as_deref().unwrap_or("")), true)?;
         let mut s = self.0.borrow_mut();
         if !s.lists.iter().any(|l| l.id == list) {
             return Err(TErr::NotFound);
@@ -504,11 +504,11 @@ impl TasksApi for FakeTasks {
             return Err(e);
         }
         let t = s.tasks[&id].t.clone();
-        Self::end(lost, t)
+        Self::end(dropped, t)
     }
 
     fn patch(&mut self, list: &str, id: &str, f: &Fields) -> Result<GTask, TErr> {
-        let lost = self.begin(format!("patch {id} {f:?}"), true)?;
+        let dropped = self.begin(format!("patch {id} {f:?}"), true)?;
         let mut s = self.0.borrow_mut();
         let Some(mut t) = s
             .tasks
@@ -521,21 +521,21 @@ impl TasksApi for FakeTasks {
         Self::apply(&mut t, f);
         Self::stamp(&mut s, &mut t);
         s.tasks.get_mut(id).unwrap().t = t.clone();
-        Self::end(lost, t)
+        Self::end(dropped, t)
     }
 
     fn delete(&mut self, list: &str, id: &str) -> Result<(), TErr> {
-        let lost = self.begin(format!("delete {id}"), true)?;
+        let dropped = self.begin(format!("delete {id}"), true)?;
         let mut s = self.0.borrow_mut();
         if s.tasks.get(id).is_none_or(|x| x.list != list) {
-            return Self::end(lost, ());
+            return Self::end(dropped, ());
         }
         Self::delete_with_kids(&mut s, id);
-        Self::end(lost, ())
+        Self::end(dropped, ())
     }
 
     fn move_to(&mut self, list: &str, id: &str, dest: &str) -> Result<GTask, TErr> {
-        let lost = self.begin(format!("move {id} {dest}"), true)?;
+        let dropped = self.begin(format!("move {id} {dest}"), true)?;
         let mut s = self.0.borrow_mut();
         if !s.lists.iter().any(|l| l.id == dest) {
             return Err(TErr::NotFound);
@@ -565,11 +565,11 @@ impl TasksApi for FakeTasks {
         let top = Spot::default();
         Self::put(&mut s, dest, id, &top)?;
         let t = s.tasks[id].t.clone();
-        Self::end(lost, t)
+        Self::end(dropped, t)
     }
 
     fn place(&mut self, list: &str, id: &str, at: &Spot) -> Result<GTask, TErr> {
-        let lost = self.begin(
+        let dropped = self.begin(
             format!("place {id} {:?} {:?}", at.parent, at.previous),
             true,
         )?;
@@ -590,6 +590,6 @@ impl TasksApi for FakeTasks {
         t.position.clone_from(&s.tasks[id].t.position);
         Self::stamp(&mut s, &mut t);
         s.tasks.get_mut(id).unwrap().t = t.clone();
-        Self::end(lost, t)
+        Self::end(dropped, t)
     }
 }

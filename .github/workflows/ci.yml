@@ -32,5 +32,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6
-      - run: cargo test --locked
-      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # Security advisories, licenses and sources of the desktop workspace and the
+  # Android apps' lock files (deny.toml). Reads the lock files, builds nothing.
+  supply-chain:
+    name: Supply chain (cargo deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: tools/deny.sh

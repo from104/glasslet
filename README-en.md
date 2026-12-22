@@ -29,7 +29,7 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 
 ## Build and run
 
-You need Rust 1.88 or newer. On Linux the apps use Qt 6, so you also need its headers and the fontconfig, freetype, xkbcommon, OpenGL and OpenSSL ones (`qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev` on Debian/Ubuntu).
+You need Rust 1.95 or newer. On Linux the apps use Qt 6, so you also need its headers and the fontconfig, freetype, xkbcommon, OpenGL and OpenSSL ones (`qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev` on Debian/Ubuntu).
 
 The workspace has several programs, so name the one to run with `-p`:
 

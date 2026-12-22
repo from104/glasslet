@@ -1,0 +1,57 @@
+# cargo-deny: the supply chain gate (security advisories, licenses, sources).
+# Local: tools/deny.sh. CI: the supply-chain job in .github/workflows/ci.yml.
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+all-features = true
+
+[advisories]
+# A vulnerability or a yanked version always fails. "Unmaintained" fails only
+# for what this workspace names itself. An exception goes in `ignore` with its reason.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+confidence-threshold = 0.9
+# The same list as about.toml (THIRD-PARTY-LICENSES.txt is made from that one):
+# change both together.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+    "Unlicense",
+    "CC0-1.0",
+    "0BSD",
+    "CDLA-Permissive-2.0",
+    "LicenseRef-Slint-Royalty-free-2.0",
+]
+unused-allowed-license = "allow"
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+# Path dependencies carry no version; nothing here goes to crates.io.
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Slint with the Android fixes, pinned by rev in mobile/*/rust/Cargo.toml.
+allow-git = ["https://github.com/fidderr/slint"]
+unused-allowed-source = "allow"

@@ -8,10 +8,10 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-glasslet-cal-core = { path = "../glasslet-cal-core" }
-glasslet-shell = { path = "../glasslet-shell", default-features = false }
+glasslet-cal-core.workspace = true
+glasslet-shell.workspace = true
 # 초성 and fuzzy matching (the same search Memo, Day and Clock use).
-glasslet-memo-core = { path = "../glasslet-memo-core" }
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+glasslet-memo-core.workspace = true
+serde_json.workspace = true
 # Same features as glasslet-day-core and glasslet-clock-core (one copy in the binaries).
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
+jiff.workspace = true

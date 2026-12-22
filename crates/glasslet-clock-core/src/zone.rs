@@ -44,7 +44,7 @@ pub fn instant(date: Date, h: u8, m: u8, tz: &TimeZone) -> Option<i64> {
         0,
     )
     .ok()?;
-    let z = tz.to_ambiguous_zoned(dt).compatible().ok()?;
+    let z = tz.to_ambiguous_zoned_datetime(dt).compatible().ok()?;
     Some(z.timestamp().as_millisecond())
 }
 
@@ -62,7 +62,7 @@ pub struct Parts {
 
 pub fn parts(ms: i64, tz: &TimeZone) -> Parts {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
-    let z = ts.to_zoned(tz.clone());
+    let z = ts.to_zoned_datetime(tz.clone());
     let d = z.datetime();
     Parts {
         date: Date {

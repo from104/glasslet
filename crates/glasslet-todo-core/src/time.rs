@@ -47,7 +47,7 @@ impl Zone {
             return 0;
         };
         self.0
-            .to_ambiguous_zoned(dt)
+            .to_ambiguous_zoned_datetime(dt)
             .compatible()
             .map(|z| z.timestamp().as_millisecond())
             .unwrap_or(0)
@@ -56,7 +56,7 @@ impl Zone {
     /// The wall clock at an instant.
     pub fn civil(&self, ms: i64) -> Civil {
         let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
-        let d = ts.to_zoned(self.0.clone()).datetime();
+        let d = ts.to_zoned_datetime(self.0.clone()).datetime();
         Civil {
             date: Date {
                 y: i32::from(d.year()),
@@ -76,7 +76,7 @@ impl Zone {
     /// RFC 3339 with this zone's offset at that instant.
     pub fn rfc3339(&self, ms: i64) -> String {
         let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
-        let off = ts.to_zoned(self.0.clone()).offset().seconds();
+        let off = ts.to_zoned_datetime(self.0.clone()).offset().seconds();
         glasslet_shell::reminders::rfc3339(ms, i64::from(off))
     }
 }

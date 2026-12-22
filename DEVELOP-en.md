@@ -5,7 +5,7 @@
 ## Tech stack
 
 ### Core
-- **Rust** 2024 edition, Rust 1.88 or newer
+- **Rust** 2024 edition, Rust 1.95 or newer
 - **Slint 1.19**: the interface, with the winit backend. The FemtoVG (OpenGL) renderer comes first, because it gives the frameless window real see-through alpha. The software renderer is the fallback.
 
 ### Main crates
@@ -214,6 +214,8 @@ The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint c
 - A fix must build on every target: code shared with Android sees the phone's stand-in types (`mobile/shared/rust/src/desktop.rs`, `Clipboard` in Calc's `platform.rs`). Stand-ins for types with fields are braced (`pub struct Mover {}`) so `Mover::default()` is right on both; `clippy --fix` on Android once rewrote it to a unit literal that broke Windows.
 - Known clippy false positive: on Android only, `missing_const_for_thread_local` fires on `thread_local!` blocks whose initializers are already `const { … }` (Calc, Day, Clock, Todo). It is not in our code; leave it, do not `allow` it.
 - A Slint deprecation (e.g. `viewport-y` → `content-y`) or binding-loop warning is printed by the build script as `warning: <crate>@<version>: …`.
+
+After adding or updating a dependency, run `tools/deny.sh` (cargo-deny, `deny.toml`): security advisories, licenses and sources, for the desktop workspace and the Android apps' lock files. Keep the allowed licenses the same as in `about.toml`.
 
 ## HTTPS roots
 

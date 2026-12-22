@@ -5,7 +5,7 @@
 ## 기술 스택
 
 ### 코어
-- **Rust** 2024 에디션, Rust 1.88 이상
+- **Rust** 2024 에디션, Rust 1.95 이상
 - **Slint 1.19**: 화면. winit 백엔드. 테두리 없는 창을 정말로 비쳐 보이게(알파) 하려고 FemtoVG(OpenGL) 렌더러를 먼저 쓰고, 안 되면 소프트웨어 렌더러로 돌아간다.
 
 ### 주요 크레이트
@@ -214,6 +214,8 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 - 고친 코드는 모든 대상에서 빌드돼야 한다: 안드로이드와 함께 쓰는 코드는 폰 대역 타입(`mobile/shared/rust/src/desktop.rs`, Calc `platform.rs`의 `Clipboard`)을 본다. 필드가 있는 타입의 대역은 중괄호 구조체(`pub struct Mover {}`)라서 `Mover::default()`가 양쪽에서 맞다. 안드로이드에서 `clippy --fix`가 이것을 단위 구조체로 바꿔 Windows 빌드를 깬 적이 있다.
 - 알려진 clippy 오탐: 안드로이드에서만 `missing_const_for_thread_local`이 이미 `const { … }`인 `thread_local!` 블록에 뜬다(Calc, Day, Clock, Todo). 우리 코드 문제가 아니니 두고, `allow`로 덮지 않는다.
 - Slint의 폐기 예고(`viewport-y` → `content-y` 등)나 바인딩 루프 경고는 빌드 스크립트가 `warning: <crate>@<버전>: …`로 찍는다.
+
+의존성을 더하거나 올린 뒤에는 `tools/deny.sh`(cargo-deny, `deny.toml`)로 보안 권고·라이선스·출처를 확인한다. 데스크톱 작업 공간과 안드로이드 앱의 잠금 파일을 모두 본다. 허용 라이선스 목록은 `about.toml`과 같게 둔다.
 
 ## HTTPS 루트 인증서
 

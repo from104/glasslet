@@ -8,6 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-glasslet-shell = { path = "../glasslet-shell", default-features = false }
+glasslet-shell.workspace = true
 bigdecimal = "0.4"
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+serde_json.workspace = true

@@ -17,20 +17,20 @@ update = ["dep:ureq"]
 
 [dependencies]
 # Reminders files (reminders.rs); already in every app.
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+serde_json.workspace = true
 # The log facade every crate writes to; logfile.rs is the one sink.
-log = { version = "0.4", features = ["std"] }
+log = { workspace = true, features = ["std"] }
 raw-window-handle = { version = "0.6", optional = true }
 # compat-1-2 and renderer-software: Slint needs a compat feature and winit a
 # renderer, so the crate builds and tests alone (`cargo test -p
 # glasslet-shell`); every app already has both.
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030", "unstable-fontique-012"], optional = true }
+slint = { workspace = true, features = ["unstable-fontique-012"], optional = true }
 x11rb = { version = "0.13", optional = true }
 # The desktop's light or dark choice (look.rs); both already in the tree via accesskit.
 zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 # The system TLS, as Calc's rates (already in the tree).
-ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"], optional = true }
+ureq = { workspace = true, features = ["native-tls-no-default"], optional = true }
 
 # The Glasslet patch's window helpers (vendor/slint/i-slint-backend-qt, `glasslet` module).
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -38,8 +38,8 @@ i-slint-backend-qt = { version = "=1.19.1", optional = true }
 
 # Local time (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 # Secrets in the Credential Manager (secrets.rs); already in the tree.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Com", "Win32_System_StationsAndDesktops", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Com", "Win32_System_StationsAndDesktops", "Win32_UI_Accessibility", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

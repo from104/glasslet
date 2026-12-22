@@ -8,31 +8,28 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-log = "0.4"
 # Settings merged three ways against outside changes (already in the tree via calc-core).
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+serde_json.workspace = true
 arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
-glasslet-calc-core = { path = "../glasslet-calc-core" }
-glasslet-shell = { path = "../glasslet-shell" }
+glasslet-calc-core.workspace = true
+glasslet-shell = { workspace = true, features = ["window"] }
 # Every app's settings and histories over Google Drive (SUITE-SYNC-DESIGN §6).
-glasslet-settings-sync = { path = "../glasslet-settings-sync" }
-raw-window-handle = "0.6"
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "unstable-winit-030"] }
-ureq = { version = "3.5.2", default-features = false, features = ["native-tls-no-default"] }
-x11rb = "0.13"
+glasslet-settings-sync = { workspace = true, features = ["tls-native"] }
+slint = { workspace = true, features = ["renderer-femtovg", "accessibility"] }
+ureq = { workspace = true, features = ["native-tls-no-default"] }
 
 # Local time for history timestamps (already in the tree via winit/arboard).
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 # Linux: Slint's Qt backend, for the input method modules (no XIM);
 # docs/QT-BACKEND.md. winit stays for Windows and as Linux's fallback.
 [target.'cfg(target_os = "linux")'.dependencies]
-slint = { version = "1.19", default-features = false, features = ["backend-qt"] }
-glasslet-shell = { path = "../glasslet-shell", features = ["qt"] }
+slint = { workspace = true, features = ["backend-qt"] }
+glasslet-shell = { workspace = true, features = ["qt"] }
 
 [build-dependencies]
-glasslet-ui = { path = "../glasslet-ui" }
-slint-build = "1.19"
+glasslet-ui.workspace = true
+slint-build.workspace = true
 # The .ico in glasslet.exe (Explorer, taskbar); used only for Windows targets.
-winresource = "0.1"
+winresource.workspace = true

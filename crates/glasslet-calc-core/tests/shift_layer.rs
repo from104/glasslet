@@ -123,7 +123,7 @@ fn constants() {
     c.set_constant(Constant::Ln10);
     assert!(close(&c.current_number(), std::f64::consts::LN_10));
     c.set_constant(Constant::Phi);
-    assert!(close(&c.current_number(), 1.618_033_988_749_895));
+    assert!(close(&c.current_number(), std::f64::consts::GOLDEN_RATIO));
     // A digit after a constant starts a new number.
     c.add_digit(7).unwrap();
     assert_eq!(c.current_number(), "7");

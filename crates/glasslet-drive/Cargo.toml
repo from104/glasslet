@@ -8,9 +8,9 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-glasslet-google = { path = "../glasslet-google", default-features = false }
-glasslet-shell = { path = "../glasslet-shell", default-features = false }
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+glasslet-google.workspace = true
+glasslet-shell.workspace = true
+serde_json.workspace = true
 
 [features]
 default = ["tls-native"]

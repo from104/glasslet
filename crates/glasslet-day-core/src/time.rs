@@ -125,7 +125,7 @@ pub fn to_ms(w: Wall, z: &Zone) -> i64 {
         return 0;
     };
     z.tz()
-        .to_ambiguous_zoned(dt)
+        .to_ambiguous_zoned_datetime(dt)
         .compatible()
         .map(|z| z.timestamp().as_millisecond())
         .unwrap_or(0)
@@ -134,7 +134,7 @@ pub fn to_ms(w: Wall, z: &Zone) -> i64 {
 /// The wall time of an instant in a zone.
 pub fn from_ms(ms: i64, z: &Zone) -> Wall {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
-    let d = ts.to_zoned(z.tz()).datetime();
+    let d = ts.to_zoned_datetime(z.tz()).datetime();
     Wall {
         date: Date {
             y: i32::from(d.year()),
@@ -155,7 +155,7 @@ pub fn day_ms(date: Date) -> i64 {
 /// RFC 3339 with the offset of `z` at that instant.
 pub fn rfc3339(ms: i64, z: &Zone) -> String {
     let ts = Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
-    let zd = ts.to_zoned(z.tz());
+    let zd = ts.to_zoned_datetime(z.tz());
     glasslet_shell::reminders::rfc3339(ms, i64::from(zd.offset().seconds()))
 }
 

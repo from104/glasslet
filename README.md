@@ -29,7 +29,7 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 
 ## 빌드와 실행
 
-Rust 1.88 이상 필요. Linux 앱은 Qt 6를 쓰므로 Qt 6와 fontconfig, freetype, xkbcommon, OpenGL, OpenSSL 개발 헤더도 필요(Debian/Ubuntu: `qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev`).
+Rust 1.95 이상 필요. Linux 앱은 Qt 6를 쓰므로 Qt 6와 fontconfig, freetype, xkbcommon, OpenGL, OpenSSL 개발 헤더도 필요(Debian/Ubuntu: `qt6-base-dev qmake6 libfontconfig-dev libfreetype-dev libxkbcommon-dev libgl-dev libssl-dev`).
 
 워크스페이스에 프로그램이 여럿이므로 `-p`로 실행 대상을 고른다:
 

@@ -646,7 +646,7 @@ fn created_arg(s: &str) -> CliResult<i64> {
         })
         .map_err(|_| bad())?;
     civil
-        .to_zoned(tz)
+        .to_zoned_datetime(tz)
         .map_err(|_| bad())
         .and_then(|z| fits(z.timestamp().as_millisecond()))
 }

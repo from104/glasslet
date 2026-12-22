@@ -214,6 +214,7 @@ fn start(args: &[String]) -> Result<(), slint::PlatformError> {
         sheet::flush(&app);
         platform::reminders_beat(&app.borrow().store, now_ms(), true);
     }
+    glasslet_shell::later::flush();
     r
 }
 

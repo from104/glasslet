@@ -192,8 +192,7 @@ impl WindowState {
     }
 
     pub fn save(&self, state: &Path) {
-        let _ = std::fs::create_dir_all(state);
-        let _ = glasslet_shell::paths::write_atomic(&state.join("window.json"), &self.to_text());
+        glasslet_shell::later::write(state.join("window.json"), self.to_text());
     }
 }
 
@@ -264,10 +263,8 @@ impl ViewState {
     }
 
     pub fn save(&self, state: &Path) {
-        let _ = std::fs::create_dir_all(state);
         let v = json!({"v": 1, "at": self.at, "done_open": self.done_open, "sort": self.sort, "hidden": self.hidden, "filter": self.filter});
-        let _ =
-            glasslet_shell::paths::write_atomic(&state.join("view.json"), &(v.to_string() + "\n"));
+        glasslet_shell::later::write(state.join("view.json"), v.to_string() + "\n");
     }
 }
 

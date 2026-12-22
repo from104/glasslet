@@ -455,6 +455,7 @@ impl Auto {
     /// Quitting: waits a little for a run in flight, so what it sent is
     /// remembered (else the next run sends it again).
     pub fn finish_before_quit(&mut self) {
+        glasslet_shell::later::flush();
         self.panel.cancel();
         if let Some(rx) = self.rx.take() {
             let _ = rx.recv_timeout(QUIT_WAIT);

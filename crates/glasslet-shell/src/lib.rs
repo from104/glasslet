@@ -12,6 +12,7 @@ pub mod fonts;
 pub mod fullscreen;
 pub mod id;
 pub mod instance;
+pub mod later;
 pub mod logfile;
 #[cfg(feature = "window")]
 pub mod look;

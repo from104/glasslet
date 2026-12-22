@@ -131,10 +131,7 @@ impl App {
     /// Saves the settings over what the sync wrote meanwhile (taken in at
     /// the next beat).
     pub fn save_settings(&mut self) {
-        let mine = self.settings.to_text();
-        if let Err(e) = self.settings_file.save(&mine) {
-            log::error!("cannot save settings: {e}");
-        }
+        self.settings_file.save(self.settings.to_text());
     }
 
     pub fn push_undo(&mut self, u: Undo) {

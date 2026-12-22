@@ -113,13 +113,13 @@ impl Date {
     /// Parses `YYYY-MM-DD` (four-digit year).
     #[must_use]
     pub fn parse(s: &str) -> Option<Date> {
-        let b = s.as_bytes();
-        if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        let bytes = s.as_bytes();
+        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
             return None;
         }
-        let y = to_int::<i32>(digits(&b[0..4])?);
-        let m = to_int::<u8>(digits(&b[5..7])?);
-        let d = to_int::<u8>(digits(&b[8..10])?);
+        let y = to_int::<i32>(digits(&bytes[0..4])?);
+        let m = to_int::<u8>(digits(&bytes[5..7])?);
+        let d = to_int::<u8>(digits(&bytes[8..10])?);
         Date::new(y, m, d)
     }
 

@@ -73,16 +73,9 @@ struct Base {
     sub: Sub,
 }
 
-fn base(year: i32) -> Vec<Base> {
-    let mut v = Vec::new();
-    let mut solar = |m: u8, d: u8, ko, en, sub| {
-        v.push(Base {
-            date: Date { y: year, m, d },
-            ko,
-            en,
-            sub,
-        });
-    };
+/// How each kind of holiday gets a substitute in `year`:
+/// (national, Buddha's Birthday, Children's Day, lunar new year and Chuseok).
+fn substitution_rules(year: i32) -> (Sub, Sub, Sub, Sub) {
     use Sub::{Never, SundayOrOverlap, WeekendOrOverlap};
     // The 2021 rule began on 08-04 and the 2023 rule on 05-04; no covered
     // holiday of those years fell on a weekend before the start date.
@@ -102,6 +95,21 @@ fn base(year: i32) -> Vec<Base> {
         Never
     };
     let lunar_sub = if year >= 2014 { SundayOrOverlap } else { Never };
+    (national, buddhist, children, lunar_sub)
+}
+
+fn base(year: i32) -> Vec<Base> {
+    use Sub::{Never, WeekendOrOverlap};
+    let mut v = Vec::new();
+    let mut solar = |m: u8, d: u8, ko, en, sub| {
+        v.push(Base {
+            date: Date { y: year, m, d },
+            ko,
+            en,
+            sub,
+        });
+    };
+    let (national, buddhist, children, lunar_sub) = substitution_rules(year);
 
     solar(1, 1, "1월 1일", "New Year's Day", Never);
     if year <= 1998 {

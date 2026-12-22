@@ -85,11 +85,15 @@ pub fn file_dir() -> Option<std::path::PathBuf> {
 /// Secrets as files: `<dir>/<hex(service)>.<hex(key)>`, so no name can
 /// leave the folder.
 mod file {
+    use std::fmt::Write as _;
     use std::io;
     use std::path::{Path, PathBuf};
 
     fn hex(s: &str) -> String {
-        s.bytes().map(|b| format!("{b:02x}")).collect()
+        s.bytes().fold(String::new(), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
     }
 
     fn path(dir: &Path, service: &str, key: &str) -> PathBuf {
@@ -388,7 +392,7 @@ mod tests {
 
     /// Writes to the real keychain: run by hand (`cargo test -- --ignored`).
     #[test]
-    #[ignore]
+    #[ignore = "writes to the real keychain"]
     fn round_trip_in_the_real_keychain() {
         let (s, k) = ("glasslet-test", "round-trip");
         super::set(s, k, "pa ss\nword").unwrap();

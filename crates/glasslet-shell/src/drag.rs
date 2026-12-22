@@ -52,7 +52,7 @@ impl Mover {
         if handed {
             return;
         }
-        let k = native::scale_factor(window);
+        let scale = native::scale_factor(window);
         match native::outer_position(window) {
             // Kept in bounds: never handed to the window manager, which would
             // not keep it there. Eight unmoved reads, not three: a fast drag
@@ -61,16 +61,16 @@ impl Mover {
             // board's anchor).
             Some(p) if stuck < 8 || bounds.is_some() => {
                 let (x, y) = (
-                    p.0 + to_int::<i32>((f64::from(dx) * k).round()),
-                    p.1 + to_int::<i32>((f64::from(dy) * k).round()),
+                    p.0 + to_int::<i32>((f64::from(dx) * scale).round()),
+                    p.1 + to_int::<i32>((f64::from(dy) * scale).round()),
                 );
-                let s = native::outer_size(window);
+                let size = native::outer_size(window);
                 let (x, y) = snap::snap_move(
-                    (x, y, s.0, s.1),
+                    (x, y, size.0, size.1),
                     &self.pulls.borrow(),
-                    snap::Pull::at_scale(k),
+                    snap::Pull::at_scale(scale),
                 );
-                let (x, y) = clamp_into((x, y, s.0, s.1), bounds);
+                let (x, y) = clamp_into((x, y, size.0, size.1), bounds);
                 // Held at the bounds' edge: nothing to ask, and not a
                 // window manager that ignores us. (Counted as one, the
                 // drag went to the window manager, which let a memo out
@@ -313,6 +313,11 @@ mod tests {
             ),
             (0, 0, 1000, 1000)
         );
+    }
+
+    #[test]
+    fn resize_past_the_edge_only_shrinks() {
+        let b = Some((100, 100, 500, 400));
         // Already past the edge (a shrunk board): growing outward does nothing,
         // shrinking still works.
         assert_eq!(
@@ -361,6 +366,10 @@ mod tests {
             ),
             (200, 330, 200, 70)
         );
+    }
+
+    #[test]
+    fn resize_stops_at_the_largest_size() {
         // Past the largest size the moving edge stops; the other stays.
         assert_eq!(
             resize_rect(

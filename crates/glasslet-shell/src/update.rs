@@ -14,6 +14,7 @@
 //! The parts without the network are always built and unit-tested; the
 //! download needs the `update` feature (ureq with the system TLS).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "from104/glasslet";
@@ -423,45 +424,60 @@ impl Sha256 {
         for block in tail.as_chunks::<64>().0 {
             self.block(block);
         }
-        self.h.iter().map(|w| format!("{w:08x}")).collect()
+        self.h.iter().fold(String::new(), |mut out, word| {
+            let _ = write!(out, "{word:08x}");
+            out
+        })
     }
 
-    fn block(&mut self, b: &[u8; 64]) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+    fn block(&mut self, bytes: &[u8; 64]) {
+        let mut sched = [0u32; 64];
+        for step in 0..16 {
+            sched[step] = u32::from_be_bytes([
+                bytes[4 * step],
+                bytes[4 * step + 1],
+                bytes[4 * step + 2],
+                bytes[4 * step + 3],
+            ]);
         }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
+        for step in 16..64 {
+            let s0 = sched[step - 15].rotate_right(7)
+                ^ sched[step - 15].rotate_right(18)
+                ^ (sched[step - 15] >> 3);
+            let s1 = sched[step - 2].rotate_right(17)
+                ^ sched[step - 2].rotate_right(19)
+                ^ (sched[step - 2] >> 10);
+            sched[step] = sched[step - 16]
                 .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
+                .wrapping_add(sched[step - 7])
                 .wrapping_add(s1);
         }
-        let [mut a, mut b2, mut c, mut d, mut e, mut f, mut g, mut h] = self.h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = h
+        // The working registers a..h.
+        let mut v = self.h;
+        for step in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7]
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b2) ^ (a & c) ^ (b2 & c);
+                .wrapping_add(K[step])
+                .wrapping_add(sched[step]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b2;
-            b2 = a;
-            a = t1.wrapping_add(t2);
+            v = [
+                t1.wrapping_add(t2),
+                v[0],
+                v[1],
+                v[2],
+                v[3].wrapping_add(t1),
+                v[4],
+                v[5],
+                v[6],
+            ];
         }
-        for (x, y) in self.h.iter_mut().zip([a, b2, c, d, e, f, g, h]) {
-            *x = x.wrapping_add(y);
+        for (word, add) in self.h.iter_mut().zip(v) {
+            *word = word.wrapping_add(add);
         }
     }
 }

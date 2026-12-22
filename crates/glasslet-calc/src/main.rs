@@ -785,7 +785,12 @@ impl App {
             );
         }
         app.calc.set_memory(app.prefs.memory.as_deref());
-        if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.behaviour.init_panel) {
+        if let Some(c) = app
+            .prefs
+            .current
+            .clone()
+            .filter(|_| !app.prefs.behaviour.init_panel)
+        {
             app.calc.load_number(&c);
         }
         if app.prefs.shift_locked {
@@ -2518,7 +2523,11 @@ fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
             "Light or dark",
             t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]).into(),
         ),
-        ("per-mode", "Number format per mode", on(p.behaviour.per_mode)),
+        (
+            "per-mode",
+            "Number format per mode",
+            on(p.behaviour.per_mode),
+        ),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         (
             "group-unit",

@@ -32,6 +32,8 @@ pub fn on_event(
     window: &slint::Window,
     mut hook: impl FnMut(&slint::Window, &Event) -> bool + 'static,
 ) {
+    use slint::winit_030::EventResult;
+    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         qt::on_event(window, move |w, e| {
@@ -47,8 +49,6 @@ pub fn on_event(
         });
         return;
     }
-    use slint::winit_030::EventResult;
-    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
     let mut mods = crate::window::OsModifiers::default();
     let mut at = (0.0f32, 0.0f32);
     window.on_winit_window_event(move |w, ev| {
@@ -197,12 +197,12 @@ pub fn start_system_move(window: &slint::Window) -> bool {
 
 /// Always on top of other windows, or not.
 pub fn set_on_top(window: &slint::Window, on: bool) {
+    use slint::winit_030::winit::window::WindowLevel;
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         qt::set_on_top(window, on);
         return;
     }
-    use slint::winit_030::winit::window::WindowLevel;
     window.with_winit_window(|w| {
         w.set_window_level(if on {
             WindowLevel::AlwaysOnTop

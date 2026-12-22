@@ -369,6 +369,12 @@ fn two_uploads_at_once_lose_no_key() {
     a.sync(&d);
     c.sync(&d);
     a.sync(&d);
-    assert!(a.prefs().look.key_hints && !a.prefs().show_tips, "a lost a key");
-    assert!(c.prefs().look.key_hints && !c.prefs().show_tips, "c lost a key");
+    assert!(
+        a.prefs().look.key_hints && !a.prefs().show_tips,
+        "a lost a key"
+    );
+    assert!(
+        c.prefs().look.key_hints && !c.prefs().show_tips,
+        "c lost a key"
+    );
 }

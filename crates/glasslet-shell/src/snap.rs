@@ -155,35 +155,35 @@ fn nearest(v: i32, stops: &[(i32, bool)], reach: i32) -> i32 {
 /// its top or bottom edge, each to the nearest stop (the size never
 /// changes).
 #[must_use]
-pub fn snap_move(r: Rect, t: &Targets, pull: Pull) -> (i32, i32) {
+pub fn snap_move(rect: Rect, targets: &Targets, pull: Pull) -> (i32, i32) {
     let axis = |horizontal: bool| {
         let (p, len) = if horizontal {
-            (r.0, to_int::<i32>(r.2))
+            (rect.0, to_int::<i32>(rect.2))
         } else {
-            (r.1, to_int::<i32>(r.3))
+            (rect.1, to_int::<i32>(rect.3))
         };
         let span = if horizontal {
-            (r.1, bottom(r))
+            (rect.1, bottom(rect))
         } else {
-            (r.0, right(r))
+            (rect.0, right(rect))
         };
-        let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach);
-        let b = nearest(
+        let near = nearest(p, &stops(targets, pull, true, horizontal, span), pull.reach);
+        let far = nearest(
             p + len,
-            &stops(t, pull, false, horizontal, span),
+            &stops(targets, pull, false, horizontal, span),
             pull.reach,
         ) - len;
         // The closer pull wins; neither: where it was asked.
-        match (a != p, b != p) {
+        match (near != p, far != p) {
             (true, true) => {
-                if (a - p).abs() <= (b - p).abs() {
-                    a
+                if (near - p).abs() <= (far - p).abs() {
+                    near
                 } else {
-                    b
+                    far
                 }
             }
-            (true, false) => a,
-            (false, true) => b,
+            (true, false) => near,
+            (false, true) => far,
             _ => p,
         }
     };
@@ -197,22 +197,28 @@ pub type Limits = ((u32, u32), (u32, u32));
 /// moving edges (-1 left or top, 1 right or bottom, 0 none) are pulled,
 /// and the size stays within `size` (least, largest).
 #[must_use]
-pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Limits) -> Rect {
+pub fn snap_resize(
+    rect: Rect,
+    edge: (i32, i32),
+    targets: &Targets,
+    pull: Pull,
+    size: Limits,
+) -> Rect {
     let axis = |horizontal: bool, e: i32, (least, most): (u32, u32)| -> (i32, u32) {
         let (p, len) = if horizontal {
-            (r.0, to_int::<i32>(r.2))
+            (rect.0, to_int::<i32>(rect.2))
         } else {
-            (r.1, to_int::<i32>(r.3))
+            (rect.1, to_int::<i32>(rect.3))
         };
         let span = if horizontal {
-            (r.1, bottom(r))
+            (rect.1, bottom(rect))
         } else {
-            (r.0, right(r))
+            (rect.0, right(rect))
         };
         match e {
             -1 => {
                 let end = p + len;
-                let a = nearest(p, &stops(t, pull, true, horizontal, span), pull.reach)
+                let a = nearest(p, &stops(targets, pull, true, horizontal, span), pull.reach)
                     .min(end - to_int::<i32>(least))
                     .max(end.saturating_sub_unsigned(most));
                 (a, to_int::<u32>(end - a))
@@ -220,7 +226,7 @@ pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Lim
             1 => {
                 let b = nearest(
                     p + len,
-                    &stops(t, pull, false, horizontal, span),
+                    &stops(targets, pull, false, horizontal, span),
                     pull.reach,
                 )
                 .max(p + to_int::<i32>(least))
@@ -235,15 +241,15 @@ pub fn snap_resize(r: Rect, edge: (i32, i32), t: &Targets, pull: Pull, size: Lim
     (x, y, w, h)
 }
 
-/// The rectangle `r` (x, y, w, h) with its `edge` moved by `d`, the
+/// The rectangle `rect` (x, y, w, h) with its `edge` moved by `delta`, the
 /// opposite edge kept where it was at the drag's `start`: never past
 /// `bounds`, never under the least nor over the largest `size`.
 #[must_use]
 pub fn resize_rect(
-    r: (i32, i32, u32, u32),
+    rect: (i32, i32, u32, u32),
     start: (i32, i32, u32, u32),
     edge: (i32, i32),
-    d: (i32, i32),
+    delta: (i32, i32),
     bounds: Option<(i32, i32, u32, u32)>,
     size: Limits,
 ) -> (i32, i32, u32, u32) {
@@ -251,29 +257,29 @@ pub fn resize_rect(
     // bounds, least length.
     let axis = |now: (i32, u32),
                 was: (i32, u32),
-                e: i32,
-                d: i32,
+                side: i32,
+                shift: i32,
                 lo: i32,
                 hi: i32,
                 (least, most): (u32, u32)|
      -> (i32, u32) {
         let end = now.0 + to_int::<i32>(now.1);
-        match e {
+        match side {
             1 => {
-                let p = was.0;
-                let e2 = (end + d)
+                let fixed = was.0;
+                let far_end = (end + shift)
                     .min(hi.max(end))
-                    .max(p + to_int::<i32>(least))
-                    .min(p.saturating_add_unsigned(most));
-                (p, to_int::<u32>(e2 - p))
+                    .max(fixed + to_int::<i32>(least))
+                    .min(fixed.saturating_add_unsigned(most));
+                (fixed, to_int::<u32>(far_end - fixed))
             }
             -1 => {
                 let end = was.0 + to_int::<i32>(was.1);
-                let p2 = (now.0 + d)
+                let moved = (now.0 + shift)
                     .max(lo.min(now.0))
                     .min(end - to_int::<i32>(least))
                     .max(end.saturating_sub_unsigned(most));
-                (p2, to_int::<u32>(end - p2))
+                (moved, to_int::<u32>(end - moved))
             }
             _ => now,
         }
@@ -283,19 +289,19 @@ pub fn resize_rect(
         |(x, y, w, h)| (x, y, x + to_int::<i32>(w), y + to_int::<i32>(h)),
     );
     let (x, w) = axis(
-        (r.0, r.2),
+        (rect.0, rect.2),
         (start.0, start.2),
         edge.0,
-        d.0,
+        delta.0,
         bx0,
         bx1,
         (size.0.0, size.1.0),
     );
     let (y, h) = axis(
-        (r.1, r.3),
+        (rect.1, rect.3),
         (start.1, start.3),
         edge.1,
-        d.1,
+        delta.1,
         by0,
         by1,
         (size.0.1, size.1.1),

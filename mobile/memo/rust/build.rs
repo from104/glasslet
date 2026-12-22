@@ -46,11 +46,9 @@ fn translations() -> std::path::PathBuf {
             && !ko.is_empty()
         {
             let ko = phone.get(en).copied().unwrap_or(ko);
-            po.push_str(&format!(
-                "msgid \"{}\"\nmsgstr \"{}\"\n\n",
-                esc(en),
-                esc(ko)
-            ));
+            for part in ["msgid \"", &esc(en), "\"\nmsgstr \"", &esc(ko), "\"\n\n"] {
+                po.push_str(part);
+            }
         }
     }
     let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");

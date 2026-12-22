@@ -29,12 +29,7 @@ fn translations() -> std::path::PathBuf {
         if let (Some(en), Some(ko)) = (c.next(), c.next())
             && !ko.is_empty()
         {
-            let _ = write!(
-                po,
-                "msgid \"{}\"\nmsgstr \"{}\"\n\n",
-                esc(en),
-                esc(ko)
-            );
+            let _ = write!(po, "msgid \"{}\"\nmsgstr \"{}\"\n\n", esc(en), esc(ko));
         }
     }
     let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");

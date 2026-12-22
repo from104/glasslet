@@ -55,7 +55,7 @@ pub fn show_page(app: &Shared, page: &str) {
 /// same length, the rows change in place (the focused one stays); else a
 /// new model.
 pub fn keep_rows<T: Clone + PartialEq + 'static>(
-    cur: ModelRc<T>,
+    cur: &ModelRc<T>,
     new: Vec<T>,
 ) -> Option<ModelRc<T>> {
     use slint::Model;

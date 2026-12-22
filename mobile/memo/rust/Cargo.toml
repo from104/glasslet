@@ -7,6 +7,7 @@
 name = "glasslet-memo-mobile"
 version = "0.4.5"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT"
 publish = false
 
@@ -18,6 +19,7 @@ path = "../../../crates/glasslet-memo/src/main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }
 glasslet-memo-sync = { path = "../../../crates/glasslet-memo-sync", default-features = false, features = ["tls-rustls"] }
 glasslet-settings-sync = { path = "../../../crates/glasslet-settings-sync", default-features = false, features = ["tls-rustls"] }

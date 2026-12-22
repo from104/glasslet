@@ -41,7 +41,7 @@ pub fn look_next(app: &Shared) {
 }
 
 /// Memo's light or dark into one window's `Look` (`crate::platform::look`).
-pub fn look_into(g: Look<'_>) {
+pub fn look_into(g: &Look<'_>) {
     let (mode, light) = crate::platform::look::current();
     g.set_mode(mode);
     g.set_system_light(light);
@@ -50,7 +50,7 @@ pub fn look_into(g: Look<'_>) {
 }
 
 /// The shared glass parts' words (glasslet-ui `UiTxt`), per window.
-pub fn ui_words(g: UiTxt<'_>) {
+pub fn ui_words(g: &UiTxt<'_>) {
     g.set_close(t("Close").into());
     g.set_menu(t("Menu").into());
     g.set_minimize(t("Minimize").into());

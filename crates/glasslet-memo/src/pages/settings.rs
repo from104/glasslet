@@ -1,6 +1,6 @@
 //! The settings page.
 
-use crate::app::Shared;
+use crate::app::{App, Shared};
 use crate::board::refresh_boards;
 use crate::list::{list_tint_into, refresh_list};
 use crate::lock::bio::{bio_save, set_bio_on_windows};
@@ -11,6 +11,7 @@ use crate::pages::tips::help_text;
 use crate::pages::trash::row;
 use crate::{SettingRow, UiTxt, autostart};
 use crate::{platform, sync};
+use glasslet_memo_core::Prefs;
 use glasslet_memo_core::i18n::{t, tf};
 use glasslet_num::{to_index, to_int};
 use slint::{ComponentHandle, SharedString};
@@ -28,9 +29,8 @@ fn lock_after_words(m: u32) -> String {
     }
 }
 
-pub fn refresh_settings(app: &Shared) {
-    let a = app.borrow();
-    let p = &a.prefs;
+/// Language, how memos show, light or dark.
+fn view_rows(p: &Prefs) -> Vec<SettingRow> {
     let lang = match p.lang.as_str() {
         "ko" => 1,
         "en" => 2,
@@ -42,21 +42,9 @@ pub fn refresh_settings(app: &Shared) {
         "render" => 3,
         _ => 0,
     };
-    // The folder's last two parts (the row has no room for a whole path).
-    let parts: Vec<String> = a
-        .store
-        .root
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    let short = if parts.len() > 2 {
-        format!("…/{}", parts[parts.len() - 2..].join("/"))
-    } else {
-        a.store.root.display().to_string()
-    };
     let lang_name = [t("System"), "한국어", "English"][to_index(lang)];
     let view_name = t(["Live", "Auto", "Source", "Rendered"][to_index(view)]);
-    let mut rows = vec![
+    vec![
         row("lang", "Language", 2, false, lang_name, &[], 0),
         row("view", "How memos show", 2, false, view_name, &[], 0),
         row(
@@ -68,9 +56,12 @@ pub fn refresh_settings(app: &Shared) {
             &[],
             0,
         ),
-        row("", "", 0, false, "", &[], 0),
-        row("autostart", "Start at login", 1, p.autostart, "", &[], 0),
-        row("motion", "Animations", 1, p.motion, "", &[], 0),
+    ]
+}
+
+/// When and how locked memos close.
+fn lock_rows(p: &Prefs, bio_on: bool) -> Vec<SettingRow> {
+    vec![
         row(
             "lock-after",
             "Locked memos close after",
@@ -102,7 +93,7 @@ pub fn refresh_settings(app: &Shared) {
             "lock-bio",
             "Open with this phone's lock (fingerprint, PIN)",
             1,
-            a.bio_on,
+            bio_on,
             "",
             &[],
             0,
@@ -116,7 +107,24 @@ pub fn refresh_settings(app: &Shared) {
             &[],
             0,
         ),
-        row("", "", 0, false, "", &[], 0),
+    ]
+}
+
+/// The data folder.
+fn folder_rows(a: &App) -> Vec<SettingRow> {
+    // The folder's last two parts (the row has no room for a whole path).
+    let parts: Vec<String> = a
+        .store
+        .root
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let short = if parts.len() > 2 {
+        format!("…/{}", parts[parts.len() - 2..].join("/"))
+    } else {
+        a.store.root.display().to_string()
+    };
+    let mut rows = vec![
         row("folder", "Data folder", 5, false, &short, &[], 0),
         row("open-folder", "Open the data folder", 6, false, "", &[], 0),
         row(
@@ -130,7 +138,7 @@ pub fn refresh_settings(app: &Shared) {
         ),
     ];
     // A chosen folder: the way back to the usual one.
-    if !p.data_dir.is_empty() && std::env::var_os("GLASSLET_MEMO_DIR").is_none() {
+    if !a.prefs.data_dir.is_empty() && std::env::var_os("GLASSLET_MEMO_DIR").is_none() {
         rows.push(row(
             "reset-folder",
             "Back to the default folder…",
@@ -141,8 +149,12 @@ pub fn refresh_settings(app: &Shared) {
             0,
         ));
     }
-    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
-    // then the memos part (phones too since 0.4.3, 기현님 2026-12-17).
+    rows
+}
+
+/// Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8), then
+/// the memos part (phones too since 0.4.3, 기현님 2026-12-17).
+fn sync_rows(a: &App) -> Vec<SettingRow> {
     let (lang, now) = (
         glasslet_memo_core::i18n::lang(),
         glasslet_shell::time::now_ms(),
@@ -151,7 +163,11 @@ pub fn refresh_settings(app: &Shared) {
     let sync_row = |r: glasslet_settings_sync::panel::Row| {
         row(&r.id, &r.label, r.kind_code(), r.on, &r.value, &[], 0)
     };
-    rows.extend(ss.head(lang, now, a.sync.auth).into_iter().map(sync_row));
+    let mut rows: Vec<SettingRow> = ss
+        .head(lang, now, a.sync.auth)
+        .into_iter()
+        .map(sync_row)
+        .collect();
     if ss.panel.available() || ss.panel.signed_in() {
         // (The shared block's words, the same in every app.)
         let (part, part_status) = (
@@ -171,12 +187,17 @@ pub fn refresh_settings(app: &Shared) {
         ));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
+    rows
+}
+
+/// The rows that mean nothing here now go.
+fn drop_rows(a: &App, rows: &mut Vec<SettingRow>) {
     // No lock set up yet: no password to change, nothing to keep.
     if a.store.a_locked_text().is_none() && !a.store.vault.is_open() {
         rows.retain(|r| r.id != "lock-password" && r.id != "lock-bio");
     }
     // The phone's own lock: only a phone that has one set up.
-    if !platform::MOBILE || (!a.bio_on && platform::bio("available", "").as_deref() != Some("1")) {
+    if !platform::MOBILE || (!a.bio.on && platform::bio("available", "").as_deref() != Some("1")) {
         rows.retain(|r| r.id != "lock-bio");
     }
     // A folder dialog only where the system has one (else the CLI).
@@ -197,6 +218,28 @@ pub fn refresh_settings(app: &Shared) {
     if cfg!(target_os = "macos") {
         rows.retain(|r| r.id != "autostart");
     }
+}
+
+pub fn refresh_settings(app: &Shared) {
+    let a = app.borrow();
+    let p = &a.prefs;
+    let mut rows = view_rows(p);
+    rows.push(row("", "", 0, false, "", &[], 0));
+    rows.push(row(
+        "autostart",
+        "Start at login",
+        1,
+        p.autostart,
+        "",
+        &[],
+        0,
+    ));
+    rows.push(row("motion", "Animations", 1, p.motion, "", &[], 0));
+    rows.extend(lock_rows(p, a.bio.on));
+    rows.push(row("", "", 0, false, "", &[], 0));
+    rows.extend(folder_rows(&a));
+    rows.extend(sync_rows(&a));
+    drop_rows(&a, &mut rows);
     // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
     rows.push(SettingRow {
         id: "made-with".into(),
@@ -204,9 +247,73 @@ pub fn refresh_settings(app: &Shared) {
         value: concat!("Glasslet Memo ", env!("CARGO_PKG_VERSION")).into(),
         ..Default::default()
     });
-    if let Some(m) = keep_rows(a.list.get_settings(), rows) {
+    if let Some(m) = keep_rows(&a.list.get_settings(), rows) {
         a.list.set_settings(m);
     }
+}
+
+/// The choice after the one set, of a select row; None for other rows.
+fn next_choice(a: &App, key: &str) -> Option<usize> {
+    match key {
+        "lang" => Some(
+            (["", "ko", "en"]
+                .iter()
+                .position(|l| *l == a.prefs.lang)
+                .unwrap_or(0)
+                + 1)
+                % 3,
+        ),
+        "view" => Some(
+            (["live", "auto", "source", "render"]
+                .iter()
+                .position(|v| *v == a.prefs.view)
+                .unwrap_or(0)
+                + 1)
+                % 4,
+        ),
+        "look" => Some(to_int::<usize>(crate::platform::look::next(
+            crate::platform::look::current().0,
+        ))),
+        "lock-after" => Some(
+            (LOCK_AFTER
+                .iter()
+                .position(|m| *m == a.prefs.lock_after)
+                .unwrap_or(1)
+                + 1)
+                % LOCK_AFTER.len(),
+        ),
+        _ => None,
+    }
+}
+
+/// The language, in every window at once.
+fn set_lang_pref(a: &mut App, i: usize) {
+    a.prefs.lang = ["", "ko", "en"][i.min(2)].into();
+    set_language(&a.prefs.lang.clone());
+    ui_words(&a.list.global::<UiTxt>());
+    a.list.set_tint_names(tint_names());
+    a.wins.iter().for_each(|w| {
+        if let Some(m) = w.ui.memo_window() {
+            ui_words(&m.global::<UiTxt>());
+        }
+        w.ui.set_tint_names(tint_names());
+    });
+    for b in &a.boards {
+        ui_words(&b.ui.global::<UiTxt>());
+        b.ui.set_tint_names(tint_names());
+    }
+}
+
+/// How memos show, in every window at once.
+fn set_view_pref(a: &mut App, i: usize) {
+    a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
+    let v: SharedString = a.prefs.view.clone().into();
+    // Each window shows the chosen view at once.
+    let render = a.prefs.view == "render" || a.prefs.view == "live";
+    a.wins.iter().for_each(|w| {
+        w.ui.set_view_mode(v.clone());
+        w.ui.set_rendered(render);
+    });
 }
 
 pub fn setting(app: &Shared, id: &str) {
@@ -225,69 +332,13 @@ pub fn setting(app: &Shared, id: &str) {
         .split_once(':')
         .map_or((id, None), |(k, i)| (k, i.parse::<usize>().ok()));
     // A select row cycles on each press.
-    let idx = idx.or_else(|| {
-        let a = app.borrow();
-        match key {
-            "lang" => Some(
-                (["", "ko", "en"]
-                    .iter()
-                    .position(|l| *l == a.prefs.lang)
-                    .unwrap_or(0)
-                    + 1)
-                    % 3,
-            ),
-            "view" => Some(
-                (["live", "auto", "source", "render"]
-                    .iter()
-                    .position(|v| *v == a.prefs.view)
-                    .unwrap_or(0)
-                    + 1)
-                    % 4,
-            ),
-            "look" => Some(to_int::<usize>(crate::platform::look::next(
-                crate::platform::look::current().0,
-            ))),
-            "lock-after" => Some(
-                (LOCK_AFTER
-                    .iter()
-                    .position(|m| *m == a.prefs.lock_after)
-                    .unwrap_or(1)
-                    + 1)
-                    % LOCK_AFTER.len(),
-            ),
-            _ => None,
-        }
-    });
+    let idx = idx.or_else(|| next_choice(&app.borrow(), key));
     {
         let mut a = app.borrow_mut();
         match (key, idx) {
-            ("lang", Some(i)) => {
-                a.prefs.lang = ["", "ko", "en"][i.min(2)].into();
-                set_language(&a.prefs.lang.clone());
-                ui_words(a.list.global::<UiTxt>());
-                a.list.set_tint_names(tint_names());
-                a.wins.iter().for_each(|w| {
-                    if let Some(m) = w.ui.memo_window() {
-                        ui_words(m.global::<UiTxt>());
-                    }
-                    w.ui.set_tint_names(tint_names());
-                });
-                for b in &a.boards {
-                    ui_words(b.ui.global::<UiTxt>());
-                    b.ui.set_tint_names(tint_names());
-                }
-            }
+            ("lang", Some(i)) => set_lang_pref(&mut a, i),
             ("look", Some(i)) => crate::platform::look::set_mode(to_int::<i32>(i.min(2))),
-            ("view", Some(i)) => {
-                a.prefs.view = ["live", "auto", "source", "render"][i.min(3)].into();
-                let v: SharedString = a.prefs.view.clone().into();
-                // Each window shows the chosen view at once.
-                let render = a.prefs.view == "render" || a.prefs.view == "live";
-                a.wins.iter().for_each(|w| {
-                    w.ui.set_view_mode(v.clone());
-                    w.ui.set_rendered(render);
-                });
-            }
+            ("view", Some(i)) => set_view_pref(&mut a, i),
             ("autostart", _) => {
                 a.prefs.autostart = !a.prefs.autostart;
                 if !a.scratch {
@@ -304,14 +355,14 @@ pub fn setting(app: &Shared, id: &str) {
             }
             ("lock-after", Some(i)) => {
                 a.prefs.lock_after = LOCK_AFTER[i.min(LOCK_AFTER.len() - 1)];
-                a.lock_used = Instant::now();
+                a.lock.used = Instant::now();
             }
             ("lock-screen", _) => a.prefs.lock_on_screen_lock = !a.prefs.lock_on_screen_lock,
             ("lock-titles", _) => {
                 // A change on disk first (another PC, the CLI): the save
                 // after this must not take this choice back.
                 if a.absorb_prefs() {
-                    a.prefs_ui = true;
+                    a.stale.prefs = true;
                 }
                 let hide = !a.prefs.hide_locked_titles;
                 a.set_hide_titles(hide);
@@ -322,9 +373,9 @@ pub fn setting(app: &Shared, id: &str) {
                 return;
             }
             ("lock-bio", _) => {
-                if a.bio_on {
+                if a.bio.on {
                     let _ = platform::bio("forget", "");
-                    a.bio_on = false;
+                    a.bio.on = false;
                     drop(a);
                     set_bio_on_windows(app);
                     refresh_settings(app);
@@ -353,7 +404,7 @@ pub fn setting(app: &Shared, id: &str) {
             _ => return,
         }
         a.save_prefs();
-        a.list_stale = true;
+        a.stale.list = true;
     }
     refresh_settings(app);
     if key == "lang" {
@@ -372,7 +423,7 @@ pub fn apply_synced_prefs(app: &Shared) {
     {
         let a = app.borrow();
         set_language(&a.prefs.lang.clone());
-        ui_words(a.list.global::<UiTxt>());
+        ui_words(&a.list.global::<UiTxt>());
         a.list.set_tint_names(tint_names());
         let v: SharedString = a.prefs.view.clone().into();
         let render = a.prefs.view == "render" || a.prefs.view == "live";
@@ -381,7 +432,7 @@ pub fn apply_synced_prefs(app: &Shared) {
         glasslet_shell::shown::set_animations(m);
         for w in &a.wins {
             if let Some(m) = w.ui.memo_window() {
-                ui_words(m.global::<UiTxt>());
+                ui_words(&m.global::<UiTxt>());
             }
             w.ui.set_tint_names(tint_names());
             w.ui.set_view_mode(v.clone());
@@ -389,13 +440,13 @@ pub fn apply_synced_prefs(app: &Shared) {
             w.ui.set_motion(m);
         }
         for b in &a.boards {
-            ui_words(b.ui.global::<UiTxt>());
+            ui_words(&b.ui.global::<UiTxt>());
             b.ui.set_tint_names(tint_names());
             b.ui.set_motion(m);
         }
         list_tint_into(&a);
     }
-    app.borrow_mut().list_stale = true;
+    app.borrow_mut().stale.list = true;
     refresh_settings(app);
     refresh_boards(app);
 }

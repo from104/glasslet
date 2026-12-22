@@ -7,8 +7,8 @@ use crate::memo::ops::close_win;
 use crate::memo::save::save_win_as;
 use crate::{BoardWindow, ListWindow};
 use crate::{platform, remind};
-use glasslet_memo_core::MemoPrefs;
 use glasslet_memo_core::i18n::{t, tf};
+use glasslet_memo_core::{MemoPrefs, Prefs};
 use slint::ComponentHandle;
 use std::rc::Rc;
 use std::time::Duration;
@@ -156,6 +156,32 @@ pub struct BoardPrefsSaved {
     pub folded: Vec<String>,
 }
 
+impl BoardPrefsSaved {
+    /// The settings of the boards that are `inside` and of their memos.
+    fn of(prefs: &Prefs, inside: impl Fn(&str) -> bool) -> Self {
+        BoardPrefsSaved {
+            memos: prefs
+                .memos
+                .iter()
+                .filter(|(p, _)| inside(glasslet_memo_core::store::parent_of(p)))
+                .map(|(p, m)| (p.clone(), m.clone()))
+                .collect(),
+            boards: prefs
+                .boards
+                .iter()
+                .filter(|(b, _)| inside(b))
+                .map(|(b, m)| (b.clone(), m.clone()))
+                .collect(),
+            folded: prefs
+                .list_folded
+                .iter()
+                .filter(|b| inside(b))
+                .cloned()
+                .collect(),
+        }
+    }
+}
+
 /// Delete a board: what its open memos typed is saved, its windows close,
 /// its memos and sub-boards go to the trash (`store.trash_board`), and a
 /// toast offers Undo. The next Drive sync deletes it on other PCs too.
@@ -164,32 +190,7 @@ fn delete_board(app: &Shared, folder: &str) {
         |p: &str| p == folder || p.strip_prefix(folder).is_some_and(|r| r.starts_with('/'));
     let in_board = |p: &str| inside(glasslet_memo_core::store::parent_of(p));
     // Settings as they are now (before a window's closing changes them).
-    let saved = {
-        let a = app.borrow();
-        BoardPrefsSaved {
-            memos: a
-                .prefs
-                .memos
-                .iter()
-                .filter(|(p, _)| in_board(p))
-                .map(|(p, m)| (p.clone(), m.clone()))
-                .collect(),
-            boards: a
-                .prefs
-                .boards
-                .iter()
-                .filter(|(b, _)| inside(b))
-                .map(|(b, m)| (b.clone(), m.clone()))
-                .collect(),
-            folded: a
-                .prefs
-                .list_folded
-                .iter()
-                .filter(|b| inside(b))
-                .cloned()
-                .collect(),
-        }
-    };
+    let saved = BoardPrefsSaved::of(&app.borrow().prefs, inside);
     // What is typed goes into the files first; then the windows close.
     let open: Vec<i32> = {
         let a = app.borrow();
@@ -225,8 +226,8 @@ fn delete_board(app: &Shared, folder: &str) {
     let in_sub = app.borrow().list_board.as_deref().is_some_and(&inside);
     {
         let mut a = app.borrow_mut();
-        a.list_stale = true;
-        a.board_stale = true;
+        a.stale.list = true;
+        a.stale.board = true;
         a.selected.retain(|p| !in_board(p));
         a.sel_anchor = None;
     }
@@ -314,8 +315,8 @@ pub fn undo_board(app: &Shared) {
         }
         Err(_) => a.toast(t("Could not restore the board."), 1, ""),
     }
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
     drop(a);
     refresh_list(app);
 }

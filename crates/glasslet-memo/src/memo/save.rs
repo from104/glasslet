@@ -68,8 +68,8 @@ pub fn save_win_as(app: &Shared, i: usize, force: bool, rename: bool) {
             ui.set_notice("".into());
         }
         ui.set_memo_title(win_title(ui.get_locked(), a.prefs.hide_locked_titles, &text).into());
-        a.list_stale = true;
-        a.board_stale = true;
+        a.stale.list = true;
+        a.stale.board = true;
     }
     // Memos have no names (files are ids, 기현님 2026-11-29): nothing to
     // rename. "Save as" makes a named copy instead.
@@ -92,6 +92,9 @@ pub fn save_all(app: &Shared) {
     }
     remember_geometry(app);
 }
+
+/// A board window's folder, size and place.
+type Placed = (String, Size, Option<Pos>);
 
 /// Note where each window is (memos, list, board).
 pub fn remember_geometry(app: &Shared) {
@@ -143,7 +146,6 @@ pub fn remember_geometry(app: &Shared) {
             changed = true;
         }
     }
-    type Placed = (String, (u32, u32), Option<(i32, i32)>);
     let shown: Vec<Placed> = a
         .boards
         .iter()
@@ -152,7 +154,7 @@ pub fn remember_geometry(app: &Shared) {
             // The title bar button shows the window manager's state.
             let w = b.ui.window();
             b.ui.set_is_max(w.is_maximized());
-            b.big.sync(w);
+            let _ = b.big.sync(w);
             let (s, p) = b.big.normal_geometry(w);
             (b.folder.clone(), s, p)
         })

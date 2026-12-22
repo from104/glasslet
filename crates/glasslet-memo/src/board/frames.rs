@@ -43,32 +43,32 @@ pub fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
     let Ok(mut a) = app.try_borrow_mut() else {
         return;
     };
-    let Some(i) = a.win(id) else { return };
-    let MemoUi::Frame(f) = &a.wins[i].ui else {
+    let Some(at) = a.win(id) else { return };
+    let MemoUi::Frame(f) = &a.wins[at].ui else {
         return;
     };
-    let c = f.card();
+    let card = f.card();
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
-    let want = (c.x + dx, c.y + dy);
+    let want = (card.x + dx, card.y + dy);
     let pull = glasslet_shell::snap::Pull::at_scale(1.0);
     let (sx, sy) = glasslet_shell::snap::snap_move(
         (
             to_int::<i32>(want.0.round()),
             to_int::<i32>(want.1.round()),
-            to_int::<u32>(c.w.round()),
-            to_int::<u32>(c.h.round()),
+            to_int::<u32>(card.w.round()),
+            to_int::<u32>(card.h.round()),
         ),
         &frame_pulls(f),
         pull,
     );
-    let x = to_f32(sx).clamp(0.0, (aw - c.w).max(0.0));
-    let y = to_f32(sy).clamp(0.0, (ah - c.h).max(0.0));
+    let x = to_f32(sx).clamp(0.0, (aw - card.w).max(0.0));
+    let y = to_f32(sy).clamp(0.0, (ah - card.h).max(0.0));
     f.update(|r| {
         r.x = x;
         r.y = y;
     });
     // Out: its band pushed against the board's header, under the anchor.
-    let mid = f.board.get_area_x() + x + c.w / 2.0;
+    let mid = f.board.get_area_x() + x + card.w / 2.0;
     let (ax, aw2) = (f.board.get_anchor_x(), f.board.get_anchor_w());
     let hot = want.1 < -4.0 && mid > ax - 28.0 && mid < ax + aw2 + 28.0;
     let bid = a
@@ -103,11 +103,11 @@ pub fn frame_move_end(app: &Shared, id: i32) {
 /// edges kept, its moving edge pulled as a move is.
 pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32, first: bool) {
     let Ok(a) = app.try_borrow() else { return };
-    let Some(i) = a.win(id) else { return };
-    let MemoUi::Frame(f) = &a.wins[i].ui else {
+    let Some(at) = a.win(id) else { return };
+    let MemoUi::Frame(f) = &a.wins[at].ui else {
         return;
     };
-    let c = f.card();
+    let card = f.card();
     let r = |x: f32, y: f32, w: f32, h: f32| {
         (
             to_int::<i32>(x.round()),
@@ -116,7 +116,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
             to_int::<u32>(h.round().max(1.0)),
         )
     };
-    let now = r(c.x, c.y, c.w, c.h);
+    let now = r(card.x, card.y, card.w, card.h);
     let Some(bi) = a.boards.iter().position(|b| b.frames.row_of(id).is_some()) else {
         return;
     };
@@ -132,7 +132,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
         (to_int::<u32>(FRAME_MIN.0), to_int::<u32>(FRAME_MIN.1)),
         (area.2, area.3),
     );
-    let n = glasslet_shell::snap::resize_rect(
+    let to = glasslet_shell::snap::resize_rect(
         now,
         start,
         (ex, ey),
@@ -140,19 +140,19 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
         Some(area),
         size,
     );
-    let n = glasslet_shell::snap::snap_resize(
-        n,
+    let to = glasslet_shell::snap::snap_resize(
+        to,
         (ex, ey),
         &frame_pulls(f),
         glasslet_shell::snap::Pull::at_scale(1.0),
         size,
     );
-    if n != now {
+    if to != now {
         f.update(|c| {
-            c.x = to_f32(n.0);
-            c.y = to_f32(n.1);
-            c.w = to_f32(n.2);
-            c.h = to_f32(n.3);
+            c.x = to_f32(to.0);
+            c.y = to_f32(to.1);
+            c.w = to_f32(to.2);
+            c.h = to_f32(to.3);
         });
     }
     drop(a);
@@ -161,7 +161,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
 
 /// A frame's place and size onto its card (board.json).
 fn save_frame_place(app: &Shared, id: i32) {
-    let (path, c) = {
+    let (path, card) = {
         let a = app.borrow();
         let Some(i) = a.win(id) else { return };
         let MemoUi::Frame(f) = &a.wins[i].ui else {
@@ -170,10 +170,10 @@ fn save_frame_place(app: &Shared, id: i32) {
         (a.wins[i].path.clone(), f.card())
     };
     let (x, y, w, h) = (
-        f64::from(c.x).round(),
-        f64::from(c.y).round(),
-        f64::from(c.w).round(),
-        f64::from(c.h).round(),
+        f64::from(card.x).round(),
+        f64::from(card.y).round(),
+        f64::from(card.w).round(),
+        f64::from(card.h).round(),
     );
     let same = app
         .borrow_mut()

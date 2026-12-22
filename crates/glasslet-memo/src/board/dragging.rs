@@ -158,6 +158,9 @@ pub fn drop_end(app: &Shared, id: i32) {
     });
 }
 
+/// A glide's steps, one a frame.
+const STEPS: u32 = 12;
+
 /// Slide a memo window to `to` (physical) in a fifth of a second, eased,
 /// then `done`; at once when animation is off.
 fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Shared) + 'static) {
@@ -168,7 +171,6 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
         done(app);
         return;
     }
-    const STEPS: u32 = 12;
     let step = std::cell::Cell::new(0u32);
     let done = std::cell::RefCell::new(Some(done));
     let weak_ui = ui.as_weak();
@@ -183,11 +185,11 @@ fn glide(app: &Shared, ui: &MemoWindow, to: (i32, i32), done: impl FnOnce(&Share
                 return;
             }
             step.set(n);
-            let p = f64::from(n) / f64::from(STEPS);
-            let e = 1.0 - (1.0 - p).powi(3);
+            let part = f64::from(n) / f64::from(STEPS);
+            let eased = 1.0 - (1.0 - part).powi(3);
             if let Some(ui) = weak_ui.upgrade() {
-                let x = from.0 + to_int::<i32>((f64::from(to.0 - from.0) * e).round());
-                let y = from.1 + to_int::<i32>((f64::from(to.1 - from.1) * e).round());
+                let x = from.0 + to_int::<i32>((f64::from(to.0 - from.0) * eased).round());
+                let y = from.1 + to_int::<i32>((f64::from(to.1 - from.1) * eased).round());
                 drag::place(ui.window(), x, y);
             }
             // Out of this timer's own call before it is dropped.

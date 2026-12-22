@@ -18,8 +18,8 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
     if changes.is_empty() {
         if boards_changed {
             let mut a = app.borrow_mut();
-            a.list_stale = true;
-            a.board_stale = true;
+            a.stale.list = true;
+            a.stale.board = true;
             drop(a);
             // A board locked elsewhere: its plain memos lock here.
             lock_strays(app);
@@ -49,8 +49,8 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                     let (text, sealed, locked) = {
                         let mut a = app.borrow_mut();
                         let locked = a.store.get(p).is_some_and(|m| m.locked);
-                        let (t, s) = a.shown_text(p).unwrap_or_default();
-                        (t, s, locked)
+                        let (text, sealed) = a.shown_text(p).unwrap_or_default();
+                        (text, sealed, locked)
                     };
                     ui.set_locked(locked);
                     // Locked elsewhere while the lock is shut here: hidden.
@@ -60,10 +60,10 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                         ui.set_read_only(true);
                     }
                     // Unlocked elsewhere: the question goes, the text shows.
-                    let asked = app
-                        .borrow()
-                        .lock_ask
-                        .is_some_and(|(w, _)| app.borrow().wins.get(i).is_some_and(|x| x.id == w));
+                    let asked =
+                        app.borrow().lock.ask.is_some_and(|(w, _)| {
+                            app.borrow().wins.get(i).is_some_and(|x| x.id == w)
+                        });
                     if !locked && !sealed && ui.get_lock_stage() == 1 && !asked {
                         let lossy = app.borrow().store.get(p).is_some_and(|m| m.lossy);
                         ui.set_lock_stage(0);
@@ -115,6 +115,6 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
     lock_strays(app);
     let mut a = app.borrow_mut();
     a.save_prefs();
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
 }

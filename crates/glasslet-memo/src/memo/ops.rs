@@ -57,14 +57,14 @@ pub fn hide_memo(app: &Shared, id: i32) {
     }
     if drop_win {
         a.wins.remove(i);
-        if a.lock_ask.is_some_and(|(w, _)| w == id) {
-            a.lock_ask = None;
-            a.lock_new_after = false;
+        if a.lock.ask.is_some_and(|(w, _)| w == id) {
+            a.lock.ask = None;
+            a.lock.new_after = false;
         }
     }
     a.save_prefs();
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
     drop(a);
     let _ = ui.hide();
     if drop_win {
@@ -111,8 +111,8 @@ pub fn delete_memo(app: &Shared, id: i32) {
             a.undo.push(tr.clone());
             a.undo_groups.push(1);
             a.wins[i].deleted = Some((Instant::now() + UNDO_FOR, tr));
-            a.list_stale = true;
-            a.board_stale = true;
+            a.stale.list = true;
+            a.stale.board = true;
             let ui = a.wins[i].ui.clone_strong();
             ui.set_menu_open(false);
             ui.set_deleted(true);
@@ -173,8 +173,8 @@ pub fn undo_trash(app: &Shared, tr: &Trashed) -> bool {
     };
     a.prefs.rename(&tr.path, &path);
     remind::untrashed(&tr.path, &path);
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
     let win = a.wins.iter().position(|w| {
         w.deleted
             .as_ref()
@@ -227,8 +227,8 @@ pub fn memo_menu(app: &Shared, id: i32, what: &str) {
         ui.set_tint(tint);
         live_relines(&ui);
         ui.set_tint_pick(n.parse().unwrap_or(0));
-        a.list_stale = true;
-        a.board_stale = true;
+        a.stale.list = true;
+        a.stale.board = true;
         return;
     }
     ui.set_menu_open(false);
@@ -340,8 +340,8 @@ pub fn move_memo(app: &Shared, path: &str, folder: &str) {
                 let _ = a.wins[i].ui.hide();
             }
             a.save_prefs();
-            a.list_stale = true;
-            a.board_stale = true;
+            a.stale.list = true;
+            a.stale.board = true;
             drop(a);
             // A shown memo shows in its new place (a board only while it is open).
             if shown && folder.is_empty() {
@@ -376,8 +376,8 @@ pub fn delete_path(app: &Shared, path: &str) {
                 2,
                 "undo",
             );
-            a.list_stale = true;
-            a.board_stale = true;
+            a.stale.list = true;
+            a.stale.board = true;
         }
         Err(_) => a.toast(t("Could not delete the memo."), 1, ""),
     }

@@ -416,8 +416,8 @@ fn finished(app: &Shared, m: Msg) {
                         a.sync.next = retry_at(a.sync.fails, &a.sync.error);
                     }
                     if r.changed() {
-                        a.list_stale = true;
-                        a.board_stale = true;
+                        a.stale.list = true;
+                        a.stale.board = true;
                     }
                 }
                 Err(e) => {

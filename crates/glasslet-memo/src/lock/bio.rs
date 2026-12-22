@@ -16,8 +16,8 @@ pub fn bio_offer(app: &Shared, id: i32) {
     // Only a window that hides a locked memo (lock stage 1).
     let go = {
         let a = app.borrow();
-        a.bio_on
-            && a.bio_wait.is_none()
+        a.bio.on
+            && a.bio.wait.is_none()
             && a.win(id)
                 .is_some_and(|i| a.wins[i].ui.get_lock_stage() == 1)
     };
@@ -27,7 +27,7 @@ pub fn bio_offer(app: &Shared, id: i32) {
     if platform::bio("open", t("Open locked memos")).is_none() {
         return;
     }
-    app.borrow_mut().bio_wait = Some(("open", id));
+    app.borrow_mut().bio.wait = Some(("open", id));
     bio_poll(app);
 }
 
@@ -35,7 +35,7 @@ pub fn bio_offer(app: &Shared, id: i32) {
 pub fn bio_save(app: &Shared) {
     let keys = {
         let a = app.borrow();
-        if a.bio_wait.is_some() {
+        if a.bio.wait.is_some() {
             return;
         }
         a.store.vault.export_keys()
@@ -53,14 +53,14 @@ pub fn bio_save(app: &Shared) {
         );
         return;
     }
-    app.borrow_mut().bio_wait = Some(("save", 0));
+    app.borrow_mut().bio.wait = Some(("save", 0));
     bio_poll(app);
 }
 
 /// Wait for the phone's prompt to answer (LockBio.take).
 fn bio_poll(app: &Shared) {
     let weak = Rc::downgrade(app);
-    app.borrow().bio_timer.start(
+    app.borrow().bio.timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(150),
         move || {
@@ -70,8 +70,8 @@ fn bio_poll(app: &Shared) {
             if r.is_empty() {
                 return;
             }
-            app.borrow().bio_timer.stop();
-            let wait = app.borrow_mut().bio_wait.take();
+            app.borrow().bio.timer.stop();
+            let wait = app.borrow_mut().bio.wait.take();
             bio_answer(&app, wait, &r);
         },
     );
@@ -81,7 +81,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
     use glasslet_memo_core::lock::Vault;
     let Some((what, id)) = wait else { return };
     if r == "gone" {
-        app.borrow_mut().bio_on = false;
+        app.borrow_mut().bio.on = false;
         set_bio_on_windows(app);
         app.borrow_mut().toast(
             t("This phone's lock can no longer open locked memos (the screen lock was removed, or its key is damaged). Open them with the password, then turn it on again in settings."),
@@ -93,7 +93,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
     }
     if what == "save" {
         let on = r == "saved";
-        app.borrow_mut().bio_on = on;
+        app.borrow_mut().bio.on = on;
         set_bio_on_windows(app);
         app.borrow_mut().toast(
             t(if on {
@@ -126,7 +126,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
         match Vault::import_keys(&bytes, texts.iter().map(String::as_str)) {
             Ok(v) => {
                 a.store.vault.absorb(v);
-                a.lock_used = Instant::now();
+                a.lock.used = Instant::now();
                 true
             }
             Err(_) => false,
@@ -136,7 +136,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
     // set up anew): they go, and the password opens.
     if !opened {
         let _ = platform::bio("forget", "");
-        app.borrow_mut().bio_on = false;
+        app.borrow_mut().bio.on = false;
         set_bio_on_windows(app);
         app.borrow_mut().toast(
             t("This phone's lock no longer matches the locked memos. Open them with the password, then turn it on again in settings."),
@@ -158,7 +158,7 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
         ui.set_lock_can_cancel(false);
         ui.set_lock_stage(0);
     }
-    let ask = app.borrow_mut().lock_ask.take();
+    let ask = app.borrow_mut().lock.ask.take();
     if let Some((wid, lock)) = ask {
         lock_do(app, wid, lock);
     }
@@ -170,6 +170,6 @@ fn bio_answer(app: &Shared, wait: Option<(&'static str, i32)>, r: &str) {
 pub fn set_bio_on_windows(app: &Shared) {
     let a = app.borrow();
     for w in &a.wins {
-        w.ui.set_lock_bio(a.bio_on);
+        w.ui.set_lock_bio(a.bio.on);
     }
 }

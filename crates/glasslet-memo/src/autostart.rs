@@ -47,6 +47,9 @@ pub fn set(on: bool) {
 
 #[cfg(windows)]
 pub fn set(on: bool) {
+    use std::os::windows::process::CommandExt;
+    // reg.exe is a console program: no console window flashing up.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     let mut cmd = std::process::Command::new("reg");
     if on {
@@ -70,9 +73,6 @@ pub fn set(on: bool) {
     } else {
         cmd.args(["delete", key, "/v", "Glasslet Memo", "/f"]);
     }
-    // reg.exe is a console program: no console window flashing up.
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let _ = cmd.creation_flags(CREATE_NO_WINDOW).output();
 }
 

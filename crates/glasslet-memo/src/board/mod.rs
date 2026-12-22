@@ -79,8 +79,8 @@ pub fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
     } else {
         let Ok(ui) = BoardWindow::new() else { return };
         ui.set_mobile(platform::MOBILE);
-        ui_words(ui.global::<UiTxt>());
-        look_into(ui.global::<Look>());
+        ui_words(&ui.global::<UiTxt>());
+        look_into(&ui.global::<Look>());
         let id = {
             let mut a = app.borrow_mut();
             a.next_board += 1;
@@ -166,15 +166,15 @@ pub fn open_board(app: &Shared, folder: &str, focus: Option<&str>) {
 /// A board's inner area (where its memos may be) on screen, physical
 /// pixels; None while it is hidden or where windows have no known place.
 pub fn board_area(a: &App, folder: &str) -> Option<(i32, i32, u32, u32)> {
-    let b = &a.shown_board(folder)?.ui;
-    let (x, y, _, _) = drag::outer_rect(b.window())?;
-    let k = crate::platform::native::scale_factor(b.window());
+    let ui = &a.shown_board(folder)?.ui;
+    let (x, y, _, _) = drag::outer_rect(ui.window())?;
+    let k = crate::platform::native::scale_factor(ui.window());
     let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
-        x + px(b.get_area_x()),
-        y + px(b.get_area_y()),
-        to_int::<u32>(px(b.get_area_w()).max(1)),
-        to_int::<u32>(px(b.get_area_h()).max(1)),
+        x + px(ui.get_area_x()),
+        y + px(ui.get_area_y()),
+        to_int::<u32>(px(ui.get_area_w()).max(1)),
+        to_int::<u32>(px(ui.get_area_h()).max(1)),
     ))
 }
 
@@ -197,7 +197,7 @@ pub fn board_paths(a: &App) -> Vec<String> {
 
 /// Every open board's header again (after saves, scans, a language switch).
 pub fn refresh_boards(app: &Shared) {
-    app.borrow_mut().board_stale = false;
+    app.borrow_mut().stale.board = false;
     let ids: Vec<i32> = app.borrow().boards.iter().map(|b| b.id).collect();
     for id in ids {
         refresh_board(app, id);
@@ -277,7 +277,7 @@ pub fn refresh_board(app: &Shared, id: i32) {
         glasslet_memo_core::TINTS
             .iter()
             .position(|t| *t == bg)
-            .map_or(0, |i| to_int::<i32>(i)),
+            .map_or(0, to_int::<i32>),
     );
     ui.set_has_board(true);
     ui.set_memo_count(to_int::<i32>(memos.len()));
@@ -405,7 +405,7 @@ pub fn rename_board_folder(app: &Shared, folder: &str, name: &str) {
             }
         }
         a.save_prefs();
-        a.list_stale = true;
+        a.stale.list = true;
         for i in 0..a.wins.len() {
             set_baskets(&a, i);
         }

@@ -17,11 +17,6 @@ use slint::{ComponentHandle, SharedString};
 use std::rc::Rc;
 use std::time::Instant;
 
-/// Draw each open board's memos as frames inside it, each at its place on
-/// the board (its card: board-relative logical pixels). A memo's frame goes
-/// when it leaves its board (or the board closes), and a desktop memo's
-/// window goes when it comes onto an open board. Called when a board shows,
-/// moves or changes size, and after a memo moves between places.
 /// A frame is on the open board of its memo's folder (a memo moved from one
 /// open board to another is still drawn on the first until it goes).
 fn frame_at_home(a: &App, w: &Win) -> bool {
@@ -34,6 +29,11 @@ fn frame_at_home(a: &App, w: &Win) -> bool {
     })
 }
 
+/// Draw each open board's memos as frames inside it, each at its place on
+/// the board (its card: board-relative logical pixels). A memo's frame goes
+/// when it leaves its board (or the board closes), and a desktop memo's
+/// window goes when it comes onto an open board. Called when a board shows,
+/// moves or changes size, and after a memo moves between places.
 pub fn place_board_memos(app: &Shared) {
     // (Its cards are where frames are put back.)
     flush_frame_save(app);
@@ -75,13 +75,18 @@ pub fn place_board_memos(app: &Shared) {
 /// A frame at its card's place, kept inside its board's area.
 fn place_frame(a: &mut App, idx: usize) {
     let path = a.wins[idx].path.clone();
-    let Some(c) = a.store.card(&path) else { return };
+    let Some(card) = a.store.card(&path) else {
+        return;
+    };
     let MemoUi::Frame(f) = &a.wins[idx].ui else {
         return;
     };
     let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
-    let (mut fw, mut fh) = (to_f32(c.w).max(FRAME_MIN.0), to_f32(c.h).max(FRAME_MIN.1));
-    let (mut x, mut y) = (to_f32(c.x), to_f32(c.y));
+    let (mut fw, mut fh) = (
+        to_f32(card.w).max(FRAME_MIN.0),
+        to_f32(card.h).max(FRAME_MIN.1),
+    );
+    let (mut x, mut y) = (to_f32(card.x), to_f32(card.y));
     // (Before the board is laid out its area has no size yet.)
     if aw > 0.0 && ah > 0.0 {
         fw = fw.min(aw);
@@ -131,7 +136,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             tint_pick: glasslet_memo_core::TINTS
                 .iter()
                 .position(|t| *t == tint_name)
-                .map_or(-1, |i| to_int::<i32>(i)),
+                .map_or(-1, to_int::<i32>),
             lines: view::md_lines(&text, tint.accent, 400),
             tint,
             on_top: p.on_top,
@@ -150,7 +155,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             rendered: card.as_ref().is_some_and(|c| c.view == "render")
                 || a.prefs.view == "render"
                 || a.prefs.view == "live",
-            glass_alpha: p.alpha.map_or(0.9, |v| to_f32(v)),
+            glass_alpha: p.alpha.map_or(0.9, to_f32),
             edit_line: -1,
             ..Default::default()
         };
@@ -191,15 +196,15 @@ pub fn frame_on_screen(a: &App, id: i32) -> Option<(i32, i32, u32, u32)> {
     let MemoUi::Frame(f) = &a.wins[i].ui else {
         return None;
     };
-    let c = f.card();
+    let card = f.card();
     let (bx, by, _, _) = drag::outer_rect(f.board.window())?;
     let k = crate::platform::native::scale_factor(f.board.window());
     let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
-        bx + px(f.board.get_area_x() + c.x),
-        by + px(f.board.get_area_y() + c.y),
-        to_int::<u32>(c.w.round()),
-        to_int::<u32>(c.h.round()),
+        bx + px(f.board.get_area_x() + card.x),
+        by + px(f.board.get_area_y() + card.y),
+        to_int::<u32>(card.w.round()),
+        to_int::<u32>(card.h.round()),
     ))
 }
 

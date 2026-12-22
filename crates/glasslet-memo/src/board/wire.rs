@@ -1,6 +1,6 @@
 //! A board window's callbacks.
 
-use crate::app::Shared;
+use crate::app::{App, Shared};
 use crate::board::delete::{ask_delete_board, board_confirm};
 use crate::board::frames::{
     frame_at, frame_move_by, frame_move_end, frame_resize_by, save_frame_z,
@@ -30,12 +30,13 @@ use crate::platform::drag;
 use crate::{BoardWindow, MenuEntry};
 use glasslet_memo_core::i18n::t;
 use slint::{ComponentHandle, Model};
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 /// The board's memo frames speak as memo windows do, each call with its
 /// memo's id.
-fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
+fn wire_frames(app: &Shared, ui: &BoardWindow, frames: &memo_ui::Frames) {
     let weak = Rc::downgrade(app);
     ui.on_frame_outs({
         let f = frames.clone();
@@ -56,34 +57,7 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
             f.command_done(id);
         }
     });
-    macro_rules! fwd {
-        ($on:ident, $h:ident ($($a:ident),*)) => {
-            ui.$on({
-                let weak = weak.clone();
-                move |id $(, $a)*| $h(&weak, id $(, $a)*)
-            });
-        };
-    }
-    fwd!(on_frame_alpha_chosen, on_memo_alpha_chosen(alpha));
-    fwd!(on_frame_save_as, on_memo_save_as(name));
-    fwd!(on_frame_line_start, on_memo_line_start(line, cursor));
-    fwd!(on_frame_edit_here, on_memo_edit_here(line, off));
-    fwd!(on_frame_source_offset, on_memo_source_offset(line, off));
-    fwd!(on_frame_row_geom, on_memo_row_geom(k, y, h));
-    fwd!(on_frame_gutter, on_memo_gutter(kind, y));
-    fwd!(on_frame_line_edited, on_memo_line_edited(text));
-    fwd!(on_frame_line_key, on_memo_line_key(key, anchor, cursor));
-    fwd!(on_frame_undo_delete, on_memo_undo_delete());
-    fwd!(on_frame_edited, on_memo_edited(text));
-    fwd!(on_frame_new_memo, on_memo_new_memo());
-    fwd!(on_frame_hide_memo, on_memo_hide_memo());
-    fwd!(on_frame_menu_chose, on_memo_menu_chose(what));
-    fwd!(on_frame_toggle_task, on_memo_toggle_task(line));
-    fwd!(on_frame_command, on_memo_command(cmd, anchor, cursor));
-    fwd!(on_frame_render_now, on_memo_render_now());
-    fwd!(on_frame_view_chosen, on_memo_view_chosen(rendered));
-    fwd!(on_frame_outside_choice, on_memo_outside_choice(theirs));
-    fwd!(on_frame_lock_answer, on_memo_lock_answer(what, p1, p2));
+    wire_frame_edits(ui, &weak);
     ui.on_frame_focus_changed({
         let weak = weak.clone();
         move |id, focused| {
@@ -145,98 +119,162 @@ fn wire_frames(app: &Shared, ui: &BoardWindow, frames: memo_ui::Frames) {
     });
 }
 
-pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
-    {
-        use crate::platform::native::Event;
-        let weak_ui = ui.as_weak();
-        let weak_app = Rc::downgrade(app);
-        crate::platform::native::on_event(ui.window(), move |_, ev| {
-            match *ev {
-                Event::Focused(true) => toast_follows(&weak_app, Some(id)),
-                // A press on the desktop or another window closes the
-                // pop-ups, the frames' too.
-                Event::Focused(false) => {
-                    if let Some(ui) = weak_ui.upgrade() {
-                        ui.invoke_close_popups();
-                    }
-                    if let Some(app) = weak_app.upgrade()
-                        && let Ok(a) = app.try_borrow()
-                        && let Some(bi) = a.bw(id)
-                    {
-                        for c in a.boards[bi].frames.model.iter() {
-                            if c.menu_open || c.ctx_open {
-                                MemoUi::Frame(memo_ui::Frame {
-                                    board: a.boards[bi].ui.clone_strong(),
-                                    frames: a.boards[bi].frames.clone(),
-                                    id: c.id,
-                                })
-                                .close_popups();
-                            }
-                        }
-                    }
-                }
-                // A right press on a frame's body: its glass menu (caught
-                // before the editor sees it, as a memo window's).
-                Event::RightPress(x, y) => {
-                    let Some(app) = weak_app.upgrade() else {
-                        return false;
-                    };
-                    let Ok(a) = app.try_borrow() else {
-                        return false;
-                    };
-                    let Some((ui, at)) = frame_at(&a, id, (x, y)) else {
-                        return false;
-                    };
-                    drop(a);
-                    return open_context_menu(&ui, (f64::from(at.0), f64::from(at.1)));
-                }
-                Event::RightRelease => {
-                    // Only when its press opened a frame's menu.
-                    let Some(app) = weak_app.upgrade() else {
-                        return false;
-                    };
-                    let Ok(a) = app.try_borrow() else {
-                        return false;
-                    };
-                    return a
-                        .bw(id)
-                        .is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
-                }
-                // Its menu does not stay behind; resized, its memos stay
-                // inside (after this event, outside any borrow of the app).
-                Event::Moved | Event::Resized => {
-                    let resized = matches!(*ev, Event::Resized);
-                    let weak_app = weak_app.clone();
-                    slint::Timer::single_shot(Duration::ZERO, move || {
-                        if let Some(app) = weak_app.upgrade() {
-                            if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
-                                close_menu(&app);
-                            }
-                            if resized {
-                                place_board_memos(&app);
-                            }
-                        }
-                    });
-                }
-                _ => {}
-            }
-            false
-        });
+/// A frame's memo callbacks that a memo window has too (`memo::wire`).
+fn wire_frame_edits(ui: &BoardWindow, weak: &Weak<RefCell<App>>) {
+    macro_rules! fwd {
+        ($on:ident, || $h:ident ()) => {
+            ui.$on({
+                let weak = weak.clone();
+                move |id| $h(&weak, id)
+            });
+        };
+        ($on:ident, |$($a:ident),+| $h:ident ($($e:expr),*)) => {
+            ui.$on({
+                let weak = weak.clone();
+                move |id $(, $a)*| $h(&weak, id $(, $e)*)
+            });
+        };
     }
+    fwd!(on_frame_alpha_chosen, |alpha| on_memo_alpha_chosen(alpha));
+    fwd!(on_frame_save_as, |name| on_memo_save_as(&name));
+    fwd!(on_frame_line_start, |line, cursor| on_memo_line_start(
+        line, cursor
+    ));
+    fwd!(on_frame_edit_here, |line, off| on_memo_edit_here(line, off));
+    fwd!(on_frame_source_offset, |line, off| on_memo_source_offset(
+        line, off
+    ));
+    fwd!(on_frame_row_geom, |k, y, h| on_memo_row_geom(k, y, h));
+    fwd!(on_frame_gutter, |kind, y| on_memo_gutter(&kind, y));
+    fwd!(on_frame_line_edited, |text| on_memo_line_edited(&text));
+    fwd!(on_frame_line_key, |key, anchor, cursor| on_memo_line_key(
+        &key, anchor, cursor
+    ));
+    fwd!(on_frame_undo_delete, || on_memo_undo_delete());
+    fwd!(on_frame_edited, |_text| on_memo_edited());
+    fwd!(on_frame_new_memo, || on_memo_new_memo());
+    fwd!(on_frame_hide_memo, || on_memo_hide_memo());
+    fwd!(on_frame_menu_chose, |what| on_memo_menu_chose(&what));
+    fwd!(on_frame_toggle_task, |line| on_memo_toggle_task(line));
+    fwd!(on_frame_command, |cmd, anchor, cursor| on_memo_command(
+        &cmd, anchor, cursor
+    ));
+    fwd!(on_frame_render_now, || on_memo_render_now());
+    fwd!(on_frame_view_chosen, |rendered| on_memo_view_chosen(
+        rendered
+    ));
+    fwd!(on_frame_outside_choice, |theirs| on_memo_outside_choice(
+        theirs
+    ));
+    fwd!(on_frame_lock_answer, |what, p1, p2| on_memo_lock_answer(
+        &what, &p1, &p2
+    ));
+}
+
+/// The window's own events: focus, right presses on a frame, moves.
+fn wire_events(app: &Shared, ui: &BoardWindow, id: i32) {
+    use crate::platform::native::Event;
+    let weak_ui = ui.as_weak();
+    let weak_app = Rc::downgrade(app);
+    crate::platform::native::on_event(ui.window(), move |_, ev| {
+        match *ev {
+            Event::Focused(true) => toast_follows(&weak_app, Some(id)),
+            // A press on the desktop or another window closes the
+            // pop-ups, the frames' too.
+            Event::Focused(false) => {
+                if let Some(ui) = weak_ui.upgrade() {
+                    ui.invoke_close_popups();
+                }
+                if let Some(app) = weak_app.upgrade()
+                    && let Ok(a) = app.try_borrow()
+                    && let Some(bi) = a.bw(id)
+                {
+                    for c in a.boards[bi].frames.model.iter() {
+                        if c.menu_open || c.ctx_open {
+                            MemoUi::Frame(memo_ui::Frame {
+                                board: a.boards[bi].ui.clone_strong(),
+                                frames: a.boards[bi].frames.clone(),
+                                id: c.id,
+                            })
+                            .close_popups();
+                        }
+                    }
+                }
+            }
+            // A right press on a frame's body: its glass menu (caught
+            // before the editor sees it, as a memo window's).
+            Event::RightPress(x, y) => {
+                let Some(app) = weak_app.upgrade() else {
+                    return false;
+                };
+                let Ok(a) = app.try_borrow() else {
+                    return false;
+                };
+                let Some((ui, at)) = frame_at(&a, id, (x, y)) else {
+                    return false;
+                };
+                drop(a);
+                return open_context_menu(&ui, (f64::from(at.0), f64::from(at.1)));
+            }
+            Event::RightRelease => {
+                // Only when its press opened a frame's menu.
+                let Some(app) = weak_app.upgrade() else {
+                    return false;
+                };
+                let Ok(a) = app.try_borrow() else {
+                    return false;
+                };
+                return a
+                    .bw(id)
+                    .is_some_and(|bi| a.boards[bi].frames.model.iter().any(|c| c.ctx_open));
+            }
+            // Its menu does not stay behind; resized, its memos stay
+            // inside (after this event, outside any borrow of the app).
+            Event::Moved | Event::Resized => {
+                let resized = matches!(*ev, Event::Resized);
+                let weak_app = weak_app.clone();
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(app) = weak_app.upgrade() {
+                        if app.borrow().menu_for.is_some_and(|(b, _)| b == id) {
+                            close_menu(&app);
+                        }
+                        if resized {
+                            place_board_memos(&app);
+                        }
+                    }
+                });
+            }
+            _ => {}
+        }
+        false
+    });
+}
+
+/// This board's window and folder now (renames keep the id).
+fn here(app: &Shared, id: i32) -> Option<(BoardWindow, String)> {
+    let a = app.borrow();
+    let i = a.bw(id)?;
+    Some((a.boards[i].ui.clone_strong(), a.boards[i].folder.clone()))
+}
+
+pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
+    wire_events(app, ui, id);
     let frames = app
         .borrow()
         .bw(id)
         .map(|i| app.borrow().boards[i].frames.clone())
         .unwrap_or_default();
-    wire_frames(app, ui, frames);
+    wire_frames(app, ui, &frames);
+    wire_answers(app, ui, id);
+    wire_look(app, ui, id);
+    wire_header(app, ui, id);
+    wire_moves(app, ui, id);
+}
+
+/// The board's lock, its area's menu, renaming and the dialogs.
+fn wire_answers(app: &Shared, ui: &BoardWindow, id: i32) {
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
-    // This board's window and folder now (renames keep the id).
-    let me = move |app: &Shared| -> Option<(BoardWindow, String)> {
-        let a = app.borrow();
-        let i = a.bw(id)?;
-        Some((a.boards[i].ui.clone_strong(), a.boards[i].folder.clone()))
-    };
     ui.on_board_lock_answer({
         let up = up.clone();
         move |what, p1, _| {
@@ -264,7 +302,8 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                 danger: true,
                 ..Default::default()
             };
-            let locked = me(&app).is_some_and(|(_, f)| app.borrow_mut().store.board_locked(&f));
+            let locked =
+                here(&app, id).is_some_and(|(_, f)| app.borrow_mut().store.board_locked(&f));
             let items = vec![
                 e("new-here", "New memo"),
                 sep(),
@@ -301,7 +340,7 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |y| {
             let Some(app) = up() else { return };
-            let Some((b, _)) = me(&app) else { return };
+            let Some((b, _)) = here(&app, id) else { return };
             // A click on the fading dialog or its shade after it was
             // answered says nothing.
             let cid = b.get_confirm_id().to_string();
@@ -312,12 +351,20 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             board_confirm(&app, id, &cid, y);
         }
     });
+}
+
+/// Its colour and opacity, the search and the toasts.
+fn wire_look(app: &Shared, ui: &BoardWindow, id: i32) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     // The board's colour (board.json `bg`, so it travels with the folder).
     ui.on_colour_chosen({
         let up = up.clone();
         move |i| {
             let Some(app) = up() else { return };
-            let Some((_, folder)) = me(&app) else { return };
+            let Some((_, folder)) = here(&app, id) else {
+                return;
+            };
             let Some(bg) = usize::try_from(i)
                 .ok()
                 .and_then(|k| glasslet_memo_core::TINTS.get(k))
@@ -337,7 +384,9 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |alpha| {
             let Some(app) = up() else { return };
-            let Some((_, folder)) = me(&app) else { return };
+            let Some((_, folder)) = here(&app, id) else {
+                return;
+            };
             let mut a = app.borrow_mut();
             a.prefs.boards.entry(folder).or_default().alpha = Some(f64::from(alpha));
             a.save_prefs();
@@ -390,11 +439,19 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             }
         }
     });
+}
+
+/// The title bar's buttons, the window's close and the menus' answers.
+fn wire_header(app: &Shared, ui: &BoardWindow, id: i32) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_header({
         let up = up.clone();
         move |what, x, y| {
             let Some(app) = up() else { return };
-            let Some((b, folder)) = me(&app) else { return };
+            let Some((b, folder)) = here(&app, id) else {
+                return;
+            };
             // Any header button closes an open menu; its own button again
             // only closes it.
             let was_hidden = menu_was(&app, id, "hidden");
@@ -447,7 +504,9 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         let up = up.clone();
         move |choice| {
             let Some(app) = up() else { return };
-            let Some((b, folder)) = me(&app) else { return };
+            let Some((b, folder)) = here(&app, id) else {
+                return;
+            };
             match choice.as_str() {
                 "new-here" => b.invoke_header("new".into(), 0.0, 0.0),
                 "show-hidden" => {
@@ -455,7 +514,7 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
                     for p in paths {
                         open_memo(&app, &p, false);
                     }
-                    app.borrow_mut().board_stale = true;
+                    app.borrow_mut().stale.board = true;
                     refresh_board(&app, id);
                 }
                 c if c.starts_with("show:") => {
@@ -471,6 +530,12 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
             }
         }
     });
+}
+
+/// Moving and sizing the window, and its keys.
+fn wire_moves(app: &Shared, ui: &BoardWindow, id: i32) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_move_by({
         let up = up.clone();
         move |dx, dy, first| {

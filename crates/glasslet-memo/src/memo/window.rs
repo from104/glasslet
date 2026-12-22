@@ -30,9 +30,9 @@ pub fn open_memo(app: &Shared, path: &str, focus: bool) {
         let mut a = app.borrow_mut();
         a.prefs.memos.entry(path.to_string()).or_default().state = WinState::Float;
         a.save_prefs();
-        a.list_stale = true;
+        a.stale.list = true;
         // Its board's count of hidden memos.
-        a.board_stale = true;
+        a.stale.board = true;
     }
     let folder = glasslet_memo_core::store::parent_of(path).to_string();
     // A board lays memo windows out on the desktop; a phone opens the memo
@@ -195,8 +195,8 @@ pub fn apply_on_top(w: &slint::Window, on: bool) {
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
     let ui = MemoWindow::new().ok()?;
     ui.set_mobile(platform::MOBILE);
-    ui_words(ui.global::<UiTxt>());
-    look_into(ui.global::<Look>());
+    ui_words(&ui.global::<UiTxt>());
+    look_into(&ui.global::<Look>());
     let id;
     {
         let mut a = app.borrow_mut();
@@ -212,7 +212,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         let tint = a.tint_of(&tint_name);
         ui.set_win_id(id);
         ui.set_locked(memo.locked);
-        ui.set_lock_bio(a.bio_on);
+        ui.set_lock_bio(a.bio.on);
         if sealed {
             ui.set_lock_heading(sealed_heading(&a, path));
         }
@@ -223,7 +223,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
             glasslet_memo_core::TINTS
                 .iter()
                 .position(|t| *t == tint_name)
-                .map_or(-1, |i| to_int::<i32>(i)),
+                .map_or(-1, to_int::<i32>),
         );
         ui.set_lines(view::md_lines(&text, tint.accent, 400));
         ui.set_tint(tint);

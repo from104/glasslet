@@ -93,7 +93,7 @@ pub fn trash_action(app: &Shared, action: &str, path: &str) {
                     .borrow_mut()
                     .toast(t("Could not restore the memo."), 1, ""),
             }
-            app.borrow_mut().list_stale = true;
+            app.borrow_mut().stale.list = true;
         }
         "purge" | "empty" => {
             let mut a = app.borrow_mut();

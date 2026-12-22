@@ -19,7 +19,7 @@ use crate::view;
 use glasslet_memo_core::i18n::{t, tf};
 use glasslet_memo_core::md;
 use glasslet_num::{to_index, to_int};
-use slint::{ComponentHandle, ModelRc, SharedString};
+use slint::{ComponentHandle, ModelRc};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -29,7 +29,7 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     wire_context_menu(ui);
     ui.on_edited({
         let weak = weak.clone();
-        move |text| on_memo_edited(&weak, id, text)
+        move |_text| on_memo_edited(&weak, id)
     });
     ui.on_move_by({
         let weak = weak.clone();
@@ -110,6 +110,11 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
             slint::CloseRequestResponse::KeepWindowShown
         }
     });
+    wire_edits(ui, &weak, id);
+}
+
+/// The memo's text, its menu and its questions.
+fn wire_edits(ui: &MemoWindow, weak: &Weak<RefCell<App>>, id: i32) {
     ui.on_focus_changed({
         let weak = weak.clone();
         move |focused| on_memo_focus_changed(&weak, id, focused)
@@ -120,7 +125,7 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_gutter({
         let weak = weak.clone();
-        move |kind, y| on_memo_gutter(&weak, id, kind, y)
+        move |kind, y| on_memo_gutter(&weak, id, &kind, y)
     });
     ui.on_line_start({
         let weak = weak.clone();
@@ -136,11 +141,11 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_line_edited({
         let weak = weak.clone();
-        move |text| on_memo_line_edited(&weak, id, text)
+        move |text| on_memo_line_edited(&weak, id, &text)
     });
     ui.on_line_key({
         let weak = weak.clone();
-        move |key, anchor, cursor| on_memo_line_key(&weak, id, key, anchor, cursor)
+        move |key, anchor, cursor| on_memo_line_key(&weak, id, &key, anchor, cursor)
     });
     ui.on_alpha_chosen({
         let weak = weak.clone();
@@ -148,7 +153,7 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_save_as({
         let weak = weak.clone();
-        move |name| on_memo_save_as(&weak, id, name)
+        move |name| on_memo_save_as(&weak, id, &name)
     });
     ui.on_view_chosen({
         let weak = weak.clone();
@@ -160,7 +165,7 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_menu_chose({
         let weak = weak.clone();
-        move |what| on_memo_menu_chose(&weak, id, what)
+        move |what| on_memo_menu_chose(&weak, id, &what)
     });
     ui.on_toggle_task({
         let weak = weak.clone();
@@ -174,7 +179,7 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_command({
         let weak = weak.clone();
-        move |cmd, anchor, cursor| on_memo_command(&weak, id, cmd, anchor, cursor)
+        move |cmd, anchor, cursor| on_memo_command(&weak, id, &cmd, anchor, cursor)
     });
     ui.on_undo_delete({
         let weak = weak.clone();
@@ -186,11 +191,11 @@ pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     });
     ui.on_lock_answer({
         let weak = weak.clone();
-        move |what, a, b| on_memo_lock_answer(&weak, id, what, a, b)
+        move |what, a, b| on_memo_lock_answer(&weak, id, &what, &a, &b)
     });
 }
 
-pub fn on_memo_edited(weak: &Weak<RefCell<App>>, id: i32, _text: SharedString) {
+pub fn on_memo_edited(weak: &Weak<RefCell<App>>, id: i32) {
     with_win(weak, id, |a, i| {
         a.wins[i].dirty = true;
         a.wins[i].edited_at = Instant::now();
@@ -248,7 +253,7 @@ pub fn on_memo_row_geom(weak: &Weak<RefCell<App>>, id: i32, k: i32, y: f32, h: f
     });
 }
 
-pub fn on_memo_gutter(weak: &Weak<RefCell<App>>, id: i32, kind: SharedString, y: f32) {
+pub fn on_memo_gutter(weak: &Weak<RefCell<App>>, id: i32, kind: &str, y: f32) {
     if let Some(app) = weak.upgrade() {
         if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
             let i = app.borrow().win(id);
@@ -262,7 +267,7 @@ pub fn on_memo_gutter(weak: &Weak<RefCell<App>>, id: i32, kind: SharedString, y:
                 );
             }
         }
-        gutter(&app, id, &kind, y);
+        gutter(&app, id, kind, y);
     }
 }
 
@@ -313,7 +318,7 @@ pub fn on_memo_source_offset(weak: &Weak<RefCell<App>>, id: i32, line: i32, off:
     to_int::<i32>(source_offset(&ui, line, off))
 }
 
-pub fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedString) {
+pub fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: &str) {
     let Some(app) = weak.upgrade() else { return };
     let i = app.borrow().win(id);
     let Some(i) = i else { return };
@@ -329,7 +334,7 @@ pub fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedStrin
         line_replace(&app, id, &ui, to_index(l), 1, &t, len);
         return;
     }
-    let src = md::replace_lines(&ui.get_source(), to_index(l), 1, &[text.as_str()]);
+    let src = md::replace_lines(&ui.get_source(), to_index(l), 1, &[text]);
     ui.set_source(src.into());
     let mut a = app.borrow_mut();
     a.wins[i].dirty = true;
@@ -339,7 +344,7 @@ pub fn on_memo_line_edited(weak: &Weak<RefCell<App>>, id: i32, text: SharedStrin
 pub fn on_memo_line_key(
     weak: &Weak<RefCell<App>>,
     id: i32,
-    key: SharedString,
+    key: &str,
     anchor: i32,
     cursor: i32,
 ) -> bool {
@@ -349,7 +354,7 @@ pub fn on_memo_line_key(
     live_key(
         &app,
         id,
-        &key,
+        key,
         to_int::<usize>(anchor.max(0)),
         to_int::<usize>(cursor.max(0)),
     )
@@ -363,7 +368,7 @@ pub fn on_memo_alpha_chosen(weak: &Weak<RefCell<App>>, id: i32, alpha: f32) {
     });
 }
 
-pub fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: SharedString) {
+pub fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: &str) {
     let Some(app) = weak.upgrade() else { return };
     let i = app.borrow().win(id);
     let Some(i) = i else { return };
@@ -376,7 +381,7 @@ pub fn on_memo_save_as(weak: &Weak<RefCell<App>>, id: i32, name: SharedString) {
     let r = app
         .borrow_mut()
         .store
-        .save_as(&path, &dir, &name, t("Untitled"));
+        .save_as(&path, &dir, name, t("Untitled"));
     if let Ok(f) = r {
         ui.set_notice_ok(true);
         ui.set_notice(tf("Saved as {}", &[&f.display().to_string()]).into());
@@ -413,9 +418,9 @@ pub fn on_memo_render_now(weak: &Weak<RefCell<App>>, id: i32) {
     });
 }
 
-pub fn on_memo_menu_chose(weak: &Weak<RefCell<App>>, id: i32, what: SharedString) {
+pub fn on_memo_menu_chose(weak: &Weak<RefCell<App>>, id: i32, what: &str) {
     if let Some(app) = weak.upgrade() {
-        memo_menu(&app, id, &what);
+        memo_menu(&app, id, what);
     }
 }
 
@@ -437,7 +442,7 @@ pub fn on_memo_toggle_task(weak: &Weak<RefCell<App>>, id: i32, line: i32) {
 pub fn on_memo_command(
     weak: &Weak<RefCell<App>>,
     id: i32,
-    cmd: SharedString,
+    cmd: &str,
     anchor: i32,
     cursor: i32,
 ) -> bool {
@@ -447,7 +452,7 @@ pub fn on_memo_command(
     memo_command(
         &app,
         id,
-        &cmd,
+        cmd,
         to_int::<usize>(anchor.max(0)),
         to_int::<usize>(cursor.max(0)),
     )
@@ -510,11 +515,11 @@ pub fn on_memo_outside_choice(weak: &Weak<RefCell<App>>, id: i32, theirs: bool) 
         let mut a = app.borrow_mut();
         a.wins[i].dirty = false;
         a.wins[i].held = false;
-        a.list_stale = true;
+        a.stale.list = true;
     } else {
         app.borrow_mut().wins[i].dirty = true;
         save_win_as(&app, i, true, false);
         // Its file was gone (deleted outside): the store knows it again.
-        app.borrow_mut().list_stale = true;
+        app.borrow_mut().stale.list = true;
     }
 }

@@ -1,5 +1,6 @@
 //! The list window's callbacks, keys and answers.
 
+use crate::ListWindow;
 use crate::app::{App, DOUBLE_PRESS, Shared};
 use crate::board::delete::{board_confirm, undo_board};
 use crate::board::{enter_board, leave_board, open_board, rename_board_folder};
@@ -183,6 +184,15 @@ pub fn wire_list(app: &Shared) {
             move || toast_follows(&weak, None)
         },
     );
+    wire_look(app, &ui);
+    wire_rows(app, &ui);
+    wire_header(app, &ui);
+    wire_answers(app, &ui);
+    wire_moves(app, &ui);
+}
+
+/// The glass bar and the search.
+fn wire_look(app: &Shared, ui: &ListWindow) {
     let weak = Rc::downgrade(app);
     let up = move || weak.upgrade();
     // The list's own colour and opacity (settings.json `list`), as a memo's.
@@ -221,42 +231,52 @@ pub fn wire_list(app: &Shared) {
             }
         }
     });
+}
+
+/// Fold or unfold a place's memos; kept for the next start. A double press
+/// on a board's name: the first press's fold is taken back and the board
+/// opens.
+fn fold(app: &Shared, f: &str) {
+    let double = {
+        let mut a = app.borrow_mut();
+        let now = std::time::Instant::now();
+        let double = !f.is_empty()
+            && a.last_fold
+                .as_ref()
+                .is_some_and(|(k, at)| k == f && now.duration_since(*at) < DOUBLE_PRESS);
+        a.last_fold = if double {
+            None
+        } else {
+            Some((f.to_string(), now))
+        };
+        double
+    };
+    {
+        let mut a = app.borrow_mut();
+        match a.prefs.list_folded.iter().position(|x| x == f) {
+            Some(i) => {
+                a.prefs.list_folded.remove(i);
+            }
+            None => a.prefs.list_folded.push(f.to_string()),
+        }
+        a.save_prefs();
+    }
+    refresh_list(app);
+    if double {
+        open_board(app, f, None);
+    }
+}
+
+/// The rows: open, fold, pick, their menu, and a phone's sub-list.
+fn wire_rows(app: &Shared, ui: &ListWindow) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_open({
         let up = up.clone();
         move |p| {
             if let Some(app) = up() {
                 if let Some(f) = p.strip_prefix("fold:") {
-                    // Fold or unfold a place's memos; kept for the next start.
-                    // A double press on a board's name: the first press's fold
-                    // is taken back and the board opens.
-                    let double = {
-                        let mut a = app.borrow_mut();
-                        let now = std::time::Instant::now();
-                        let double = !f.is_empty()
-                            && a.last_fold.as_ref().is_some_and(|(k, at)| {
-                                k == f && now.duration_since(*at) < DOUBLE_PRESS
-                            });
-                        a.last_fold = if double {
-                            None
-                        } else {
-                            Some((f.to_string(), now))
-                        };
-                        double
-                    };
-                    {
-                        let mut a = app.borrow_mut();
-                        match a.prefs.list_folded.iter().position(|x| x == f) {
-                            Some(i) => {
-                                a.prefs.list_folded.remove(i);
-                            }
-                            None => a.prefs.list_folded.push(f.to_string()),
-                        }
-                        a.save_prefs();
-                    }
-                    refresh_list(&app);
-                    if double {
-                        open_board(&app, f, None);
-                    }
+                    fold(&app, f);
                     return;
                 }
                 // Anything else between two presses: no double press.
@@ -305,6 +325,12 @@ pub fn wire_list(app: &Shared) {
             }
         }
     });
+}
+
+/// The title bar's buttons and the window's close.
+fn wire_header(app: &Shared, ui: &ListWindow) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_header({
         let up = up.clone();
         move |what, x, y| {
@@ -349,6 +375,12 @@ pub fn wire_list(app: &Shared) {
             slint::CloseRequestResponse::KeepWindowShown
         }
     });
+}
+
+/// The menus, the pages, the toasts and the dialogs.
+fn wire_answers(app: &Shared, ui: &ListWindow) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_popup_chose({
         let up = up.clone();
         move |id| {
@@ -414,6 +446,12 @@ pub fn wire_list(app: &Shared) {
             }
         }
     });
+}
+
+/// Moving and sizing the window, and its keys.
+fn wire_moves(app: &Shared, ui: &ListWindow) {
+    let weak = Rc::downgrade(app);
+    let up = move || weak.upgrade();
     ui.on_move_by({
         let up = up.clone();
         move |dx, dy, first| {

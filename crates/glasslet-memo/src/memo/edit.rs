@@ -32,26 +32,26 @@ pub fn gutter(app: &Shared, id: i32, kind: &str, y: f32) {
     let (ui, row) = {
         let a = app.borrow();
         let w = &a.wins[i];
-        let n = w.rows.len();
+        let count = w.rows.len();
         let row = w
             .rows
             .iter()
             .position(|(ry, rh)| y < ry + rh)
-            .unwrap_or(n.saturating_sub(1));
+            .unwrap_or(count.saturating_sub(1));
         (w.ui.clone_strong(), row)
     };
     if kind == "down" {
         app.borrow_mut().wins[i].gutter_from = row;
     }
     let from = app.borrow().wins[i].gutter_from;
-    let (a, b) = (from.min(row), from.max(row));
+    let (first, last) = (from.min(row), from.max(row));
     // Byte offsets of each line's start.
     let src = ui.get_source();
     let starts: Vec<usize> = std::iter::once(0)
         .chain(src.match_indices('\n').map(|(k, _)| k + 1))
         .collect();
-    let start = starts.get(a).copied().unwrap_or(src.len());
-    let end = starts.get(b + 1).copied().unwrap_or(src.len());
+    let start = starts.get(first).copied().unwrap_or(src.len());
+    let end = starts.get(last + 1).copied().unwrap_or(src.len());
     ui.invoke_focus_editor();
     // Dragging up keeps the cursor at the top, as a selection does.
     if row < from {

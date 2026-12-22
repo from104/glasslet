@@ -17,7 +17,7 @@ use glasslet_memo_core::search;
 use glasslet_memo_core::{WinState, md};
 use glasslet_num::to_int;
 use slint::ComponentHandle;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub fn show_list(app: &Shared, search: bool) {
     refresh_list(app);
@@ -51,210 +51,233 @@ pub fn show_list(app: &Shared, search: bool) {
     }
 }
 
-pub fn refresh_list(app: &Shared) {
-    let mut a = app.borrow_mut();
-    a.list_stale = false;
-    let query = a.list.get_query().to_string();
-    let mut items = Vec::new();
-    let mut paths = Vec::new();
-    let memos: Vec<(String, String, u64, bool, String)> = a
-        .store
+/// A memo as the list shows and searches it.
+struct Entry {
+    path: String,
+    /// Its text; of a locked memo its title and a word, never its text.
+    text: String,
+    modified: u64,
+    conflict: bool,
+    board: String,
+}
+
+fn entries(a: &App) -> Vec<Entry> {
+    a.store
         .memos
         .iter()
-        .map(|m| {
-            (
-                m.path.clone(),
-                // A locked memo: its title and a word, never its text.
-                if m.locked {
-                    let title = m.title();
-                    let title = if title.is_empty() {
-                        t("Locked memo").to_string()
-                    } else {
-                        title
-                    };
-                    format!("{title}\n{}", t("Locked"))
+        .map(|m| Entry {
+            path: m.path.clone(),
+            text: if m.locked {
+                let title = m.title();
+                let title = if title.is_empty() {
+                    t("Locked memo").to_string()
                 } else {
-                    m.text.clone()
-                },
-                m.modified,
-                m.conflict,
-                m.board().to_string(),
-            )
+                    title
+                };
+                format!("{title}\n{}", t("Locked"))
+            } else {
+                m.text.clone()
+            },
+            modified: m.modified,
+            conflict: m.conflict,
+            board: m.board().to_string(),
         })
-        .collect();
+        .collect()
+}
+
+/// Which memos show, in order, and where a search hit them.
+fn ordered(
+    a: &mut App,
+    memos: &[Entry],
+    query: &str,
+) -> (Vec<usize>, HashMap<String, search::Found>) {
     let mut found: HashMap<String, search::Found> = HashMap::new();
-    let mut order: Vec<usize> = (0..memos.len()).collect();
     if query.trim().is_empty() {
         // Grouped by board, the root's first, each newest first.
-        let boards = a.store.boards.clone();
+        let mut order: Vec<usize> = (0..memos.len()).collect();
+        let boards = &a.store.boards;
         order.sort_by_key(|&k| {
             (
                 boards
                     .iter()
-                    .position(|b| *b == memos[k].4)
+                    .position(|b| *b == memos[k].board)
                     .unwrap_or(usize::MAX),
                 k,
             )
         });
-    } else {
-        let mut hits = Vec::new();
-        for (k, (path, ..)) in memos.iter().enumerate() {
-            if let Some(f) = a
-                .prepared(path)
-                .and_then(|p| search::find_prepared(p, &query))
-            {
-                hits.push((k, f));
-            }
-        }
-        hits.sort_by(|x, y| y.1.score.cmp(&x.1.score).then(x.0.cmp(&y.0)));
-        order = hits.iter().map(|h| h.0).collect();
-        for (k, f) in hits {
-            found.insert(memos[k].0.clone(), f);
+        return (order, found);
+    }
+    let mut hits = Vec::new();
+    for (k, m) in memos.iter().enumerate() {
+        if let Some(f) = a
+            .prepared(&m.path)
+            .and_then(|p| search::find_prepared(p, query))
+        {
+            hits.push((k, f));
         }
     }
+    hits.sort_by(|x, y| y.1.score.cmp(&x.1.score).then(x.0.cmp(&y.0)));
+    let order = hits.iter().map(|h| h.0).collect();
+    for (k, f) in hits {
+        found.insert(memos[k].path.clone(), f);
+    }
+    (order, found)
+}
+
+/// The heading over a place's memos.
+fn heading(a: &App, memos: &[Entry], board: &str) -> ListItem {
+    // A phone has no desktop: its loose memos are just memos.
+    let name = if board.is_empty() {
+        t(if platform::MOBILE { "Memos" } else { "Desktop" }).to_string()
+    } else {
+        board.replace('/', " › ")
+    };
+    // A board's heading opens it (its path says which); `date`
+    // carries the place for folding.
+    let head = if board.is_empty() {
+        String::new()
+    } else {
+        format!("board:{board}")
+    };
+    // A phone's board row says how many memos are inside.
+    let name = if platform::MOBILE && !board.is_empty() {
+        format!(
+            "{} · {}",
+            name,
+            memos.iter().filter(|m| m.board == board).count()
+        )
+    } else {
+        name
+    };
+    ListItem {
+        kind: 1,
+        plain: name.to_uppercase().into(),
+        path: head.into(),
+        date: board.into(),
+        folded: a.prefs.list_folded.iter().any(|f| f == board),
+        ..Default::default()
+    }
+}
+
+/// A memo's row, its search hits marked.
+fn memo_row(a: &mut App, m: &Entry, found: Option<&search::Found>) -> ListItem {
+    let text = &m.text;
+    let ranges = found.map(|f| f.ranges.clone()).unwrap_or_default();
+    let (title_at, snippet_at) = view::excerpt(text, &ranges);
+    let fallback = t("Untitled");
+    let (plain, title) = if title_at.is_empty() {
+        (
+            fallback.to_string(),
+            slint::StyledText::from_plain_text(fallback),
+        )
+    } else {
+        let s = &text[title_at.clone()];
+        (
+            s.to_string(),
+            view::marked(s, &view::ranges_in(&ranges, &title_at)),
+        )
+    };
+    // A search shows the words as typed, with the hits; else the md signs go.
+    let snippet = if ranges.is_empty() {
+        slint::StyledText::from_plain_text(&md::plain(&text[snippet_at]))
+    } else {
+        view::marked(
+            &text[snippet_at.clone()],
+            &view::ranges_in(&ranges, &snippet_at),
+        )
+    };
+    // Shown in its place, or hidden (the heading says which place).
+    let hidden = a
+        .prefs
+        .memos
+        .get(&m.path)
+        .is_some_and(|p| p.state == WinState::Hidden);
+    let tint_name = a.card_tint(&m.path);
+    ListItem {
+        kind: 0,
+        path: m.path.clone().into(),
+        title,
+        plain: plain.into(),
+        snippet,
+        date: view::when(m.modified).into(),
+        tint: a.tint_of(&tint_name),
+        state: if hidden { 2 } else { 0 },
+        conflict: m.conflict,
+        locked: a.store.get(&m.path).is_some_and(|m| m.locked),
+        selected: a.selected.contains(&m.path),
+        folded: false,
+    }
+}
+
+/// Boards with no memos yet still show, each its own place.
+fn empty_boards(a: &App) -> Vec<ListItem> {
+    a.store
+        .boards
+        .iter()
+        .filter(|b| !b.is_empty() && !a.store.memos.iter().any(|m| m.board() == b.as_str()))
+        .map(|b| ListItem {
+            kind: 1,
+            plain: b.replace('/', " › ").to_uppercase().into(),
+            path: format!("board:{b}").into(),
+            date: b.into(),
+            folded: a.prefs.list_folded.contains(b),
+            ..Default::default()
+        })
+        .collect()
+}
+
+pub fn refresh_list(app: &Shared) {
+    let mut a = app.borrow_mut();
+    a.stale.list = false;
+    let query = a.list.get_query().to_string();
+    let searching = !query.trim().is_empty();
+    let mut items = Vec::new();
+    let mut paths = Vec::new();
+    let memos = entries(&a);
+    let (mut order, found) = ordered(&mut a, &memos, &query);
     // Picks of memos that are gone (deleted, moved) drop.
-    let alive: std::collections::HashSet<String> = memos.iter().map(|m| m.0.clone()).collect();
-    a.selected.retain(|p| alive.contains(p));
-    let grouped = query.trim().is_empty() && a.store.boards.len() > 1;
+    let alive: HashSet<&str> = memos.iter().map(|m| m.path.as_str()).collect();
+    a.selected.retain(|p| alive.contains(p.as_str()));
     // A phone: in a board, its memos only; on top, a board is one row to enter.
     let sub = a.list_board.clone();
     if let Some(b) = &sub {
-        order.retain(|&k| memos[k].4 == *b);
+        order.retain(|&k| memos[k].board == *b);
     }
-    let grouped = grouped && sub.is_none();
-    let mut last_board: Option<String> = None;
-    let fallback = t("Untitled").to_string();
+    let grouped = !searching && a.store.boards.len() > 1 && sub.is_none();
+    let mut last_board: Option<&str> = None;
     for k in order {
-        let (path, text, modified, conflict, board) = &memos[k];
-        if grouped && last_board.as_deref() != Some(board.as_str()) {
-            // A phone has no desktop: its loose memos are just memos.
-            let name = if board.is_empty() {
-                t(if platform::MOBILE { "Memos" } else { "Desktop" }).to_string()
-            } else {
-                board.replace('/', " › ")
-            };
-            // A board's heading opens it (its path says which); `date`
-            // carries the place for folding.
-            let head = if board.is_empty() {
-                String::new()
-            } else {
-                format!("board:{board}")
-            };
-            let folded = a.prefs.list_folded.contains(board);
-            // A phone's board row says how many memos are inside.
-            let name = if platform::MOBILE && !board.is_empty() {
-                format!(
-                    "{} · {}",
-                    name,
-                    memos.iter().filter(|m| m.4 == *board).count()
-                )
-            } else {
-                name
-            };
-            items.push(ListItem {
-                kind: 1,
-                plain: name.to_uppercase().into(),
-                path: head.into(),
-                date: board.clone().into(),
-                folded,
-                ..Default::default()
-            });
+        let m = &memos[k];
+        if grouped && last_board != Some(m.board.as_str()) {
+            items.push(heading(&a, &memos, &m.board));
             paths.push(String::new());
-            last_board = Some(board.clone());
+            last_board = Some(&m.board);
         }
         // A folded place shows its heading only (a phone's boards always:
         // their memos are a level down).
         if grouped
-            && (a.prefs.list_folded.contains(board) || (platform::MOBILE && !board.is_empty()))
+            && (a.prefs.list_folded.contains(&m.board) || (platform::MOBILE && !m.board.is_empty()))
         {
             continue;
         }
-        let ranges = found
-            .get(path)
-            .map(|f| f.ranges.clone())
-            .unwrap_or_default();
-        let (ts, ss) = view::excerpt(text, &ranges);
-        let title_plain = if ts.is_empty() {
-            fallback.clone()
-        } else {
-            text[ts.clone()].to_string()
-        };
-        let title = if ts.is_empty() {
-            slint::StyledText::from_plain_text(&fallback)
-        } else {
-            view::marked(&text[ts.clone()], &view::ranges_in(&ranges, &ts))
-        };
-        // A search shows the words as typed, with the hits; else the md signs go.
-        let snippet = if ranges.is_empty() {
-            slint::StyledText::from_plain_text(&md::plain(&text[ss.clone()]))
-        } else {
-            view::marked(&text[ss.clone()], &view::ranges_in(&ranges, &ss))
-        };
-        // Shown in its place, or hidden (the heading says which place).
-        let state = if a
-            .prefs
-            .memos
-            .get(path)
-            .is_some_and(|m| m.state == WinState::Hidden)
-        {
-            2
-        } else {
-            0
-        };
-        let tint_name = a.card_tint(path);
-        items.push(ListItem {
-            kind: 0,
-            path: path.clone().into(),
-            title,
-            plain: title_plain.into(),
-            snippet,
-            date: view::when(*modified).into(),
-            tint: a.tint_of(&tint_name),
-            state,
-            conflict: *conflict,
-            locked: a.store.get(path).is_some_and(|m| m.locked),
-            selected: a.selected.contains(path),
-            folded: false,
-        });
-        paths.push(path.clone());
+        items.push(memo_row(&mut a, m, found.get(&m.path)));
+        paths.push(m.path.clone());
     }
-    // Boards with no memos yet still show, each its own place.
     if grouped {
-        let empty: Vec<String> = a
-            .store
-            .boards
-            .iter()
-            .filter(|b| !b.is_empty() && !a.store.memos.iter().any(|m| m.board() == b.as_str()))
-            .cloned()
-            .collect();
-        for b in empty {
-            let folded = a.prefs.list_folded.contains(&b);
-            items.push(ListItem {
-                kind: 1,
-                plain: b.replace('/', " › ").to_uppercase().into(),
-                path: format!("board:{b}").into(),
-                date: b.clone().into(),
-                folded,
-                ..Default::default()
-            });
+        for b in empty_boards(&a) {
+            items.push(b);
             paths.push(String::new());
         }
     }
     // In a phone's board, its memos are the ones counted.
     let n = match &sub {
-        Some(b) => a
-            .store
-            .memos
-            .iter()
-            .filter(|m| m.board() == b.as_str())
-            .count(),
-        None => a.store.memos.len(),
+        Some(b) => memos.iter().filter(|m| m.board == *b).count(),
+        None => memos.len(),
     };
     a.list.set_count(
-        if query.trim().is_empty() {
-            n.to_string()
-        } else {
+        if searching {
             format!("{} / {n}", found.len())
+        } else {
+            n.to_string()
         }
         .into(),
     );
@@ -266,7 +289,7 @@ pub fn refresh_list(app: &Shared) {
     a.list_paths = paths;
     // Open memo windows that match glow; their basket lists follow the folders.
     for w in &a.wins {
-        w.ui.set_glow(!query.trim().is_empty() && found.contains_key(&w.path));
+        w.ui.set_glow(searching && found.contains_key(&w.path));
     }
     for i in 0..a.wins.len() {
         set_baskets(&a, i);
@@ -281,7 +304,7 @@ pub fn list_tint_into(a: &App) {
         glasslet_memo_core::TINTS
             .iter()
             .position(|t| *t == name)
-            .map_or(0, |i| to_int::<i32>(i)),
+            .map_or(0, to_int::<i32>),
     );
 }
 

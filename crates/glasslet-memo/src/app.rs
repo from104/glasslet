@@ -51,13 +51,48 @@ pub struct ToastEntry {
 /// Two presses this close are one double press (the list's board names).
 pub const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// What needs building again.
+#[derive(Default)]
+pub struct Stale {
+    /// The list (after saves, scans, renames).
+    pub list: bool,
+    pub board: bool,
+    /// Synced keys were taken into the prefs and the windows still show the
+    /// old ones.
+    pub prefs: bool,
+}
+
+/// Locked memos: when they shut, and what waits for a password.
+pub struct LockState {
+    /// Locked memos open in this run were last used then (auto-lock).
+    pub used: Instant,
+    /// A lock or unlock asked in a memo window that waits for the password:
+    /// (window id, true = lock).
+    pub ask: Option<(i32, bool)>,
+    /// The chooser's "New password" waits for one of the passwords first
+    /// (the new key joins the recovery key that an open v2 key tells).
+    pub new_after: bool,
+    /// The lock shuts as soon as no locked memo's text waits for a save.
+    pub due: bool,
+}
+
+/// The phone's own lock (MEMO-LOCK-DESIGN §9.5).
+pub struct Bio {
+    /// The phone keeps the keys behind it.
+    pub on: bool,
+    /// What its prompt is for now: ("open", window id) or ("save", 0).
+    pub wait: Option<(&'static str, i32)>,
+    pub timer: slint::Timer,
+}
+
 pub struct App {
     pub store: Store,
     pub prefs: Prefs,
     /// The short tips dialog in the list window (`glasslet_shell::tips`).
     pub tips: glasslet_shell::tips::Tips,
     pub prefs_file: Option<PathBuf>,
-    pub app_dir: Option<PathBuf>,
+    /// Its folder of settings and inbox (`<config>/memo`).
+    pub config_dir: Option<PathBuf>,
     /// Every glass tint (glasslet-ui Tints) and the seven a memo can take.
     pub tints: Vec<Tint>,
     pub memo_tints: ModelRc<Tint>,
@@ -107,9 +142,7 @@ pub struct App {
     /// What a pop-up menu is about (a memo's path, a board).
     pub popup_target: String,
     pub confirm_arg: String,
-    /// The list needs building again (after saves, scans, renames).
-    pub list_stale: bool,
-    pub board_stale: bool,
+    pub stale: Stale,
     /// A board's menu window (one at a time, made once): over the board's
     /// memo windows, which a menu drawn in the board would lie under.
     pub menu: Option<MenuWindow>,
@@ -122,30 +155,15 @@ pub struct App {
     pub menu_focused: bool,
     /// A test run (scratch folders): no autostart entry.
     pub scratch: bool,
-    /// Locked memos open in this run were last used then (auto-lock).
-    pub lock_used: Instant,
-    /// A lock or unlock asked in a memo window that waits for the password:
-    /// (window id, true = lock).
-    pub lock_ask: Option<(i32, bool)>,
-    /// The chooser's "New password" waits for one of the passwords first
-    /// (the new key joins the recovery key that an open v2 key tells).
-    pub lock_new_after: bool,
+    pub lock: LockState,
     /// What the list's password dialog is for: "change", or
     /// "lock:FOLDER", "unlock:FOLDER", "new:FOLDER" (a board).
     pub pw_for: String,
     /// Screen locks seen so far (MEMO-LOCK-DESIGN §9.4).
     pub screen_locks: u32,
-    /// The lock shuts as soon as no locked memo's text waits for a save.
-    pub lock_due: bool,
-    /// The phone keeps the keys behind its own lock (§9.5), and what its
-    /// prompt is for now: ("open", window id) or ("save", 0).
-    pub bio_on: bool,
-    pub bio_wait: Option<(&'static str, i32)>,
-    pub bio_timer: slint::Timer,
-    /// settings.json as this app last wrote or read it, and whether synced
-    /// keys were taken in and the windows still show the old ones.
+    pub bio: Bio,
+    /// settings.json as this app last wrote or read it.
     pub prefs_mtime: Option<std::time::SystemTime>,
-    pub prefs_ui: bool,
     /// Google Drive sync (MEMO-SYNC-DESIGN).
     pub sync: sync::Sync,
     /// Every app's settings and histories (SUITE-SYNC-DESIGN §6).
@@ -184,7 +202,7 @@ impl App {
         // Settings synced from another PC since our last write: take them in
         // first, so this write does not undo them (SUITE-SYNC-DESIGN §6).
         if self.absorb_prefs() {
-            self.prefs_ui = true;
+            self.stale.prefs = true;
         }
         if let Some(f) = &self.prefs_file {
             let _ = glasslet_memo_core::write_atomic(f, &self.prefs.to_json());
@@ -209,8 +227,8 @@ impl App {
                 self.toast(&msg, 1, "");
             }
         }
-        self.board_stale = true;
-        self.list_stale = true;
+        self.stale.board = true;
+        self.stale.list = true;
         for w in self.wins.iter().filter(|w| w.ui.get_locked()) {
             let src = w.ui.get_source();
             w.ui.set_memo_title(win_title(true, hide, &src).into());
@@ -280,7 +298,7 @@ impl App {
         }
         Some(match self.store.plain(path) {
             Ok(t) => {
-                self.lock_used = Instant::now();
+                self.lock.used = Instant::now();
                 (t, false)
             }
             Err(_) => (String::new(), true),

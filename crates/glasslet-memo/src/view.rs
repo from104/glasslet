@@ -4,6 +4,7 @@ use crate::{MdLine, Tint};
 use glasslet_memo_core::md::{self, Kind};
 use glasslet_num::{to_index, to_int};
 use slint::{ModelRc, SharedString, StyledText, VecModel};
+use std::fmt::Write as _;
 use std::ops::Range;
 
 /// Lines of a rendered memo. `max` caps how many (cards show the start).
@@ -149,10 +150,7 @@ pub fn marked_md(text: &str, ranges: &[Range<usize>]) -> String {
             continue;
         }
         esc(&mut out, &text[at..s]);
-        out.push_str(&format!(
-            "<font color=\"{}\">**",
-            crate::platform::look::mark()
-        ));
+        let _ = write!(out, "<font color=\"{}\">**", crate::platform::look::mark());
         esc(&mut out, &text[s..e]);
         out.push_str("**</font>");
         at = e;
@@ -317,12 +315,12 @@ mod tests {
 
     #[test]
     fn lines_never_fail() {
+        use slint::Model;
         let m = md_lines(
             "# 제목\n- [x] *끝*\n```\n<b>\n```\n| a | b |\n> 인용\n1) 하나\n***",
             slint::Color::from_rgb_u8(1, 2, 3),
             100,
         );
-        use slint::Model;
         assert_eq!(m.row_count(), 9);
         let t = md_lines(
             "| a | **b** |\n|---|:-:|\n| 1 | 2 |",

@@ -97,8 +97,8 @@ pub fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f
         let locked = a.store.get(&new).is_some_and(|m| m.locked);
         a.wins[i].ui.set_locked(locked);
         set_baskets(&a, i);
-        a.list_stale = true;
-        a.board_stale = true;
+        a.stale.list = true;
+        a.stale.board = true;
     }
     if folder.is_empty() {
         // Out of its board: a desktop memo where it stood, its pin over

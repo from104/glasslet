@@ -43,9 +43,9 @@ pub fn board_lock(app: &Shared, folder: &str, on: bool) {
     save_board_wins(app, folder);
     let r = {
         let mut a = app.borrow_mut();
-        a.lock_used = Instant::now();
-        a.list_stale = true;
-        a.board_stale = true;
+        a.lock.used = Instant::now();
+        a.stale.list = true;
+        a.stale.board = true;
         a.store.lock_board(folder, false)
     };
     board_wins_locked(app, folder);
@@ -67,9 +67,9 @@ pub fn board_lock_with(app: &Shared, folder: &str, key: [u8; 16]) {
     save_board_wins(app, folder);
     let r = {
         let mut a = app.borrow_mut();
-        a.lock_used = Instant::now();
-        a.list_stale = true;
-        a.board_stale = true;
+        a.lock.used = Instant::now();
+        a.stale.list = true;
+        a.stale.board = true;
         a.store.lock_board_with(folder, key)
     };
     board_wins_locked(app, folder);
@@ -155,7 +155,7 @@ fn board_open(app: &Shared, bid: i32, what: &str, secret: &str, back: i32) {
             a.store.open_board_by_recovery(&folder, secret)
         };
         if r.is_ok() {
-            a.lock_used = Instant::now();
+            a.lock.used = Instant::now();
         }
         r
     };

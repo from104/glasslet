@@ -124,7 +124,7 @@ pub fn on_pw_answer(app: &Shared, what: &str, p0: &str, p1: &str, p2: &str) {
 }
 
 /// The words for a lock error in the list's dialog.
-fn pw_error_text(e: &glasslet_memo_core::lock::LockError) -> &'static str {
+fn pw_error_text(e: glasslet_memo_core::lock::LockError) -> &'static str {
     use glasslet_memo_core::lock::LockError;
     match e {
         LockError::Wrong => "Wrong password.",
@@ -164,7 +164,7 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
             a.store.open_by_password(current).map(|k| Some(k.id))
         };
         if r.is_ok() {
-            a.lock_used = Instant::now();
+            a.lock.used = Instant::now();
         }
         r
     };
@@ -172,7 +172,7 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
         Ok(k) => k,
         Err(e) => {
             list.set_pw_busy(false);
-            list.set_pw_error(t(pw_error_text(&e)).into());
+            list.set_pw_error(t(pw_error_text(e)).into());
             return;
         }
     };
@@ -194,7 +194,7 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
                 }
                 board_lock_with(app, &folder, k.id);
             }
-            Err(e) => list.set_pw_error(t(pw_error_text(&e)).into()),
+            Err(e) => list.set_pw_error(t(pw_error_text(e)).into()),
         }
         return;
     }
@@ -207,7 +207,7 @@ fn pw_go(app: &Shared, current: &str, new: &str) {
             Err(e) => {
                 list.set_pw_error(
                     t(if matches!(e, LockError::NoRecovery) {
-                        pw_error_text(&e)
+                        pw_error_text(e)
                     } else {
                         "Could not change the password."
                     })

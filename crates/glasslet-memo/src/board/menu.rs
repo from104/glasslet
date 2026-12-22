@@ -5,7 +5,7 @@ use crate::look::{look_into, ui_words};
 use crate::memo::window::{bring_to_front, when_ready};
 use crate::platform;
 use crate::platform::drag;
-use crate::{Look, MenuEntry, MenuWindow, Motion, UiTxt};
+use crate::{BoardWindow, Look, MenuEntry, MenuWindow, Motion, UiTxt};
 use glasslet_memo_core::WinState;
 use glasslet_memo_core::i18n::t;
 use glasslet_num::to_int;
@@ -99,6 +99,117 @@ pub fn menu_was(app: &Shared, id: i32, kind: &str) -> bool {
         })
 }
 
+/// The menu window, made once.
+fn make_menu(app: &Shared) -> Option<MenuWindow> {
+    let m = MenuWindow::new().ok()?;
+    m.set_mobile(platform::MOBILE);
+    let weak = Rc::downgrade(app);
+    m.on_chose(move |choice| {
+        let weak = weak.clone();
+        // Out of the menu's own callback first.
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(app) = weak.upgrade() else { return };
+            let owner = app.borrow().menu_for;
+            close_menu(&app);
+            let board = owner.and_then(|(b, _)| {
+                app.borrow()
+                    .bw(b)
+                    .map(|i| app.borrow().boards[i].ui.clone_strong())
+            });
+            if let Some(b) = board {
+                b.invoke_popup_chose(choice);
+            }
+        });
+    });
+    let weak = Rc::downgrade(app);
+    m.on_dismiss(move || {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(app) = weak.upgrade() else { return };
+            let owner = app.borrow().menu_for;
+            close_menu(&app);
+            // The keys back to the board.
+            if let Some(b) = owner.and_then(|(b, _)| {
+                app.borrow()
+                    .bw(b)
+                    .map(|i| app.borrow().boards[i].ui.clone_strong())
+            }) {
+                bring_to_front(b.window());
+                b.invoke_focus_keys();
+            }
+        });
+    });
+    menu_events(app, &m);
+    app.borrow_mut().menu = Some(m.clone_strong());
+    Some(m)
+}
+
+/// The menu closes when another window takes the keys.
+fn menu_events(app: &Shared, m: &MenuWindow) {
+    use crate::platform::native::Event;
+    let weak = Rc::downgrade(app);
+    crate::platform::native::on_event(m.window(), move |_, ev| {
+        let Some(app) = weak.upgrade() else {
+            return false;
+        };
+        match *ev {
+            // Whether it had the keys is read now, at the event: a new
+            // window reports a loss before it gets them.
+            Event::Focused(true) => {
+                if let Ok(mut a) = app.try_borrow_mut()
+                    && a.menu_for.is_some()
+                {
+                    a.menu_focused = true;
+                }
+            }
+            // Another window took the keys: the menu closes.
+            Event::Focused(false) => {
+                let had = app
+                    .try_borrow_mut()
+                    .is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
+                if had {
+                    let weak = weak.clone();
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        let Some(app) = weak.upgrade() else { return };
+                        let owner = app.borrow().menu_for;
+                        if let Some((b, k)) = owner {
+                            app.borrow_mut().menu_shut = Some((Instant::now(), b, k));
+                            close_menu(&app);
+                        }
+                    });
+                }
+            }
+            _ => {}
+        }
+        false
+    });
+}
+
+/// Where the menu window goes on screen (physical) for `at` in the board,
+/// its height in logical px: on the screen, so a menu at the screen's right
+/// or bottom edge opens to the other side.
+fn menu_place(board: &BoardWindow, at: (f32, f32), height: f32, right: bool) -> Option<(i32, i32)> {
+    let (bx, by, _, _) = drag::outer_rect(board.window())?;
+    let k = crate::platform::native::scale_factor(board.window());
+    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
+    let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
+    if let Some((mx, my, mw, mh)) = drag::monitor_at(board.window(), x, y) {
+        let (w, hh) = (px(252.0), px(height));
+        if x + w > mx + to_int::<i32>(mw) {
+            x = if right {
+                mx + to_int::<i32>(mw) - w
+            } else {
+                x - w + px(32.0)
+            };
+        }
+        if y + hh > my + to_int::<i32>(mh) {
+            y = (my + to_int::<i32>(mh) - hh).max(my);
+        }
+        x = x.max(mx);
+    }
+    Some((x, y))
+}
+
 /// Open a board's menu at `at` (logical px in the board window: the menu
 /// window's top left) in its own window, kept above the board and taking
 /// the keys. `right`: placed by its right edge when the screen is short.
@@ -125,88 +236,11 @@ pub fn open_menu(
     let menu = if let Some(m) = made {
         m
     } else {
-        let Ok(m) = MenuWindow::new() else { return };
-        m.set_mobile(platform::MOBILE);
-        let weak = Rc::downgrade(app);
-        m.on_chose(move |choice| {
-            let weak = weak.clone();
-            // Out of the menu's own callback first.
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                let Some(app) = weak.upgrade() else { return };
-                let owner = app.borrow().menu_for;
-                close_menu(&app);
-                let board = owner.and_then(|(b, _)| {
-                    app.borrow()
-                        .bw(b)
-                        .map(|i| app.borrow().boards[i].ui.clone_strong())
-                });
-                if let Some(b) = board {
-                    b.invoke_popup_chose(choice);
-                }
-            });
-        });
-        let weak = Rc::downgrade(app);
-        m.on_dismiss(move || {
-            let weak = weak.clone();
-            slint::Timer::single_shot(Duration::ZERO, move || {
-                let Some(app) = weak.upgrade() else { return };
-                let owner = app.borrow().menu_for;
-                close_menu(&app);
-                // The keys back to the board.
-                if let Some(b) = owner.and_then(|(b, _)| {
-                    app.borrow()
-                        .bw(b)
-                        .map(|i| app.borrow().boards[i].ui.clone_strong())
-                }) {
-                    bring_to_front(b.window());
-                    b.invoke_focus_keys();
-                }
-            });
-        });
-        {
-            use crate::platform::native::Event;
-            let weak = Rc::downgrade(app);
-            crate::platform::native::on_event(m.window(), move |_, ev| {
-                let Some(app) = weak.upgrade() else {
-                    return false;
-                };
-                match *ev {
-                    // Whether it had the keys is read now, at the event: a new
-                    // window reports a loss before it gets them.
-                    Event::Focused(true) => {
-                        if let Ok(mut a) = app.try_borrow_mut()
-                            && a.menu_for.is_some()
-                        {
-                            a.menu_focused = true;
-                        }
-                    }
-                    // Another window took the keys: the menu closes.
-                    Event::Focused(false) => {
-                        let had = app
-                            .try_borrow_mut()
-                            .is_ok_and(|mut a| std::mem::take(&mut a.menu_focused));
-                        if had {
-                            let weak = weak.clone();
-                            slint::Timer::single_shot(Duration::ZERO, move || {
-                                let Some(app) = weak.upgrade() else { return };
-                                let owner = app.borrow().menu_for;
-                                if let Some((b, k)) = owner {
-                                    app.borrow_mut().menu_shut = Some((Instant::now(), b, k));
-                                    close_menu(&app);
-                                }
-                            });
-                        }
-                    }
-                    _ => {}
-                }
-                false
-            });
-        }
-        app.borrow_mut().menu = Some(m.clone_strong());
+        let Some(m) = make_menu(app) else { return };
         m
     };
-    ui_words(menu.global::<UiTxt>());
-    look_into(menu.global::<Look>());
+    ui_words(&menu.global::<UiTxt>());
+    look_into(&menu.global::<Look>());
     menu.set_tint(tint);
     menu.global::<Motion>().set_on(app.borrow().prefs.motion);
     // Its height: the entries (as PopupMenu draws them), at most 420 px
@@ -235,28 +269,9 @@ pub fn open_menu(
     }
     board.set_hidden_menu(kind == "hidden");
     board.set_menu_open(true);
-    let Some((bx, by, _, _)) = drag::outer_rect(board.window()) else {
+    let Some((x, y)) = menu_place(&board, at, h, right) else {
         return;
     };
-    let k = crate::platform::native::scale_factor(board.window());
-    let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
-    let (mut x, mut y) = (bx + px(at.0), by + px(at.1));
-    // On the screen: a menu at the screen's right or bottom edge opens
-    // to the other side.
-    if let Some((mx, my, mw, mh)) = drag::monitor_at(board.window(), x, y) {
-        let (w, hh) = (px(252.0), px(h));
-        if x + w > mx + to_int::<i32>(mw) {
-            x = if right {
-                mx + to_int::<i32>(mw) - w
-            } else {
-                x - w + px(32.0)
-            };
-        }
-        if y + hh > my + to_int::<i32>(mh) {
-            y = (my + to_int::<i32>(mh) - hh).max(my);
-        }
-        x = x.max(mx);
-    }
     // Created at its place (no flash elsewhere first).
     drag::place(menu.window(), x, y);
     let _ = menu.show();

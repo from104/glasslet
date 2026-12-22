@@ -100,6 +100,6 @@ pub fn delete_many(app: &Shared, paths: &[String]) {
         2,
         "undo",
     );
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
 }

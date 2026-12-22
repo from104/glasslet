@@ -40,8 +40,8 @@ pub fn lock_start(app: &Shared, id: i32, lock: bool) {
     }
     let first = {
         let mut a = app.borrow_mut();
-        a.lock_ask = Some((id, lock));
-        a.lock_new_after = false;
+        a.lock.ask = Some((id, lock));
+        a.lock.new_after = false;
         a.store.vault.keys().is_empty() && a.store.key_uses().is_empty()
     };
     ui.set_lock_error("".into());
@@ -130,7 +130,7 @@ fn lock_key_chosen(app: &Shared, id: i32, key: &str) {
             if has_v2 && !has_rec {
                 // The new key is sealed to the recovery key, which only an
                 // open v2 key tells: one of the passwords first.
-                app.borrow_mut().lock_new_after = true;
+                app.borrow_mut().lock.new_after = true;
                 ui.set_lock_ask(
                     t("Your password").into(),
                     t("A new password joins your recovery key: type one of your passwords first.")
@@ -168,7 +168,7 @@ fn lock_key_chosen(app: &Shared, id: i32, key: &str) {
                 ui.set_lock_keys(lock_choices(app));
                 return;
             }
-            let ask = app.borrow_mut().lock_ask.take();
+            let ask = app.borrow_mut().lock.ask.take();
             if let Some((wid, lock)) = ask {
                 lock_do(app, wid, lock);
             }
@@ -192,14 +192,14 @@ pub fn lock_do(app: &Shared, id: i32, lock: bool) {
     }
     let done = {
         let mut a = app.borrow_mut();
-        a.lock_used = Instant::now();
+        a.lock.used = Instant::now();
         let r = if lock {
             a.store.lock(&path)
         } else {
             a.store.unlock(&path)
         };
-        a.list_stale = true;
-        a.board_stale = true;
+        a.stale.list = true;
+        a.stale.board = true;
         r.is_ok()
     };
     if done {
@@ -230,13 +230,7 @@ pub fn lock_do(app: &Shared, id: i32, lock: bool) {
     }
 }
 
-pub fn on_memo_lock_answer(
-    weak: &Weak<RefCell<App>>,
-    id: i32,
-    what: SharedString,
-    p1: SharedString,
-    p2: SharedString,
-) {
+pub fn on_memo_lock_answer(weak: &Weak<RefCell<App>>, id: i32, what: &str, p1: &str, p2: &str) {
     let Some(app) = weak.upgrade() else { return };
     let Some(i) = app.borrow().win(id) else {
         return;
@@ -244,12 +238,12 @@ pub fn on_memo_lock_answer(
     let ui = app.borrow().wins[i].ui.clone_strong();
     ui.set_lock_error("".into());
     let set = what.strip_prefix("set:").map(str::to_string);
-    match what.as_str() {
+    match what {
         "cancel" => {
             let path = {
                 let mut a = app.borrow_mut();
-                a.lock_ask = None;
-                a.lock_new_after = false;
+                a.lock.ask = None;
+                a.lock.new_after = false;
                 a.wins[i].path.clone()
             };
             // A locked memo stays hidden while its key is shut.
@@ -339,7 +333,7 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: 
             (_, None) => a.store.open_by_recovery(secret).map(|_| None),
         };
         if r.is_ok() {
-            a.lock_used = Instant::now();
+            a.lock.used = Instant::now();
         }
         r
     };
@@ -362,9 +356,9 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: 
             return;
         }
     };
-    let new_after = std::mem::take(&mut app.borrow_mut().lock_new_after);
+    let new_after = std::mem::take(&mut app.borrow_mut().lock.new_after);
     // A lock asked for here: the password typed (or the new one) locks it.
-    let asking = app.borrow().lock_ask.is_some_and(|(w, l)| w == id && l);
+    let asking = app.borrow().lock.ask.is_some_and(|(w, l)| w == id && l);
     if let Some(k) = key
         && (what == "set" || (asking && !new_after))
     {
@@ -388,7 +382,7 @@ fn lock_open(app: &Shared, id: i32, what: &str, secret: &str, name: &str, back: 
         ui.set_recovery(r.as_str().into());
         ui.set_lock_stage(3);
     }
-    let ask = app.borrow_mut().lock_ask.take();
+    let ask = app.borrow_mut().lock.ask.take();
     if let Some((wid, lock)) = ask {
         lock_do(app, wid, lock);
     }
@@ -442,16 +436,16 @@ pub fn lock_if_idle(app: &Shared) {
     {
         let mut a = app.borrow_mut();
         if !a.store.vault.is_open() {
-            a.lock_due = false;
+            a.lock.due = false;
             return;
         }
-        if a.prefs.lock_after == 0 && !a.lock_due {
+        if a.prefs.lock_after == 0 && !a.lock.due {
             return;
         }
         // A recovery key on screen is in use.
         if a.wins.iter().any(|w| w.ui.get_lock_stage() == 3) || !a.list.get_pw_recovery().is_empty()
         {
-            a.lock_used = Instant::now();
+            a.lock.used = Instant::now();
             return;
         }
         // Typing in a locked memo counts as use.
@@ -462,12 +456,12 @@ pub fn lock_if_idle(app: &Shared) {
             .map(|w| w.edited_at)
             .max();
         if let Some(t) = typing
-            && t > a.lock_used
+            && t > a.lock.used
         {
-            a.lock_used = t;
+            a.lock.used = t;
         }
-        if !a.lock_due
-            && a.lock_used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock_after) * 60)
+        if !a.lock.due
+            && a.lock.used.elapsed() < Duration::from_secs(u64::from(a.prefs.lock_after) * 60)
         {
             return;
         }
@@ -486,9 +480,9 @@ pub fn lock_if_idle(app: &Shared) {
 fn shut_lock(app: &Shared) {
     let mut a = app.borrow_mut();
     a.store.vault.shut();
-    a.lock_due = false;
-    a.lock_ask = None;
-    a.lock_new_after = false;
+    a.lock.due = false;
+    a.lock.ask = None;
+    a.lock.new_after = false;
     for w in &a.wins {
         if !w.ui.get_locked() || w.ui.get_lock_stage() == 3 {
             continue;
@@ -502,9 +496,9 @@ fn shut_lock(app: &Shared) {
         w.ui.set_lock_can_cancel(false);
         w.ui.set_lock_stage(1);
     }
-    a.list_stale = true;
+    a.stale.list = true;
     // Password boards cover again.
-    a.board_stale = true;
+    a.stale.board = true;
 }
 
 /// A memo window's title: a locked memo's own only while titles are not
@@ -554,7 +548,7 @@ pub fn hide_locked_now(app: &Shared) -> bool {
     for i in dirty {
         save_win(app, i);
     }
-    app.borrow_mut().lock_due = true;
+    app.borrow_mut().lock.due = true;
     lock_if_idle(app);
     !app.borrow().store.vault.is_open()
 }
@@ -584,6 +578,6 @@ pub fn lock_strays(app: &Shared) {
             a.wins[i].ui.set_locked(true);
         }
     }
-    a.list_stale = true;
-    a.board_stale = true;
+    a.stale.list = true;
+    a.stale.board = true;
 }

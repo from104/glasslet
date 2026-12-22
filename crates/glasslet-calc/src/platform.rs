@@ -1,17 +1,22 @@
 //! What differs between the desktop and Android, in one place. The rest of
-//! main.rs is the same on both (the Android build compiles main.rs too:
+//! the app is the same on both (the Android build compiles main.rs too:
 //! mobile/calc, MOBILE-DESIGN §3).
-
-#[cfg(not(target_os = "android"))]
-pub use desktop::*;
 
 #[cfg(target_os = "android")]
 pub use android::*;
+#[cfg(not(target_os = "android"))]
+pub use desktop::*;
+
+/// The clipboard as text; the desktop and the phone each have their own.
+pub trait TextClipboard {
+    /// False when the text could not be copied.
+    fn set(&mut self, text: &str) -> bool;
+    fn get(&mut self) -> Option<String>;
+}
 
 #[cfg(not(target_os = "android"))]
 mod desktop {
-    pub use glasslet_shell::look;
-    pub use glasslet_shell::open_url;
+    pub use glasslet_shell::{look, open_url};
 
     /// A phone build: shown in the view as `mobile`.
     pub const MOBILE: bool = false;
@@ -27,13 +32,15 @@ mod desktop {
             }
             self.0.as_mut()
         }
+    }
 
-        pub fn set(&mut self, text: &str) -> bool {
+    impl super::TextClipboard for Clipboard {
+        fn set(&mut self, text: &str) -> bool {
             self.get_mut()
                 .is_some_and(|c| c.set_text(text.to_string()).is_ok())
         }
 
-        pub fn get(&mut self) -> Option<String> {
+        fn get(&mut self) -> Option<String> {
             self.get_mut()?.get_text().ok()
         }
     }
@@ -75,12 +82,12 @@ mod android {
     #[derive(Default)]
     pub struct Clipboard {}
 
-    impl Clipboard {
-        pub fn set(&mut self, text: &str) -> bool {
+    impl super::TextClipboard for Clipboard {
+        fn set(&mut self, text: &str) -> bool {
             java::set_clipboard(text)
         }
 
-        pub fn get(&mut self) -> Option<String> {
+        fn get(&mut self) -> Option<String> {
             java::clipboard()
         }
     }
@@ -96,7 +103,7 @@ mod android {
         java::haptic(strength);
     }
 
-    /// QCalc's phone build: the share sheet (save to Files, Drive, a chat…).
+    /// `QCalc`'s phone build: the share sheet (save to Files, Drive, a chat…).
     pub fn export(name: &str, text: &str) -> Result<Option<String>, ()> {
         if java::share_text(name, text) {
             Ok(None)

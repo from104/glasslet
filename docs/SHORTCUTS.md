@@ -7,7 +7,7 @@
 
 | 앱 | 원본 | 도움말 표 |
 |---|---|---|
-| Calc | `crates/glasslet-calc/src/main.rs` `key_id`, `glasslet-calc-core/src/keys.rs` (키패드), `ui/app.slint` | `APP_KEYS` (테스트 없음) |
+| Calc | `crates/glasslet-calc/src/keymap.rs` `key_id`, `glasslet-calc-core/src/keys.rs` (키패드), `ui/app.slint` | `APP_KEYS` (테스트 없음) |
 | Memo | `ui/memo.slint`, `ui/list.slint`, `ui/board.slint`, `ui/parts.slint` (줄 편집) | `main.rs` 도움말 문자열 (테스트 없음) |
 | Day | `ui/app.slint` `key-pressed`, `src/main.rs` `key` | `HELP_KEYS`, `help_keys_are_wired` 테스트가 코드와 대조 |
 | Todo | `ui/app.slint` `key-pressed`, `src/main.rs` `key` | `pages.rs` `KEYS` (도움말과 같은 표) |

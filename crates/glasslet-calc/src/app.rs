@@ -1,6 +1,7 @@
 //! The app's state, its pages and its calculator mode.
 
-use super::platform;
+use std::path::PathBuf;
+
 use glasslet_calc_core::currency::Rates;
 use glasslet_calc_core::format::Prefs;
 use glasslet_calc_core::formula::Input;
@@ -8,7 +9,28 @@ use glasslet_calc_core::i18n::t;
 use glasslet_calc_core::keys::{Mode, Shift};
 use glasslet_calc_core::{Calculator, Record, radix};
 use glasslet_num::{to_index, to_int};
-use std::path::PathBuf;
+
+use super::platform;
+use super::platform::TextClipboard;
+
+/// Deferred saves, for when `.lock` was briefly held by another process.
+#[derive(Default)]
+pub struct Unsaved {
+    /// Settings and history.
+    pub files: bool,
+    pub rates: bool,
+}
+
+/// What the view still has to do after an action.
+#[derive(Default)]
+pub struct After {
+    /// Move the keyboard into the picker after the next refresh.
+    pub focus_picker: bool,
+    /// Open the formula field after the next refresh (record → formula).
+    pub edit_formula: bool,
+    /// The language setting changed: refresh the view's text.
+    pub lang_changed: bool,
+}
 
 pub struct App {
     /// Settings and history over Google Drive (SUITE-SYNC-DESIGN §6).
@@ -22,9 +44,7 @@ pub struct App {
     /// Baseline prefs and records matching `saved`, for 3-way merge on concurrent CLI writes.
     pub saved_prefs: Prefs,
     pub saved_records: Vec<Record>,
-    /// Deferred save flags when `.lock` was briefly held by another process.
-    pub dirty: bool,
-    pub rates_dirty: bool,
+    pub unsaved: Unsaved,
     /// Last seen file mtimes (settings, history, rates) to detect CLI edits.
     pub mtimes: (
         Option<std::time::SystemTime>,
@@ -37,8 +57,7 @@ pub struct App {
     /// What the open picker chooses, and its search text.
     pub picker: Option<Pick>,
     pub pick_query: String,
-    /// Move the keyboard into the picker after the next refresh.
-    pub focus_picker: bool,
+    pub after: After,
     pub formula: Input,
     /// The page beside or instead of the calculator ("" = none).
     pub page: String,
@@ -54,17 +73,14 @@ pub struct App {
     pub shown: std::cell::RefCell<(Option<Mode>, String)>,
     /// Help sections that are open.
     pub doc_open: std::collections::HashSet<String>,
-    /// The language setting changed: refresh the view's text.
-    pub lang_changed: bool,
     /// Always-on-top as last given to the window.
+    #[cfg(not(target_os = "android"))]
     pub on_top_applied: Option<bool>,
     pub rates: Rates,
     /// A fetch is running.
     pub fetching: bool,
     /// A yes/no question to show (`QCalc` dialog): "clear", "import".
     pub confirm: Option<String>,
-    /// Open the formula field after the next refresh (record → formula).
-    pub edit_formula: bool,
     /// `QCalc`'s tips dialog, and the tip it shows.
     pub tips_open: bool,
     pub tip_index: usize,

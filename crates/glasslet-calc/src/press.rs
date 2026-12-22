@@ -1,37 +1,107 @@
 //! A pressed key id to its action.
 
-use super::AppWindow;
-use super::app::{App, Pick, mode_available};
-use super::docs::tips;
-use super::field::{copy_field, has_sub, paste_field, to_64};
-use super::rates::fetch_rates;
-use super::records::record_action;
-use super::settings::{look_next, sync_press};
-use super::toast::toast;
-use super::view::show_memory;
-use super::window::remember;
 use glasslet_calc_core::i18n::{t, tf};
 use glasslet_calc_core::keys::Mode;
-use glasslet_calc_core::{formula, keys, radix, units};
+use glasslet_calc_core::{Notice, formula, keys, radix, units};
 use glasslet_num::to_int;
-use slint::ComponentHandle;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 
-/// Keys the view handles itself. Returns the notice to show, if any.
-/// Errors are messages for the display.
-pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, String> {
-    let notice = match id {
-        "tint" => {
-            app.prefs.tint += 1;
-            None
+use super::app::{App, Pick, mode_available};
+use super::docs::tips;
+use super::field::{copy_field, field_text, has_sub, paste_field, to_64};
+use super::platform::TextClipboard;
+use super::rates::{fetch_rates, maybe_fetch};
+use super::records::record_action;
+use super::settings::{look_next, sync_press};
+use super::toast::{announce, toast};
+use super::view::{refresh, show_memory};
+use super::window::apply_window;
+#[cfg(not(target_os = "android"))]
+use super::window::remember;
+use super::{AppWindow, Tip};
+
+/// What a key did: the notice to show, if any (an empty one = the key was not
+/// used), or an error for the display.
+type Outcome = Result<Option<String>, String>;
+
+/// The key has no use here.
+const UNUSED: Outcome = Ok(Some(String::new()));
+
+/// Keys the view handles itself, then the calculator's. Returns the notice to
+/// show, if any. Errors are messages for the display.
+fn press(app: &mut App, ui: &AppWindow, id: &str) -> Outcome {
+    if let Some(other) = id.strip_prefix("long:") {
+        // QCalc handleLongPress: the other layer's key; an unlocked shift drops.
+        let was = app.shift;
+        let r = press(app, ui, other);
+        if was.on && !was.locked {
+            app.shift.on = false;
         }
+        return r;
+    }
+    if page_key(app, ui, id)
+        || tips_key(app, id)
+        || look_key(app, ui, id)
+        || format_key(app, id)
+        || record_key(app, ui, id)
+        || picker_key(app, id)
+        || convert_key(app, id)
+    {
+        return Ok(None);
+    }
+    match id {
+        "close-page" => {
+            // QCalc closeSubPage: wide keeps the history beside the keys.
+            if app.page.is_empty() || (ui.get_wide() && app.page == "record") {
+                return UNUSED;
+            }
+            app.close_page();
+            Ok(None)
+        }
+        "copy" | "copy-sub" | "copy-num" | "copy-num-sub" | "paste" | "paste-sub" => {
+            clipboard_key(app, id)
+        }
+        "disabled" => Ok(Some(t("Disabled button").into())),
+        p if p.starts_with("rec-") => record_action(app, ui, p),
+        "recs-copy" => copy_picked(app),
+        m if m.starts_with("mode:") => {
+            let Some(mode) = Mode::from_name(&m[5..]).filter(|m| mode_available(*m)) else {
+                return Ok(Some(t("Not ported yet").into()));
+            };
+            app.prefs.mode = mode;
+            app.apply_mode();
+            Ok(None)
+        }
+        "rates" => {
+            if !app.fetching {
+                fetch_rates(ui.as_weak());
+                app.fetching = true;
+            }
+            Ok(Some(t("Updating rates…").into()))
+        }
+        "radix-src" | "radix-tgt" | "radix-swap" | "word" | "radix-show" | "radix-affix" => {
+            radix_key(app, id)
+        }
+        "edit" => {
+            if app.mode() != Mode::Formula {
+                return UNUSED;
+            }
+            ui.invoke_edit_formula();
+            Ok(None)
+        }
+        _ => calc_key(app, ui, id),
+    }
+}
+
+/// The pages, the search and the window.
+fn page_key(app: &mut App, ui: &AppWindow, id: &str) -> bool {
+    match id {
         "history" => {
             if app.page == "record" {
                 app.close_page();
             } else {
                 app.open_page("record");
             }
-            None
         }
         p if p.starts_with("page:") => {
             let want = &p[5..];
@@ -42,7 +112,6 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 app.open_page(want);
             }
             app.page_query.clear();
-            None
         }
         p if p.starts_with("go:") => {
             // F1–F4: a second press closes the page (as its button).
@@ -53,24 +122,37 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 app.open_page(&want);
             }
             app.page_query.clear();
-            None
-        }
-        "close-page" => {
-            // QCalc closeSubPage: wide keeps the history beside the keys.
-            if app.page.is_empty() || (ui.get_wide() && app.page == "record") {
-                return Ok(Some(String::new()));
-            }
-            app.close_page();
-            None
         }
         // F5: the settings sync now (a no-op while it is off).
         "sync-now" => {
             sync_press(app, "sync-now");
-            None
         }
+        "quit" => {
+            #[cfg(not(target_os = "android"))]
+            remember(app, ui);
+            app.save();
+            let _ = ui.hide();
+        }
+        "search" => {
+            if !ui.get_wide() {
+                app.open_page("record");
+            }
+            ui.set_search_shown(true);
+            ui.invoke_focus_search();
+        }
+        "settings" => {
+            app.open_page("settings");
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The tips dialog.
+fn tips_key(app: &mut App, id: &str) -> bool {
+    match id {
         "tips" => {
             app.tips_open = true;
-            None
         }
         "tip-prev" | "tip-next" => {
             let n = tips().len().max(1);
@@ -79,27 +161,49 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
             } else {
                 (app.tip_index + n - 1) % n
             };
-            None
         }
         "tips-close" => {
             app.tips_open = false;
-            None
         }
         "tips-on-start" => {
             app.prefs.show_tips = !app.prefs.show_tips;
-            None
         }
-        "menu" => {
-            app.picker = Some(Pick::Menu);
-            app.pick_query.clear();
-            app.focus_picker = true;
-            None
+        _ => return false,
+    }
+    true
+}
+
+/// The glass and what the window shows of it.
+fn look_key(app: &mut App, ui: &AppWindow, id: &str) -> bool {
+    match id {
+        "tint" => {
+            app.prefs.tint += 1;
         }
+        "mem-show" => {
+            if app.calc.memory().is_some() {
+                show_memory(ui);
+            }
+        }
+        "look" => {
+            look_next();
+        }
+        "pin" => {
+            app.prefs.always_on_top = !app.prefs.always_on_top;
+            apply_window(app, ui);
+            // The pin in the glass bar shows the state (기현님: no toast).
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// How numbers and the records are written.
+fn format_key(app: &mut App, id: &str) -> bool {
+    match id {
         "toggle-grouping" => {
             let m = app.mode();
             let f = app.prefs.format_mut(m);
             f.use_grouping = !f.use_grouping;
-            None
         }
         "places-" | "places+" => {
             let m = app.mode();
@@ -109,61 +213,46 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
             } else {
                 (f.decimal_level - 1).max(-1)
             };
-            None
         }
         "toggle-added-label" => {
             app.prefs.show_added_label = !app.prefs.show_added_label;
-            None
         }
         "toggle-init" => {
             app.prefs.init_panel = !app.prefs.init_panel;
-            None
         }
         "toggle-per-mode" => {
             app.prefs.per_mode = !app.prefs.per_mode;
-            None
         }
-        "quit" => {
-            #[cfg(not(target_os = "android"))]
-            remember(app, ui);
-            app.save();
-            let _ = ui.hide();
-            None
+        "font-" => {
+            app.prefs.record_font_size = app.prefs.record_font_size.saturating_sub(1);
         }
-        "search" => {
-            if !ui.get_wide() {
-                app.open_page("record");
-            }
-            ui.set_search_shown(true);
-            ui.invoke_focus_search();
-            None
+        "font-cycle" => {
+            app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3;
         }
-        "copy" | "copy-sub" | "copy-num" | "copy-num-sub" => {
-            let sub = id.ends_with("-sub");
-            if sub && !has_sub(app.mode()) {
-                return Ok(Some(String::new()));
-            }
-            Some(copy_field(app, sub, id.starts_with("copy-num"))?)
+        "font+" => {
+            app.prefs.record_font_size = (app.prefs.record_font_size + 1).min(2);
         }
-        "paste" | "paste-sub" => {
-            let sub = id == "paste-sub";
-            if sub && !has_sub(app.mode()) {
-                return Ok(Some(String::new()));
-            }
-            Some(paste_field(app, sub)?)
+        "group-unit" => {
+            let mode = app.mode();
+            let f = app.prefs.format_mut(mode);
+            f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
         }
-        "disabled" => Some(t("Disabled button").into()),
-        p if p.starts_with("rec-") => return record_action(app, ui, p),
+        _ => return false,
+    }
+    true
+}
+
+/// The records: undo, and the picked ones.
+fn record_key(app: &mut App, ui: &AppWindow, id: &str) -> bool {
+    match id {
         p if p.starts_with("restore:") => {
             // One id, or several (a picked set), put back last first.
             for id in p[8..].split(',').rev().filter_map(|s| s.parse().ok()) {
                 app.calc.restore_deleted(id);
             }
-            None
         }
         "unclear" => {
             app.calc.undo_clear();
-            None
         }
         "recs-all" => {
             app.picked = ui
@@ -171,26 +260,9 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 .iter()
                 .map(|r| to_int::<u64>(r.id))
                 .collect();
-            None
         }
         "recs-none" => {
             app.picked.clear();
-            None
-        }
-        "recs-copy" => {
-            let text: Vec<String> = app
-                .calc
-                .records()
-                .iter()
-                .filter(|r| app.picked.contains(&r.id))
-                .map(|r| r.result.clone())
-                .collect();
-            if app.clipboard.set(&text.join("\n")) {
-                app.buzz(1);
-                Some(t("Copied to clipboard.").into())
-            } else {
-                return Err(t("Failed to copy to clipboard.").into());
-            }
         }
         "recs-del" => {
             let ids: Vec<u64> = std::mem::take(&mut app.picked).into_iter().collect();
@@ -203,60 +275,22 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 &tf("{} records deleted.", &[&ids.len().to_string()]),
                 &format!("restore:{}", list.join(",")),
             );
-            None
-        }
-        p if p.starts_with("long:") => {
-            // QCalc handleLongPress: the other layer's key; an unlocked shift drops.
-            let was = app.shift;
-            let r = press(app, ui, &p[5..]);
-            if was.on && !was.locked {
-                app.shift.on = false;
-            }
-            return r;
-        }
-        "mem-show" => {
-            if app.calc.memory().is_some() {
-                show_memory(ui);
-            }
-            None
         }
         "undo" => {
             app.calc.undo_delete();
-            None
         }
-        "font-" => {
-            app.prefs.record_font_size = app.prefs.record_font_size.saturating_sub(1);
-            None
-        }
-        "font-cycle" => {
-            app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3;
-            None
-        }
-        "font+" => {
-            app.prefs.record_font_size = (app.prefs.record_font_size + 1).min(2);
-            None
-        }
-        "group-unit" => {
-            let mode = app.mode();
-            let f = app.prefs.format_mut(mode);
-            f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
-            None
-        }
-        "mode-next" => {
-            app.step_mode(1);
-            None
-        }
-        "mode-prev" => {
-            app.step_mode(-1);
-            None
-        }
-        m if m.starts_with("mode:") => {
-            let Some(mode) = Mode::from_name(&m[5..]).filter(|m| mode_available(*m)) else {
-                return Ok(Some(t("Not ported yet").into()));
-            };
-            app.prefs.mode = mode;
-            app.apply_mode();
-            None
+        _ => return false,
+    }
+    true
+}
+
+/// The keys that open a picker.
+fn picker_key(app: &mut App, id: &str) -> bool {
+    match id {
+        "menu" => {
+            app.picker = Some(Pick::Menu);
+            app.pick_query.clear();
+            app.after.focus_picker = true;
         }
         "pick-cat" | "pick-src" | "pick-tgt" => {
             app.picker = Some(match id {
@@ -265,8 +299,7 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 _ => Pick::UnitTo,
             });
             app.pick_query.clear();
-            app.focus_picker = true;
-            None
+            app.after.focus_picker = true;
         }
         "cur-src" | "cur-tgt" => {
             app.picker = Some(if id == "cur-src" {
@@ -275,8 +308,26 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
                 Pick::CurTo
             });
             app.pick_query.clear();
-            app.focus_picker = true;
-            None
+            app.after.focus_picker = true;
+        }
+        "help" => {
+            app.picker = Some(Pick::Help);
+            app.pick_query.clear();
+            app.after.focus_picker = true;
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The mode, and the units and currencies to convert between.
+fn convert_key(app: &mut App, id: &str) -> bool {
+    match id {
+        "mode-next" => {
+            app.step_mode(1);
+        }
+        "mode-prev" => {
+            app.step_mode(-1);
         }
         "cur-swap" => {
             let v = {
@@ -290,20 +341,9 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
             if let Some(v) = v {
                 app.calc.load_number(&to_64(&v));
             }
-            None
         }
         "cur-symbol" => {
             app.prefs.currency.show_symbol = !app.prefs.currency.show_symbol;
-            None
-        }
-        "rates" => {
-            if app.fetching {
-                Some(t("Updating rates…").into())
-            } else {
-                fetch_rates(ui.as_weak());
-                app.fetching = true;
-                Some(t("Updating rates…").into())
-            }
         }
         "unit-swap" => {
             // QCalc: the converted value becomes the number (UnitPanel handleUnitSwap).
@@ -317,81 +357,88 @@ pub fn press(app: &mut App, ui: &AppWindow, id: &str) -> Result<Option<String>, 
             if let Some(v) = v {
                 app.calc.load_number(&to_64(&v));
             }
-            None
         }
         "unit-show" => {
             app.prefs.unit.show = !app.prefs.unit.show;
-            None
         }
-        "radix-src" | "radix-tgt" | "radix-swap" | "word" | "radix-show" | "radix-affix" => {
-            if app.mode() != Mode::Radix {
-                return Ok(Some(String::new()));
-            }
-            let r = &mut app.prefs.radix;
-            let next = |x: u32| {
-                radix::RADIXES[(radix::RADIXES.iter().position(|v| *v == x).unwrap_or(0) + 1) % 4]
-            };
-            match id {
-                "radix-src" => r.source = next(r.source),
-                "radix-tgt" => r.target = next(r.target),
-                "radix-swap" => std::mem::swap(&mut r.source, &mut r.target),
-                "word" => {
-                    let i = radix::WORD_SIZES
-                        .iter()
-                        .position(|v| *v == r.word_size)
-                        .unwrap_or(0);
-                    r.word_size = radix::WORD_SIZES[(i + 1) % radix::WORD_SIZES.len()];
-                }
-                "radix-show" => r.show = !r.show,
-                _ => r.prefix = !r.prefix,
-            }
-            app.apply_mode();
-            None
-        }
-        "look" => {
-            look_next();
-            None
-        }
-        "pin" => {
-            app.prefs.always_on_top = !app.prefs.always_on_top;
-            app.apply_window(ui);
-            // The pin in the glass bar shows the state (기현님: no toast).
-            None
-        }
-        "settings" => {
-            app.open_page("settings");
-            None
-        }
-        "help" => {
-            app.picker = Some(Pick::Help);
-            app.pick_query.clear();
-            app.focus_picker = true;
-            None
-        }
-        "edit" => {
-            if app.mode() != Mode::Formula {
-                return Ok(Some(String::new()));
-            }
-            ui.invoke_edit_formula();
-            None
-        }
-        _ if app.mode() == Mode::Formula && formula_key(app, ui, id)? => None,
-        _ => {
-            let mode = app.mode();
-            // QCalc: a key that is off (a digit the base lacks) only says so.
-            let def = keys::layout(mode, false)
+        _ => return false,
+    }
+    true
+}
+
+/// Copy or paste a field; the converted one only where there is one.
+fn clipboard_key(app: &mut App, id: &str) -> Outcome {
+    let sub = id.ends_with("-sub");
+    if sub && !has_sub(app.mode()) {
+        return UNUSED;
+    }
+    if id.starts_with("paste") {
+        paste_field(app, sub).map(Some)
+    } else {
+        copy_field(app, sub, id.starts_with("copy-num")).map(Some)
+    }
+}
+
+/// The picked records' results, one a line.
+fn copy_picked(app: &mut App) -> Outcome {
+    let text: Vec<String> = app
+        .calc
+        .records()
+        .iter()
+        .filter(|r| app.picked.contains(&r.id))
+        .map(|r| r.result.clone())
+        .collect();
+    if app.clipboard.set(&text.join("\n")) {
+        app.buzz(1);
+        Ok(Some(t("Copied to clipboard.").into()))
+    } else {
+        Err(t("Failed to copy to clipboard.").into())
+    }
+}
+
+/// The bases and the word size.
+fn radix_key(app: &mut App, id: &str) -> Outcome {
+    if app.mode() != Mode::Radix {
+        return UNUSED;
+    }
+    let r = &mut app.prefs.radix;
+    let next =
+        |x: u32| radix::RADIXES[(radix::RADIXES.iter().position(|v| *v == x).unwrap_or(0) + 1) % 4];
+    match id {
+        "radix-src" => r.source = next(r.source),
+        "radix-tgt" => r.target = next(r.target),
+        "radix-swap" => std::mem::swap(&mut r.source, &mut r.target),
+        "word" => {
+            let i = radix::WORD_SIZES
                 .iter()
-                .chain(keys::layout(mode, true))
-                .find(|d| d.id == id);
-            if def.is_some_and(|d| !keys::enabled(d, app.calc.radix())) {
-                return Ok(Some(t("Disabled button").into()));
-            }
-            let used = keys::press(&mut app.calc, &mut app.shift, mode, id)
-                .map_err(|e| t(&e.to_string()).to_string())?;
-            return Ok(if used { None } else { Some(String::new()) });
+                .position(|v| *v == r.word_size)
+                .unwrap_or(0);
+            r.word_size = radix::WORD_SIZES[(i + 1) % radix::WORD_SIZES.len()];
         }
-    };
-    Ok(notice)
+        "radix-show" => r.show = !r.show,
+        _ => r.prefix = !r.prefix,
+    }
+    app.apply_mode();
+    Ok(None)
+}
+
+/// The calculator's own keys.
+fn calc_key(app: &mut App, ui: &AppWindow, id: &str) -> Outcome {
+    if app.mode() == Mode::Formula && formula_key(app, ui, id)? {
+        return Ok(None);
+    }
+    let mode = app.mode();
+    // QCalc: a key that is off (a digit the base lacks) only says so.
+    let def = keys::layout(mode, false)
+        .iter()
+        .chain(keys::layout(mode, true))
+        .find(|d| d.id == id);
+    if def.is_some_and(|d| !keys::enabled(d, app.calc.radix())) {
+        return Ok(Some(t("Disabled button").into()));
+    }
+    let used = keys::press(&mut app.calc, &mut app.shift, mode, id)
+        .map_err(|e| t(&e.to_string()).to_string())?;
+    if used { Ok(None) } else { UNUSED }
 }
 
 /// Formula-mode keys; false when the key is not one (memory, shift…).
@@ -434,4 +481,84 @@ fn formula_error(e: &formula::FormulaError) -> String {
         F::UnknownSymbol(s) => tf("Unknown name: {}", &[s]),
         F::Calc(c) => t(&c.to_string()).into(),
     }
+}
+
+/// A key id from the pad, the keyboard, a menu or a toast: its action, what
+/// the memory and the tooltips say about it, then the view and the files.
+/// False when nothing used the key.
+pub fn run_key(a: &mut App, ui: &AppWindow, id: &str) -> bool {
+    ui.global::<Tip>().invoke_unhover("".into());
+    let before = a.shift;
+    let last_before = a.calc.records().first().map(|r| r.id);
+    let (used, err, mut notice) = match press(a, ui, id) {
+        Ok(Some(n)) if n.is_empty() => (false, None, None),
+        Ok(n) => (true, None, Some(n.unwrap_or_default())),
+        Err(e) => (true, Some(e), Some(String::new())),
+    };
+    if let Some(n) = a.calc.take_notice() {
+        notice = Some(match n {
+            Notice::BitReady => t("Made whole and positive for the bit operation").into(),
+            Notice::BitDone => t("Made whole and positive, then calculated").into(),
+        });
+    }
+    // QCalc: MS MR and M± show the memory for 3 s; MS MR MC say so.
+    let long = id.starts_with("long:");
+    let id = id.strip_prefix("long:").unwrap_or(id);
+    // QCalc displayActionTooltip: after a long press without the
+    // shift, or a shifted press when keys lack the added label.
+    if used
+        && (if long {
+            !before.on
+        } else {
+            before.on && !a.prefs.show_added_label
+        })
+    {
+        let mode = a.mode();
+        let place = keys::layout(mode, true).iter().position(|d| d.id == id);
+        if let Some(i) = place
+            .filter(|&i| keys::layout(mode, false)[i].id != id && !matches!(id, "shift" | "lock"))
+        {
+            a.act.set(Some(i));
+            a.act_seq.set(a.act_seq.get() + 1);
+        }
+    }
+    if err.is_none() && a.mode() != Mode::Formula {
+        let has = a.calc.memory().is_some();
+        if has && matches!(id, "ms" | "mr" | "madd" | "msub" | "mmul" | "mdiv") {
+            show_memory(ui);
+        }
+        let said = match id {
+            "ms" if has => "Saved to memory.",
+            "mr" if has => "Memory recalled.",
+            "mc" if !has => "Memory cleared.",
+            _ => "",
+        };
+        if !said.is_empty() {
+            notice = Some(t(said).into());
+        }
+    }
+    if used {
+        maybe_fetch(a, ui);
+        // QCalc announces a completed calculation to screen readers.
+        let calc = &a.calc;
+        let done = calc
+            .records()
+            .first()
+            .filter(|r| Some(r.id) != last_before)
+            .is_some_and(|r| calc.needs_reset() && calc.current_number() == r.result);
+        if done && err.is_none() {
+            announce(ui, &tf("Result: {}", &[&field_text(a, false)]));
+        }
+        refresh(ui, a, err.as_deref(), notice.as_deref());
+        if std::mem::take(&mut a.after.focus_picker) {
+            ui.invoke_open_picker();
+        }
+        if std::mem::take(&mut a.after.edit_formula) {
+            ui.invoke_edit_formula();
+        }
+        if a.save() {
+            refresh(ui, a, None, None);
+        }
+    }
+    used
 }

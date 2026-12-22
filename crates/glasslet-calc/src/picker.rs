@@ -1,14 +1,15 @@
 //! The picker: its lists, favourites and choices.
 
+use glasslet_calc_core::i18n::{t, tf};
+use glasslet_calc_core::keys::Mode;
+use glasslet_calc_core::{formula, keys, units};
+use glasslet_num::to_int;
+
 use super::PickItem;
 use super::app::{App, MODES, Pick};
 use super::keymap::{APP_KEYS, key_name};
 use super::settings::{setting, settings_rows};
 use super::words::{TINT_NAMES, cat_name, cur_name, unit_desc};
-use glasslet_calc_core::i18n::{t, tf};
-use glasslet_calc_core::keys::Mode;
-use glasslet_calc_core::{formula, keys, units};
-use glasslet_num::to_int;
 
 /// The picker's title, matching items and the current choice.
 pub fn picker_items(app: &App) -> (String, Vec<PickItem>, String) {
@@ -57,151 +58,167 @@ pub fn star(app: &mut App, id: &str) {
     }
 }
 
-fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
-    let q = app.pick_query.trim().to_lowercase();
-    let hit = |a: &str, b: &str| {
-        q.is_empty() || a.to_lowercase().contains(&q) || b.to_lowercase().contains(&q)
-    };
-    let item = |id: &str, label: &str, detail: &str| PickItem {
+/// A picker's search text.
+struct Search(String);
+
+impl Search {
+    /// Everything matches an empty search.
+    fn hit(&self, a: &str, b: &str) -> bool {
+        let q = self.0.as_str();
+        q.is_empty() || a.to_lowercase().contains(q) || b.to_lowercase().contains(q)
+    }
+}
+
+fn item(id: &str, label: &str, detail: &str) -> PickItem {
+    PickItem {
         id: id.into(),
         label: label.into(),
         detail: detail.into(),
         fav: -1,
-    };
+    }
+}
+
+fn picker_list(app: &App, pick: Pick) -> (String, Vec<PickItem>, String) {
+    let q = Search(app.pick_query.trim().to_lowercase());
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
-    match pick {
-        Pick::Help => (
-            t("Functions").into(),
-            formula::FUNCTIONS
-                .iter()
-                .map(|(n, _, _, d)| (format!("{n}("), t(d)))
-                .chain(
-                    formula::CONSTANTS
-                        .iter()
-                        .map(|(n, d)| (n.to_string(), t(d))),
-                )
-                .filter(|(n, d)| hit(n, d))
-                .map(|(n, d)| item(&n, &n, d))
-                .collect(),
-            String::new(),
+    let cp = &app.prefs.currency;
+    let (title, items, current) = match pick {
+        Pick::Help => ("Functions", function_items(&q), String::new()),
+        Pick::Menu => (
+            "Menu",
+            menu_items(&q),
+            format!("mode:{}", app.mode().name()),
         ),
-        Pick::Menu => {
-            let mut rows: Vec<PickItem> = MODES
-                .iter()
-                .map(|(m, l)| item(&format!("mode:{}", m.name()), t(l), ""))
-                .collect();
-            for (id, l) in [
-                ("page:record", "History"),
-                ("page:settings", "Settings"),
-                ("page:help", "Help"),
-                ("page:about", "About"),
-            ] {
-                rows.push(item(id, t(l), ""));
-            }
-            (
-                t("Menu").into(),
-                rows.into_iter().filter(|r| hit(&r.label, "")).collect(),
-                format!("mode:{}", app.mode().name()),
-            )
-        }
         Pick::Settings => (
-            t("Settings").into(),
+            "Settings",
             settings_rows(app)
                 .into_iter()
-                .filter(|(_, l, v)| hit(t(l), v))
+                .filter(|(_, l, v)| q.hit(t(l), v))
                 .map(|(id, l, v)| item(id, t(l), &v))
                 .collect(),
             String::new(),
         ),
-        Pick::Keys => {
-            let mut rows: Vec<(String, String)> = Vec::new();
-            for layer in [false, true] {
-                for k in keys::layout(app.mode(), layer) {
-                    let keys: Vec<&str> = k
-                        .keys
-                        .iter()
-                        .map(|x| key_name(x))
-                        .filter(|x| !x.is_empty())
-                        .collect();
-                    if !keys.is_empty() {
-                        rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
-                    }
-                }
-            }
-            for (k, what) in APP_KEYS {
-                rows.push(((*k).into(), t(what).into()));
-            }
-            (
-                t("Keyboard shortcuts").into(),
-                rows.iter()
-                    .filter(|(k, v)| hit(k, v))
-                    .enumerate()
-                    .map(|(i, (k, v))| item(&i.to_string(), k, v))
-                    .collect(),
-                String::new(),
-            )
-        }
+        Pick::Keys => ("Keyboard shortcuts", key_items(app, &q), String::new()),
         Pick::Tint => (
-            t("Tint").into(),
-            glasslet_calc_core::format::TINTS
-                .iter()
-                .enumerate()
-                .filter(|(_, n)| hit(n, ""))
-                .map(|(i, n)| item(&i.to_string(), n, t(TINT_NAMES[i])))
-                .collect(),
+            "Tint",
+            tint_items(&q),
             app.prefs
                 .tint
                 .rem_euclid(to_int::<i32>(glasslet_calc_core::format::TINTS.len()))
                 .to_string(),
         ),
-        Pick::CurFrom | Pick::CurTo => (
-            t(if pick == Pick::CurFrom { "From" } else { "To" }).into(),
-            app.rates
-                .available()
-                .filter(|c| hit(c.0, cur_name(c.0)) || hit(c.1, ""))
-                .map(|c| {
-                    item(
-                        c.0,
-                        c.0,
-                        &format!("{} {}", cur_name(c.0), if c.2 == c.0 { "" } else { c.2 }),
-                    )
-                })
-                .collect(),
-            if pick == Pick::CurFrom {
-                app.prefs.currency.source.clone()
-            } else {
-                app.prefs.currency.target.clone()
-            },
-        ),
-        Pick::Category => (
-            t("Category").into(),
-            units::CATEGORIES
+        Pick::CurFrom => ("From", currency_items(app, &q), cp.source.clone()),
+        Pick::CurTo => ("To", currency_items(app, &q), cp.target.clone()),
+        Pick::Category => ("Category", category_items(&q), up.category().id.into()),
+        Pick::UnitFrom => ("From", unit_items(app, &q), from.into()),
+        Pick::UnitTo => ("To", unit_items(app, &q), to.into()),
+    };
+    (t(title).into(), items, current)
+}
+
+/// The formula functions and constants.
+fn function_items(q: &Search) -> Vec<PickItem> {
+    formula::FUNCTIONS
+        .iter()
+        .map(|(n, _, _, d)| (format!("{n}("), t(d)))
+        .chain(
+            formula::CONSTANTS
                 .iter()
-                .filter(|c| hit(cat_name(c), c.id))
-                .map(|c| {
-                    item(
-                        c.id,
-                        cat_name(c),
-                        &tf("{} units", &[&c.units.len().to_string()]),
-                    )
-                })
-                .collect(),
-            up.category().id.into(),
-        ),
-        Pick::UnitFrom | Pick::UnitTo => (
-            t(if pick == Pick::UnitFrom { "From" } else { "To" }).into(),
-            {
-                let c = up.category();
-                c.units
-                    .iter()
-                    .filter(|u| hit(u.id, unit_desc(c, u)) || hit(u.desc, ""))
-                    .map(|u| item(u.id, u.id, unit_desc(c, u)))
-                    .collect()
-            },
-            if pick == Pick::UnitFrom { from } else { to }.into(),
-        ),
+                .map(|(n, d)| (n.to_string(), t(d))),
+        )
+        .filter(|(n, d)| q.hit(n, d))
+        .map(|(n, d)| item(&n, &n, d))
+        .collect()
+}
+
+/// The modes and the pages.
+fn menu_items(q: &Search) -> Vec<PickItem> {
+    let mut rows: Vec<PickItem> = MODES
+        .iter()
+        .map(|(m, l)| item(&format!("mode:{}", m.name()), t(l), ""))
+        .collect();
+    for (id, l) in [
+        ("page:record", "History"),
+        ("page:settings", "Settings"),
+        ("page:help", "Help"),
+        ("page:about", "About"),
+    ] {
+        rows.push(item(id, t(l), ""));
     }
+    rows.into_iter().filter(|r| q.hit(&r.label, "")).collect()
+}
+
+/// The keys of the current mode, then the app's own.
+fn key_items(app: &App, q: &Search) -> Vec<PickItem> {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    for layer in [false, true] {
+        for k in keys::layout(app.mode(), layer) {
+            let keys: Vec<&str> = k
+                .keys
+                .iter()
+                .map(|x| key_name(x))
+                .filter(|x| !x.is_empty())
+                .collect();
+            if !keys.is_empty() {
+                rows.push((keys.join(" "), format!("{} · {}", k.label, t(k.spoken))));
+            }
+        }
+    }
+    for (k, what) in APP_KEYS {
+        rows.push(((*k).into(), t(what).into()));
+    }
+    rows.iter()
+        .filter(|(k, v)| q.hit(k, v))
+        .enumerate()
+        .map(|(i, (k, v))| item(&i.to_string(), k, v))
+        .collect()
+}
+
+fn tint_items(q: &Search) -> Vec<PickItem> {
+    glasslet_calc_core::format::TINTS
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| q.hit(n, ""))
+        .map(|(i, n)| item(&i.to_string(), n, t(TINT_NAMES[i])))
+        .collect()
+}
+
+fn currency_items(app: &App, q: &Search) -> Vec<PickItem> {
+    app.rates
+        .available()
+        .filter(|c| q.hit(c.0, cur_name(c.0)) || q.hit(c.1, ""))
+        .map(|c| {
+            item(
+                c.0,
+                c.0,
+                &format!("{} {}", cur_name(c.0), if c.2 == c.0 { "" } else { c.2 }),
+            )
+        })
+        .collect()
+}
+
+fn category_items(q: &Search) -> Vec<PickItem> {
+    units::CATEGORIES
+        .iter()
+        .filter(|c| q.hit(cat_name(c), c.id))
+        .map(|c| {
+            item(
+                c.id,
+                cat_name(c),
+                &tf("{} units", &[&c.units.len().to_string()]),
+            )
+        })
+        .collect()
+}
+
+fn unit_items(app: &App, q: &Search) -> Vec<PickItem> {
+    let c = app.prefs.unit.category();
+    c.units
+        .iter()
+        .filter(|u| q.hit(u.id, unit_desc(c, u)) || q.hit(u.desc, ""))
+        .map(|u| item(u.id, u.id, unit_desc(c, u)))
+        .collect()
 }
 
 /// A picker choice; empty id = closed without choosing.

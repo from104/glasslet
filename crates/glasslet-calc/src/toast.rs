@@ -1,10 +1,11 @@
 //! The toasts and the screen reader's live region.
 
-use super::{AppWindow, Toast};
-use slint::Model;
-use slint::VecModel;
 use std::rc::Rc;
 use std::time::Duration;
+
+use slint::{Model, VecModel};
+
+use super::{AppWindow, Toast};
 
 thread_local! {
     /// The toasts on screen (QCalc's Notify at the top).

@@ -1,21 +1,22 @@
 //! Files: settings, history and rates on disk, import and export.
 
-use super::app::App;
-use super::field::CLIP_BAD;
-use super::platform;
-use super::toast::toast_for;
+use std::cell::RefCell;
+use std::path::Path;
+use std::time::Duration;
+
 use glasslet_calc_core::currency::Rates;
 use glasslet_calc_core::format::Prefs;
 use glasslet_calc_core::formula::Input;
-use glasslet_calc_core::i18n::t;
-use glasslet_calc_core::i18n::tf;
+use glasslet_calc_core::i18n::{t, tf};
 use glasslet_calc_core::keys::Shift;
 use glasslet_calc_core::{Calculator, history};
 use glasslet_shell::paths::{DirLock, app_config_dir, mtime, write_atomic};
 use glasslet_shell::time::now_ms;
-use std::cell::RefCell;
-use std::path::Path;
-use std::time::Duration;
+
+use super::app::{After, App, Unsaved};
+use super::field::CLIP_BAD;
+use super::platform;
+use super::toast::toast_for;
 
 const SETTINGS: &str = "settings.json";
 const RATES: &str = "rates.json";
@@ -66,14 +67,13 @@ impl App {
             saved: Default::default(),
             saved_prefs: Prefs::default(),
             saved_records: Vec::new(),
-            dirty: false,
-            rates_dirty: false,
+            unsaved: Unsaved::default(),
             mtimes: Default::default(),
             clipboard: platform::Clipboard::default(),
             dir: app_config_dir("calc", &[SETTINGS, HISTORY, RATES]),
             picker: None,
             pick_query: String::new(),
-            focus_picker: false,
+            after: After::default(),
             formula: Input::default(),
             page: String::new(),
             page_back: Vec::new(),
@@ -82,13 +82,12 @@ impl App {
             page_query: String::new(),
             doc_open: std::collections::HashSet::default(),
             shown: RefCell::default(),
-            lang_changed: false,
+            #[cfg(not(target_os = "android"))]
             on_top_applied: None,
             rates: Rates::default(),
             fetching: false,
             act: std::cell::Cell::default(),
             confirm: None,
-            edit_formula: false,
             tips_open: false,
             tip_index: 0,
             act_seq: std::cell::Cell::default(),
@@ -151,12 +150,12 @@ impl App {
 
         let pending_settings = self.prefs.to_json(None) != self.saved.0;
         let pending_history = history::to_csv(self.calc.records()) != self.saved.1;
-        if !pending_settings && !pending_history && !self.dirty && !self.rates_dirty {
+        if !pending_settings && !pending_history && !self.unsaved.files && !self.unsaved.rates {
             return false;
         }
 
         let Ok(Some(_lock)) = DirLock::try_acquire_for(&dir, Duration::from_millis(50)) else {
-            self.dirty = true;
+            self.unsaved.files = true;
             return false;
         };
 
@@ -211,7 +210,7 @@ impl App {
                     self.prefs = p;
                     self.calc.set_memory(self.prefs.memory.as_deref());
                     if self.prefs.language != lang {
-                        self.lang_changed = true;
+                        self.after.lang_changed = true;
                     }
                     self.apply_mode();
                     merged_external = true;
@@ -232,17 +231,17 @@ impl App {
         }
 
         // 3. Rates: flush deferred rate update under the same lock.
-        if self.rates_dirty {
+        if self.unsaved.rates {
             let rates_path = dir.join(RATES);
             if write_atomic(&rates_path, &self.rates.to_json()).is_ok() {
                 self.mtimes.2 = mtime(&rates_path);
-                self.rates_dirty = false;
+                self.unsaved.rates = false;
             } else {
                 all_ok = false;
             }
         }
 
-        self.dirty = !all_ok;
+        self.unsaved.files = !all_ok;
         merged_external
     }
 
@@ -303,7 +302,7 @@ impl App {
                 self.calc.set_memory(self.prefs.memory.as_deref());
                 // A tab, word size or language from another PC shows at once.
                 self.apply_mode();
-                self.lang_changed = true;
+                self.after.lang_changed = true;
                 self.saved.0 = text;
                 self.saved_prefs = self.prefs.clone();
                 changed = true;
@@ -345,7 +344,7 @@ impl App {
                 if let Some(rs) = records {
                     self.calc.load_records(rs);
                 }
-                self.lang_changed = true;
+                self.after.lang_changed = true;
                 Ok(t("Settings have been successfully imported.").into())
             }
             Err(_) => Err(t("Failed to import calculation records. The file may be corrupt or in the wrong format.").into()),

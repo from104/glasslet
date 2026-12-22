@@ -1,9 +1,10 @@
 //! The help and about pages and the tips.
 
-use super::app::App;
-use super::{AppWindow, DocRow, platform};
 use glasslet_calc_core::i18n;
 use glasslet_calc_core::i18n::t;
+
+use super::app::App;
+use super::{AppWindow, DocRow, platform};
 
 /// The help page, written for Glasslet after `QCalc`'s `HelpPage`.
 const HELP: [(&str, &str); 2] = [

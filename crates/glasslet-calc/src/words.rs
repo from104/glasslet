@@ -1,11 +1,11 @@
 //! The view's words and the names of units and currencies in the current language.
 
-use super::app::App;
-use super::{AppWindow, Txt, UiTxt};
 use glasslet_calc_core::i18n::t;
 use glasslet_calc_core::{currency, i18n, units};
-use slint::ComponentHandle;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use super::app::App;
+use super::{AppWindow, Txt, UiTxt};
 
 /// Apply the language setting: the core's tables, then the view's text.
 pub fn apply_lang(app: &App, ui: &AppWindow) {

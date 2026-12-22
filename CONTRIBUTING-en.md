@@ -26,7 +26,7 @@ Both tables are tab-separated text; keep the tabs. `{}` stands for a value and m
 
 ### Add a language
 1. Fill the language's column in `strings.tsv` (and check `names.tsv`).
-2. Add `help-<lang>.md` and `tips-<lang>.md`, and register them in `HELP` and `TIPS` in `crates/glasslet-calc/src/main.rs`.
+2. Add `help-<lang>.md` and `tips-<lang>.md`, and register them in `HELP` and `TIPS` in `crates/glasslet-calc/src/docs.rs`.
 3. Add the code to `OFFERED` in `main.rs` so Settings → Language lists it.
 4. Build and look at every page; some languages need more room.
 

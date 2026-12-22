@@ -1,14 +1,17 @@
 //! The history records: search marks, menus, picks and actions.
 
-use super::app::App;
-use super::field::{CLIP_BAD, to_64};
-use super::platform::look;
-use super::toast::{toast, toast_for};
-use super::{AppWindow, MenuEntry, platform};
+use std::fmt::Write as _;
+
 use glasslet_calc_core::i18n::{t, tf};
 use glasslet_calc_core::keys::Mode;
 use glasslet_calc_core::{RecordKind, radix, units};
 use glasslet_shell::time::datetime;
+
+use super::app::App;
+use super::field::{CLIP_BAD, to_64};
+use super::platform::{TextClipboard, look};
+use super::toast::{toast, toast_for};
+use super::{AppWindow, MenuEntry, platform};
 
 /// `text` as styled text with every match of `q` marked, ignoring case
 /// (`QCalc` `HighlightText`). Markdown characters are escaped.
@@ -49,7 +52,7 @@ fn marked_md(text: &str, q: &str) -> String {
     while !ql.is_empty() && i + ql.len() <= low.len() {
         if low[i..i + ql.len()] == ql[..] {
             esc(&mut out, &chars[from..i]);
-            out.push_str(&format!("<font color=\"{}\"><u>", look::mark()));
+            let _ = write!(out, "<font color=\"{}\"><u>", look::mark());
             esc(&mut out, &chars[i..i + ql.len()]);
             out.push_str("</u></font>");
             i += ql.len();
@@ -120,8 +123,8 @@ pub fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<St
             let v: glasslet_calc_core::BigDecimal =
                 r.result.parse().map_err(|_| t(CLIP_BAD).to_string())?;
             let back_v = if app.mode() == Mode::Unit {
-                let (a, b) = app.prefs.unit.pair();
-                units::convert(app.prefs.unit.category().id, b, a, &v).ok()
+                let (from, to) = app.prefs.unit.pair();
+                units::convert(app.prefs.unit.category().id, to, from, &v).ok()
             } else {
                 let c = &app.prefs.currency;
                 app.rates.convert(&v, &c.target, &c.source).ok()
@@ -135,7 +138,7 @@ pub fn record_action(app: &mut App, ui: &AppWindow, p: &str) -> Result<Option<St
         "formula" => {
             app.formula.expr = formula;
             back(app);
-            app.edit_formula = true;
+            app.after.edit_formula = true;
             Ok(None)
         }
         "del" => {

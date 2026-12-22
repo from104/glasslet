@@ -24,11 +24,8 @@ pub fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Op
     let cur = mode == Mode::Currency;
     let own = match (ctrl, alt, text) {
         (false, false, " ") if mode == Mode::Formula => "edit",
-        (_, false, "\u{f702}") => "mode-prev",
-        (_, false, "\u{f703}") => "mode-next",
-        (true, false, "\t") => "mode-next",
-        (true, false, "\u{f72c}") => "mode-prev",
-        (true, false, "\u{f72d}") => "mode-next",
+        (_, false, "\u{f702}") | (true, false, "\u{f72c}") => "mode-prev",
+        (_, false, "\u{f703}") | (true, false, "\t" | "\u{f72d}") => "mode-next",
         (false, false, "\\") if cur => "cur-swap",
         (false, false, "<") if cur => "cur-src",
         (false, false, ">") if cur => "cur-tgt",
@@ -47,9 +44,8 @@ pub fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Op
         (true, false, "\\") => "radix-affix",
         (false, false, "p") => "tint",
         (false, false, "y") => "page:record",
-        (false, false, "o") => "page:settings",
-        // The Suite's settings key (docs/SHORTCUTS.md).
-        (true, false, ",") => "page:settings",
+        // Ctrl+, is the Suite's settings key (docs/SHORTCUTS.md).
+        (false, false, "o") | (true, false, ",") => "page:settings",
         (false, false, ",") => "toggle-grouping",
         (false, false, "[") => "places-",
         (false, false, "]") => "places+",
@@ -68,14 +64,11 @@ pub fn key_id(text: &str, ctrl: bool, alt: bool, shift: Shift, mode: Mode) -> Op
         (false, true, "d" | "D") => "look",
         (false, true, "i") => "toggle-init",
         (false, true, "n") => "toggle-per-mode",
-        (true, false, "c") => "copy",
-        (true, false, "v") => "paste",
-        (false, true, "c" | "C") => "copy-sub",
-        (false, true, "v" | "V") => "paste-sub",
-        (true, false, "\u{f727}") => "copy",
-        (false, true, "\u{f727}") => "copy-sub",
+        (true, false, "c" | "\u{f727}") => "copy",
         // Shift+Insert (the view adds "S" for the shift).
-        (false, false, "\u{f727}S") => "paste",
+        (true, false, "v") | (false, false, "\u{f727}S") => "paste",
+        (false, true, "c" | "C" | "\u{f727}") => "copy-sub",
+        (false, true, "v" | "V") => "paste-sub",
         (true, false, "f" | "F") => "search",
         (true, false, "z" | "Z") => "undo",
         (true, false, "[") => "font-",
@@ -174,8 +167,9 @@ pub fn hint(k: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::key_id;
     use glasslet_calc_core::keys::{Mode, Shift};
+
+    use super::key_id;
 
     #[test]
     fn keyboard_map() {

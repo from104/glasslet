@@ -1,12 +1,13 @@
 //! Exchange rates from the network.
 
-use super::app::App;
-use super::{AppWindow, platform};
 use glasslet_calc_core::currency;
 use glasslet_calc_core::currency::Rates;
 use glasslet_calc_core::keys::Mode;
 use glasslet_shell::time::now_ms;
 use slint::ComponentHandle;
+
+use super::app::App;
+use super::{AppWindow, platform};
 
 fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
     agent.get(url).call().ok()?.body_mut().read_to_string().ok()
@@ -29,7 +30,7 @@ pub fn fetch_rates(weak: slint::Weak<AppWindow>) {
             .and_then(|t| currency::parse_fawazahmed0(&t));
         let rates = Rates::merge(fr, fa, now_ms());
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            ui.invoke_rates_fetched(rates.map(|r| r.to_json()).unwrap_or_default().into());
+            ui.invoke_rates_fetched(rates.map_or_else(String::new, |r| r.to_json()).into());
         });
     });
 }

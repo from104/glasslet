@@ -1,16 +1,17 @@
 //! The settings page and its changes.
 
-use super::app::{App, Pick};
-use super::platform::look;
-use super::toast::{toast, toast_for};
-use super::words::TINT_NAMES;
-use super::{SettingRow, platform};
 use glasslet_calc_core::format::Prefs;
 use glasslet_calc_core::i18n;
 use glasslet_calc_core::i18n::t;
 use glasslet_calc_core::keys::{Mode, Shift};
 use glasslet_num::{to_index, to_int};
 use slint::{ModelRc, SharedString, VecModel};
+
+use super::app::{App, Pick};
+use super::platform::look;
+use super::toast::{toast, toast_for};
+use super::words::TINT_NAMES;
+use super::{SettingRow, platform};
 
 /// The light-or-dark modes, as words (`glasslet_shell::look`).
 const LOOK_WORDS: [&str; 3] = [
@@ -49,182 +50,155 @@ fn lang_label(code: &str) -> String {
         .to_string()
 }
 
-/// One settings row for the view.
-#[allow(clippy::too_many_arguments)]
-fn row(
-    id: &str,
-    label: &str,
-    kind: i32,
-    on: bool,
-    value: &str,
-    options: &[&str],
-    index: i32,
-    enabled: bool,
-) -> SettingRow {
-    let opts: Vec<SharedString> = options.iter().map(|o| SharedString::from(t(o))).collect();
+/// One settings row for the view: enabled, with no value and no choices.
+fn row(id: &str, label: &str, kind: i32) -> SettingRow {
     SettingRow {
         id: id.into(),
         label: t(label).into(),
         kind,
+        on: false,
+        value: SharedString::new(),
+        options: ModelRc::new(VecModel::default()),
+        index: 0,
+        enabled: true,
+    }
+}
+
+/// A row that is on or off.
+fn on_off(id: &str, label: &str, on: bool) -> SettingRow {
+    SettingRow {
         on,
+        ..row(id, label, 1)
+    }
+}
+
+/// A row that shows its value and changes it when pressed.
+fn valued(id: &str, label: &str, value: &str) -> SettingRow {
+    SettingRow {
         value: value.into(),
+        ..row(id, label, 2)
+    }
+}
+
+/// A row of choices: a slider or segments (kind 3), or buttons (kind 4).
+fn choices(id: &str, label: &str, kind: i32, options: &[&str], index: i32) -> SettingRow {
+    let opts: Vec<SharedString> = options.iter().map(|o| SharedString::from(t(o))).collect();
+    SettingRow {
         options: ModelRc::new(VecModel::from(opts)),
         index,
-        enabled,
+        ..row(id, label, kind)
     }
+}
+
+/// The line between two groups.
+fn gap() -> SettingRow {
+    row("", "", 0)
 }
 
 /// The settings page, in `QCalc`'s order (SettingCard.vue).
 pub fn setting_rows(app: &App) -> Vec<SettingRow> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
-    let gap = || row("", "", 0, false, "", &[], 0, true);
     let mut v = vec![
-        row(
-            "init",
-            "Initialize panel at start (Alt+I)",
-            1,
-            p.init_panel,
-            "",
-            &[],
-            0,
-            true,
-        ),
+        on_off("init", "Initialize panel at start (Alt+I)", p.init_panel),
         gap(),
-        row(
+        on_off(
             "per-mode",
             "Apply number format per calculator (Alt+N)",
-            1,
             p.per_mode,
-            "",
-            &[],
-            0,
-            true,
         ),
-        row(
-            "grouping",
-            "Show digit grouping (,)",
-            1,
-            f.use_grouping,
-            "",
-            &[],
-            0,
-            true,
-        ),
-        row(
+        on_off("grouping", "Show digit grouping (,)", f.use_grouping),
+        choices(
             "group-unit",
             "Digit grouping unit (Alt+,)",
             3,
-            false,
-            "",
             &["3", "4"],
             i32::from(f.grouping_unit == 4),
-            true,
         ),
-        row(
+        choices(
             "places",
             "Decimal places ([,])",
             3,
-            false,
-            "",
             &["∞", "0", "2", "4", "6", "8", "16"],
             i32::from(f.decimal_level) + 1,
-            true,
         ),
         gap(),
-        row(
+        on_off(
             "added-label",
             "Show button added label (;)",
-            1,
             p.show_added_label,
-            "",
-            &[],
-            0,
-            true,
         ),
-        row(
-            "animations",
-            "Screen transitions",
-            1,
-            p.animations,
-            "",
-            &[],
-            0,
-            true,
-        ),
+        on_off("animations", "Screen transitions", p.animations),
         // Calc's own look, as Alt+D sets it (each app keeps its own).
-        row(
-            "look",
-            "Light or dark (Alt+D)",
-            2,
-            false,
-            t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]),
-            &[],
-            0,
-            true,
-        ),
+        valued("look", "Light or dark (Alt+D)", t(look_word())),
     ];
     // QCalc's phone app: a buzz on copy and paste, and the tint here (the
     // desktop has it in the glass bar).
     if platform::MOBILE {
-        let tint = TINT_NAMES[p.tint.rem_euclid(to_int::<i32>(TINT_NAMES.len())) as usize];
-        v.push(row("tint", "Tint", 2, false, t(tint), &[], 0, true));
-        v.push(row(
-            "haptics",
-            "Haptics mode",
-            1,
-            p.haptics,
-            "",
-            &[],
-            0,
-            true,
-        ));
+        let tint = TINT_NAMES[to_index(p.tint.rem_euclid(to_int::<i32>(TINT_NAMES.len())))];
+        v.push(valued("tint", "Tint", t(tint)));
+        v.push(on_off("haptics", "Haptics mode", p.haptics));
     }
-    match app.mode() {
-        Mode::Unit => v.push(row(
-            "show-unit",
-            "Show unit (Alt+\\)",
-            1,
-            p.unit.show,
-            "",
-            &[],
+    v.extend(mode_rows(app));
+    v.push(gap());
+    v.extend(language_rows(app));
+    v.extend([
+        gap(),
+        choices(
+            "manage",
+            "Settings management",
+            4,
+            &["Reset", "Export", "Import"],
             0,
-            true,
-        )),
-        Mode::Currency => v.push(row(
+        ),
+        row("keys", "Keyboard shortcuts", 6),
+    ]);
+    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8).
+    let (lang, now) = (i18n::lang(), glasslet_shell::time::now_ms());
+    let s = &app.settings_sync;
+    for r in s.head(lang, now, false).into_iter().chain(s.tail(lang)) {
+        v.push(SettingRow {
+            on: r.on,
+            value: r.value.as_str().into(),
+            ..row(&r.id, &r.label, r.kind_code())
+        });
+    }
+    v.push(gap());
+    v.push(SettingRow {
+        value: env!("CARGO_PKG_VERSION").into(),
+        ..row("", "Version", 5)
+    });
+    v
+}
+
+/// The rows only the current mode has.
+fn mode_rows(app: &App) -> Vec<SettingRow> {
+    let p = &app.prefs;
+    match app.mode() {
+        Mode::Unit => vec![on_off("show-unit", "Show unit (Alt+\\)", p.unit.show)],
+        Mode::Currency => vec![on_off(
             "show-symbol",
             "Show symbol (Alt+\\)",
-            1,
             p.currency.show_symbol,
-            "",
-            &[],
-            0,
-            true,
-        )),
-        Mode::Radix => {
-            v.push(row(
-                "show-radix",
-                "Show radix (Alt+\\)",
-                1,
-                p.radix.show,
-                "",
-                &[],
-                0,
-                true,
-            ));
-            v.push(row(
-                "radix-type",
-                "Radix display (Ctrl+Alt+\\)",
-                2,
-                false,
-                t(if p.radix.prefix { "Prefix" } else { "Suffix" }),
-                &[],
-                0,
-                p.radix.show,
-            ));
-        }
-        _ => {}
+        )],
+        Mode::Radix => vec![
+            on_off("show-radix", "Show radix (Alt+\\)", p.radix.show),
+            SettingRow {
+                enabled: p.radix.show,
+                ..valued(
+                    "radix-type",
+                    "Radix display (Ctrl+Alt+\\)",
+                    t(if p.radix.prefix { "Prefix" } else { "Suffix" }),
+                )
+            },
+        ],
+        _ => Vec::new(),
     }
+}
+
+/// The system's language or one of the app's own.
+fn language_rows(app: &App) -> [SettingRow; 2] {
+    let p = &app.prefs;
     let system = p.language == "system";
     let shown = if system {
         i18n::system_lang()
@@ -235,59 +209,18 @@ pub fn setting_rows(app: &App) -> Vec<SettingRow> {
         .iter()
         .find(|(c, _)| *c == shown)
         .map_or(shown, |l| l.1);
-    v.extend([
-        gap(),
-        row(
-            "system-lang",
-            "Use system language",
-            1,
-            system,
-            "",
-            &[],
-            0,
-            true,
-        ),
-        row("lang", "Language", 2, false, lang_name, &[], 0, !system),
-        gap(),
-        row(
-            "manage",
-            "Settings management",
-            4,
-            false,
-            "",
-            &["Reset", "Export", "Import"],
-            0,
-            true,
-        ),
-        row("keys", "Keyboard shortcuts", 6, false, "", &[], 0, true),
-    ]);
-    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8).
-    let (lang, now) = (i18n::lang(), glasslet_shell::time::now_ms());
-    let s = &app.settings_sync;
-    for r in s.head(lang, now, false).into_iter().chain(s.tail(lang)) {
-        v.push(row(
-            &r.id,
-            &r.label,
-            r.kind_code(),
-            r.on,
-            &r.value,
-            &[],
-            0,
-            true,
-        ));
-    }
-    v.push(gap());
-    v.push(row(
-        "",
-        "Version",
-        5,
-        false,
-        env!("CARGO_PKG_VERSION"),
-        &[],
-        0,
-        true,
-    ));
-    v
+    [
+        on_off("system-lang", "Use system language", system),
+        SettingRow {
+            enabled: !system,
+            ..valued("lang", "Language", lang_name)
+        },
+    ]
+}
+
+/// The light-or-dark mode in use, as a word.
+fn look_word() -> &'static str {
+    LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]
 }
 
 /// A row of the shared Google block pressed.
@@ -321,11 +254,7 @@ pub fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     vec![
         ("lang", "Language", lang_label(&p.language)),
         ("tint", "Tint", p.tint_name().to_string()),
-        (
-            "look",
-            "Light or dark",
-            t(LOOK_WORDS[to_int::<usize>(look::current().0.clamp(0, 2))]).into(),
-        ),
+        ("look", "Light or dark", t(look_word()).into()),
         ("per-mode", "Number format per mode", on(p.per_mode)),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         (
@@ -377,7 +306,6 @@ pub fn setting(app: &mut App, id: &str) -> Option<String> {
         sync_press(app, id);
         return None;
     }
-    let mode = app.mode();
     // Sliders and button groups send "id:index".
     let (id, index) = match id.split_once(':') {
         Some((a, b)) => (a, b.parse::<usize>().ok()),
@@ -393,82 +321,19 @@ pub fn setting(app: &mut App, id: &str) -> Option<String> {
         sync_press(app, id);
         return None;
     }
+    if format_setting(app, id, index) || language_setting(app, id) || toggle_setting(app, id) {
+        return None;
+    }
     match id {
-        "group-unit" if index.is_some() => {
-            app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 }
-        }
-        "places" if index.is_some() => {
-            app.prefs.format_mut(mode).decimal_level = to_int::<i8>(index.unwrap_or(0)) - 1;
-        }
-        "system-lang" => {
-            app.prefs.language = if app.prefs.language == "system" {
-                i18n::system_lang().into()
-            } else {
-                "system".into()
-            };
-            app.lang_changed = true;
-        }
-        "lang" if app.prefs.language != "system" => {
-            app.prefs.language = if app.prefs.language == "ko" {
-                "en".into()
-            } else {
-                "ko".into()
-            };
-            app.lang_changed = true;
-        }
-        "show-unit" => app.prefs.unit.show = !app.prefs.unit.show,
-        "show-symbol" => app.prefs.currency.show_symbol = !app.prefs.currency.show_symbol,
-        "show-radix" => app.prefs.radix.show = !app.prefs.radix.show,
-        "radix-type" => app.prefs.radix.prefix = !app.prefs.radix.prefix,
         "tint" => {
             app.picker = Some(Pick::Tint);
-            app.focus_picker = true;
+            app.after.focus_picker = true;
         }
         "keys" => {
             app.picker = Some(Pick::Keys);
-            app.focus_picker = true;
+            app.after.focus_picker = true;
         }
         "about" => app.open_page("about"),
-        "lang" => {
-            let i = OFFERED
-                .iter()
-                .position(|l| *l == app.prefs.language)
-                .unwrap_or(0);
-            app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
-            app.lang_changed = true;
-        }
-        "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
-        "grouping" => {
-            let f = app.prefs.format_mut(mode);
-            f.use_grouping = !f.use_grouping;
-        }
-        "group-unit" => {
-            let f = app.prefs.format_mut(mode);
-            f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
-        }
-        "places" => {
-            let f = app.prefs.format_mut(mode);
-            f.decimal_level = if f.decimal_level >= 5 {
-                -1
-            } else {
-                f.decimal_level + 1
-            };
-        }
-        "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
-        "animations" => app.prefs.animations = !app.prefs.animations,
-        "haptics" => app.prefs.haptics = !app.prefs.haptics,
-        "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
-        "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
-        "look" => look_next(),
-        "opacity" => {
-            use glasslet_calc_core::format::GLASS_OPACITY;
-            let i = GLASS_OPACITY
-                .iter()
-                .position(|o| *o == app.prefs.glass_opacity)
-                .unwrap_or(0);
-            app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
-        }
-        "init" => app.prefs.init_panel = !app.prefs.init_panel,
         "export" => {
             app.export_settings();
             return None;
@@ -499,7 +364,7 @@ pub fn setting(app: &mut App, id: &str) -> Option<String> {
                 window_pos,
                 ..Prefs::default()
             };
-            app.lang_changed = true;
+            app.after.lang_changed = true;
             app.shift = Shift::default();
             app.apply_mode();
             return Some(t("Settings have been successfully reset.").into());
@@ -507,6 +372,97 @@ pub fn setting(app: &mut App, id: &str) -> Option<String> {
         _ => {}
     }
     None
+}
+
+/// The number format of the current mode.
+fn format_setting(app: &mut App, id: &str, index: Option<usize>) -> bool {
+    let mode = app.mode();
+    match id {
+        "group-unit" if index.is_some() => {
+            app.prefs.format_mut(mode).grouping_unit = if index == Some(1) { 4 } else { 3 };
+        }
+        "places" if index.is_some() => {
+            app.prefs.format_mut(mode).decimal_level = to_int::<i8>(index.unwrap_or(0)) - 1;
+        }
+        "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
+        "grouping" => {
+            let f = app.prefs.format_mut(mode);
+            f.use_grouping = !f.use_grouping;
+        }
+        "group-unit" => {
+            let f = app.prefs.format_mut(mode);
+            f.grouping_unit = if f.grouping_unit == 3 { 4 } else { 3 };
+        }
+        "places" => {
+            let f = app.prefs.format_mut(mode);
+            f.decimal_level = if f.decimal_level >= 5 {
+                -1
+            } else {
+                f.decimal_level + 1
+            };
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The language, from the settings page or the picker.
+fn language_setting(app: &mut App, id: &str) -> bool {
+    match id {
+        "system-lang" => {
+            app.prefs.language = if app.prefs.language == "system" {
+                i18n::system_lang().into()
+            } else {
+                "system".into()
+            };
+            app.after.lang_changed = true;
+        }
+        "lang" if app.prefs.language != "system" => {
+            app.prefs.language = if app.prefs.language == "ko" {
+                "en".into()
+            } else {
+                "ko".into()
+            };
+            app.after.lang_changed = true;
+        }
+        "lang" => {
+            let i = OFFERED
+                .iter()
+                .position(|l| *l == app.prefs.language)
+                .unwrap_or(0);
+            app.prefs.language = OFFERED[(i + 1) % OFFERED.len()].into();
+            app.after.lang_changed = true;
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// What a press turns on or off, or steps to its next value.
+fn toggle_setting(app: &mut App, id: &str) -> bool {
+    match id {
+        "show-unit" => app.prefs.unit.show = !app.prefs.unit.show,
+        "show-symbol" => app.prefs.currency.show_symbol = !app.prefs.currency.show_symbol,
+        "show-radix" => app.prefs.radix.show = !app.prefs.radix.show,
+        "radix-type" => app.prefs.radix.prefix = !app.prefs.radix.prefix,
+        "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
+        "animations" => app.prefs.animations = !app.prefs.animations,
+        "haptics" => app.prefs.haptics = !app.prefs.haptics,
+        "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
+        "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "look" => look_next(),
+        "opacity" => {
+            use glasslet_calc_core::format::GLASS_OPACITY;
+            let i = GLASS_OPACITY
+                .iter()
+                .position(|o| *o == app.prefs.glass_opacity)
+                .unwrap_or(0);
+            app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
+        }
+        "init" => app.prefs.init_panel = !app.prefs.init_panel,
+        _ => return false,
+    }
+    true
 }
 
 #[cfg(test)]

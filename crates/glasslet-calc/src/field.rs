@@ -1,10 +1,12 @@
 //! The result field and the converted field: their text, menu, copy and paste.
 
-use super::MenuEntry;
-use super::app::App;
 use glasslet_calc_core::i18n::{t, tf};
 use glasslet_calc_core::keys::Mode;
 use glasslet_calc_core::{BinaryOp, RecordKind, currency, radix, units};
+
+use super::MenuEntry;
+use super::app::App;
+use super::platform::TextClipboard;
 
 /// "Clipboard has no number" (`QCalc` clipboardIsEmptyOrContainsDataThatCannotBePasted).
 pub const CLIP_BAD: &str = "The clipboard is empty or contains data that cannot be pasted.";
@@ -163,10 +165,13 @@ pub fn field_menu(app: &mut App, sub: bool) -> Vec<MenuEntry> {
     ]
 }
 
+/// A field's prefix, number and suffix.
+type Parts = (String, String, String);
+
 /// (prefix, number, suffix) of the result field (`sub` = the converted
 /// field): the number in `QCalc`'s digital font, the unit, symbol or base
 /// mark in the normal font beside it.
-pub fn field_parts(app: &App, sub: bool) -> (String, String, String) {
+pub fn field_parts(app: &App, sub: bool) -> Parts {
     let calc = &app.calc;
     let fmt = app.prefs.format_for(app.mode());
     let f = &fmt;
@@ -175,7 +180,6 @@ pub fn field_parts(app: &App, sub: bool) -> (String, String, String) {
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
     let cp = &app.prefs.currency;
-    type Parts = (String, String, String);
     let unit_parts = |n: String, u: &str| -> Parts {
         (
             String::new(),
@@ -242,13 +246,13 @@ pub fn sub_memory(app: &App) -> String {
                 return String::new();
             };
             let out = if app.mode() == Mode::Unit {
-                let (a, b) = app.prefs.unit.pair();
-                units::convert(app.prefs.unit.category().id, a, b, &v).ok()
+                let (from, to) = app.prefs.unit.pair();
+                units::convert(app.prefs.unit.category().id, from, to, &v).ok()
             } else {
                 let c = &app.prefs.currency;
                 app.rates.convert(&v, &c.source, &c.target).ok()
             };
-            out.map(|v| f.number(&v.to_string())).unwrap_or_default()
+            out.map_or_else(String::new, |v| f.number(&v.to_string()))
         }
         _ => String::new(),
     }
@@ -299,7 +303,7 @@ fn field_number(app: &App, sub: bool) -> String {
         );
     }
     if sub {
-        return sub_value(app).map(|v| to_64(&v)).unwrap_or_default();
+        return sub_value(app).map_or_else(String::new, |v| to_64(&v));
     }
     calc.current_number()
 }

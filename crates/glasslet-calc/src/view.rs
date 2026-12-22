@@ -1,5 +1,14 @@
 //! The engine's state to the view.
 
+use std::time::Duration;
+
+use glasslet_calc_core::i18n::{t, tf};
+use glasslet_calc_core::keys::Mode;
+use glasslet_calc_core::{currency, i18n, keys, radix};
+use glasslet_num::to_int;
+use glasslet_shell::time::datetime;
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
 use super::app::{App, MODES};
 use super::docs::{doc_rows, show_tips};
 use super::field::{field_label, field_parts, op_icon, sub_memory};
@@ -8,17 +17,8 @@ use super::picker::picker_items;
 use super::records::{marked, record_result};
 use super::settings::setting_rows;
 use super::toast::toast;
-use super::words::cur_name;
-use super::words::{cat_name, unit_desc};
+use super::words::{cat_name, cur_name, unit_desc};
 use super::{AppWindow, ConvButton, DocButton, FaceData, HistoryItem, KeyDef, ModeTab};
-use glasslet_calc_core::i18n::{t, tf};
-use glasslet_calc_core::keys::Mode;
-use glasslet_calc_core::{currency, i18n, keys, radix};
-use glasslet_num::to_int;
-use glasslet_shell::time::datetime;
-use slint::ComponentHandle;
-use slint::{ModelRc, SharedString, VecModel};
-use std::time::Duration;
 
 thread_local! {
     /// Hides the memory again 3 s after the result field showed it.
@@ -45,7 +45,7 @@ pub fn show_memory(ui: &AppWindow) {
 /// New rows for a list the user may be stepping through with the keys:
 /// same length, the rows change in place (the focused one stays); else a
 /// new model.
-fn keep_rows<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, new: Vec<T>) -> Option<ModelRc<T>> {
+fn keep_rows<T: Clone + PartialEq + 'static>(cur: &ModelRc<T>, new: Vec<T>) -> Option<ModelRc<T>> {
     use slint::Model;
     if cur.row_count() == new.len() && !new.is_empty() {
         for (i, r) in new.into_iter().enumerate() {
@@ -143,8 +143,53 @@ fn play_transitions(ui: &AppWindow, app: &App) {
     }
 }
 
-pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<String>) {
-    // Before the new mode shows, keep the old face for the swipe.
+/// Show the whole state, then what the last action has to say.
+pub fn refresh(ui: &AppWindow, app: &App, error: Option<&str>, notice: Option<&str>) {
+    let mode = app.mode();
+    keep_old_face(ui, app);
+    show_fields(ui, app);
+    ui.set_conv_bar(ModelRc::new(VecModel::from(match mode {
+        Mode::Radix => radix_bar(app),
+        Mode::Unit => unit_bar(app),
+        Mode::Currency => currency_bar(app),
+        _ => Vec::new(),
+    })));
+    let (title, items, current) = picker_items(app);
+    ui.set_picker_title(title.into());
+    ui.set_picker_items(ModelRc::new(VecModel::from(items)));
+    ui.set_picker_current(current.into());
+    ui.set_mode(mode.name().into());
+    let tabs: Vec<ModeTab> = MODES
+        .iter()
+        .map(|(m, l)| ModeTab {
+            id: m.name().into(),
+            label: t(l).into(),
+        })
+        .collect();
+    ui.set_modes(ModelRc::new(VecModel::from(tabs)));
+    ui.set_keys(ModelRc::new(VecModel::from(key_faces(app))));
+    show_page(ui, app);
+    show_look(ui, app);
+    play_transitions(ui, app);
+    show_state(ui, app);
+    show_history(ui, app);
+    if let Some(e) = error.filter(|e| !e.is_empty()) {
+        toast(1, e, "");
+    }
+    ui.set_formula_text(app.formula.expr.clone().into());
+    if mode == Mode::Formula && !app.formula.last.is_empty() {
+        ui.set_pending(app.formula.last.clone().into());
+    }
+    if let Some(n) = notice.filter(|n| !n.is_empty()) {
+        toast(0, n, "");
+    }
+    ui.set_field_label(field_label(app).into());
+    ui.set_op_icon(op_icon(app).into());
+    show_tips(ui, app);
+}
+
+/// Before the new mode shows, keep the old face for the swipe.
+fn keep_old_face(ui: &AppWindow, app: &App) {
     let old_mode = ui.get_mode();
     if app.prefs.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
         ui.set_ghost_face(FaceData {
@@ -164,133 +209,129 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
         ui.set_ghost_keys(ui.get_keys());
         ui.set_ghost_conv_bar(ui.get_conv_bar());
     }
-    let calc = &app.calc;
-    let mode = app.mode();
+}
+
+/// The result field and the converted one.
+fn show_fields(ui: &AppWindow, app: &App) {
+    let (prefix, number, suffix) = field_parts(app, false);
+    ui.set_display(number.into());
+    ui.set_display_prefix(prefix.into());
+    ui.set_display_suffix(suffix.into());
+    let (prefix, number, suffix) = field_parts(app, true);
+    ui.set_sub_display(number.into());
+    ui.set_sub_prefix(prefix.into());
+    ui.set_sub_suffix(suffix.into());
+}
+
+/// The bases and the word size between the fields.
+fn radix_bar(app: &App) -> Vec<ConvButton> {
     let rp = app.prefs.radix;
+    let label = |r: u32| radix::name(r).to_uppercase();
+    let ws = tf(
+        "{} bit",
+        &[&if rp.word_size == 0 {
+            "∞".to_string()
+        } else {
+            rp.word_size.to_string()
+        }],
+    );
+    vec![
+        select(
+            "radix-src",
+            t("Input"),
+            &label(rp.source),
+            &tf("Input base {}, change", &[&label(rp.source)]),
+        ),
+        conv("radix-swap", "⇄", t("Swap bases")),
+        select(
+            "radix-tgt",
+            t("Shown"),
+            &label(rp.target),
+            &tf("Shown base {}, change", &[&label(rp.target)]),
+        ),
+        select(
+            "word",
+            t("Word size"),
+            &ws,
+            &tf("Word size {}, change", &[&ws]),
+        ),
+    ]
+}
+
+/// The category and the units between the fields.
+fn unit_bar(app: &App) -> Vec<ConvButton> {
     let up = &app.prefs.unit;
     let (from, to) = up.pair();
+    let c = up.category();
+    let desc = |u: &str| c.unit(u).map_or("", |u| unit_desc(c, u));
+    vec![
+        select(
+            "pick-cat",
+            t("Category"),
+            cat_name(c),
+            &tf("Category {}, change", &[cat_name(c)]),
+        ),
+        select(
+            "pick-src",
+            desc(from),
+            from,
+            &tf("From {}, change", &[desc(from)]),
+        ),
+        conv("unit-swap", "⇄", t("Swap units")),
+        select("pick-tgt", desc(to), to, &tf("To {}, change", &[desc(to)])),
+    ]
+}
+
+/// The currencies and the age of the rates between the fields.
+fn currency_bar(app: &App) -> Vec<ConvButton> {
     let cp = &app.prefs.currency;
-    let ((pre, num, suf), (spre, snum, ssuf)) = (field_parts(app, false), field_parts(app, true));
-    ui.set_display(num.into());
-    ui.set_display_prefix(pre.into());
-    ui.set_display_suffix(suf.into());
-    ui.set_sub_display(snum.into());
-    ui.set_sub_prefix(spre.into());
-    ui.set_sub_suffix(ssuf.into());
-    let bar: Vec<ConvButton> = match mode {
-        Mode::Radix => {
-            let label = |r: u32| radix::name(r).to_uppercase();
-            let ws = tf(
-                "{} bit",
-                &[&if rp.word_size == 0 {
-                    "∞".to_string()
-                } else {
-                    rp.word_size.to_string()
-                }],
-            );
-            vec![
-                select(
-                    "radix-src",
-                    t("Input"),
-                    &label(rp.source),
-                    &tf("Input base {}, change", &[&label(rp.source)]),
-                ),
-                conv("radix-swap", "⇄", t("Swap bases")),
-                select(
-                    "radix-tgt",
-                    t("Shown"),
-                    &label(rp.target),
-                    &tf("Shown base {}, change", &[&label(rp.target)]),
-                ),
-                select(
-                    "word",
-                    t("Word size"),
-                    &ws,
-                    &tf("Word size {}, change", &[&ws]),
-                ),
-            ]
-        }
-        Mode::Unit => {
-            let c = up.category();
-            let desc = |u: &str| c.unit(u).map_or("", |u| unit_desc(c, u));
-            vec![
-                select(
-                    "pick-cat",
-                    t("Category"),
-                    cat_name(c),
-                    &tf("Category {}, change", &[cat_name(c)]),
-                ),
-                select(
-                    "pick-src",
-                    desc(from),
-                    from,
-                    &tf("From {}, change", &[desc(from)]),
-                ),
-                conv("unit-swap", "⇄", t("Swap units")),
-                select("pick-tgt", desc(to), to, &tf("To {}, change", &[desc(to)])),
-            ]
-        }
-        Mode::Currency => {
-            let name = cur_name;
-            let when = if app.fetching {
-                t("updating…").to_string()
-            } else if app.rates.fetched_at == 0 {
-                tf("rates {}", &[&currency::FALLBACK_DATE[..10]])
-            } else {
-                tf(
-                    "rates {}",
-                    &[&glasslet_shell::time::day(
-                        app.rates.fetched_at,
-                        i18n::lang(),
-                    )],
-                )
-            };
-            vec![
-                select(
-                    "cur-src",
-                    name(&cp.source),
-                    &cp.source,
-                    &tf("From {}, change", &[name(&cp.source)]),
-                ),
-                conv("cur-swap", "⇄", t("Swap currencies")),
-                select(
-                    "cur-tgt",
-                    name(&cp.target),
-                    &cp.target,
-                    &tf("To {}, change", &[name(&cp.target)]),
-                ),
-                conv(
-                    "rates",
-                    &when,
-                    &tf("Exchange rates from {}, update", &[&when]),
-                ),
-            ]
-        }
-        _ => Vec::new(),
+    let name = cur_name;
+    let when = if app.fetching {
+        t("updating…").to_string()
+    } else if app.rates.fetched_at == 0 {
+        tf("rates {}", &[&currency::FALLBACK_DATE[..10]])
+    } else {
+        tf(
+            "rates {}",
+            &[&glasslet_shell::time::day(
+                app.rates.fetched_at,
+                i18n::lang(),
+            )],
+        )
     };
-    ui.set_conv_bar(ModelRc::new(VecModel::from(bar)));
-    let (title, items, current) = picker_items(app);
-    ui.set_picker_title(title.into());
-    ui.set_picker_items(ModelRc::new(VecModel::from(items)));
-    ui.set_picker_current(current.into());
-    ui.set_mode(mode.name().into());
-    let tabs: Vec<ModeTab> = MODES
-        .iter()
-        .map(|(m, l)| ModeTab {
-            id: m.name().into(),
-            label: t(l).into(),
-        })
-        .collect();
-    ui.set_modes(ModelRc::new(VecModel::from(tabs)));
-    // QCalc's added label: with it, keys keep their main label and show
-    // the shift function small on top (bright while shifted); without it,
-    // the shift swaps the labels.
+    vec![
+        select(
+            "cur-src",
+            name(&cp.source),
+            &cp.source,
+            &tf("From {}, change", &[name(&cp.source)]),
+        ),
+        conv("cur-swap", "⇄", t("Swap currencies")),
+        select(
+            "cur-tgt",
+            name(&cp.target),
+            &cp.target,
+            &tf("To {}, change", &[name(&cp.target)]),
+        ),
+        conv(
+            "rates",
+            &when,
+            &tf("Exchange rates from {}, update", &[&when]),
+        ),
+    ]
+}
+
+/// The keypad's faces. `QCalc`'s added label: with it, keys keep their main
+/// label and show the shift function small on top (bright while shifted);
+/// without it, the shift swaps the labels.
+fn key_faces(app: &App) -> Vec<KeyDef> {
+    let calc = &app.calc;
+    let mode = app.mode();
     let added = app.prefs.show_added_label;
     let base = keys::layout(mode, false);
     let top = keys::layout(mode, true);
     let act = app.act.take();
-    let keys: Vec<KeyDef> = base
-        .iter()
+    base.iter()
         .zip(top)
         .enumerate()
         .map(|(i, (b, s))| {
@@ -323,8 +364,11 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
                 act: if act == Some(i) { app.act_seq.get() } else { 0 },
             }
         })
-        .collect();
-    ui.set_keys(ModelRc::new(VecModel::from(keys)));
+        .collect()
+}
+
+/// The page beside or instead of the calculator.
+fn show_page(ui: &AppWindow, app: &App) {
     let page = app.page.as_str();
     // A pop-up belongs to the page it opened on.
     if ui.get_page() != page {
@@ -341,10 +385,8 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
         })
         .into(),
     );
-    let q = app.page_query.trim().to_lowercase();
-    let _ = q;
     if let Some(m) = keep_rows(
-        ui.get_setting_rows(),
+        &ui.get_setting_rows(),
         if shown == "settings" {
             setting_rows(app)
         } else {
@@ -369,17 +411,24 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
         })
         .collect();
     ui.set_doc_buttons(ModelRc::new(VecModel::from(buttons)));
+}
+
+/// The glass and its motion.
+fn show_look(ui: &AppWindow, app: &App) {
     ui.set_on_top(app.prefs.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
     ui.set_motion(app.prefs.animations);
     glasslet_shell::shown::set_animations(app.prefs.animations);
-    play_transitions(ui, app);
+}
+
+/// The shift, the memory and the calculation so far.
+fn show_state(ui: &AppWindow, app: &App) {
+    let calc = &app.calc;
     ui.set_shifted(app.shift.on);
     ui.set_shift_locked(app.shift.locked);
     ui.set_memory(
         calc.memory()
-            .map(|m| app.num(&m))
-            .unwrap_or_default()
+            .map_or_else(String::new, |m| app.num(&m))
             .into(),
     );
     ui.set_sub_memory(sub_memory(app).into());
@@ -388,6 +437,11 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
             .unwrap_or_default()
             .into(),
     );
+}
+
+/// The last lines, and the records as the search leaves them.
+fn show_history(ui: &AppWindow, app: &App) {
+    let calc = &app.calc;
     let lines: Vec<SharedString> = calc
         .records()
         .iter()
@@ -449,17 +503,4 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<String>, notice: Option<
     ui.set_history_open(app.prefs.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
-    if let Some(e) = error.filter(|e| !e.is_empty()) {
-        toast(1, &e, "");
-    }
-    ui.set_formula_text(app.formula.expr.clone().into());
-    if mode == Mode::Formula && !app.formula.last.is_empty() {
-        ui.set_pending(app.formula.last.clone().into());
-    }
-    if let Some(n) = notice.filter(|n| !n.is_empty()) {
-        toast(0, &n, "");
-    }
-    ui.set_field_label(field_label(app).into());
-    ui.set_op_icon(op_icon(app).into());
-    show_tips(ui, app);
 }

@@ -214,6 +214,11 @@ impl GState {
         st
     }
 
+    /// Writes the mirror state.
+    ///
+    /// # Errors
+    ///
+    /// The state file cannot be written.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         let proj: serde_json::Map<String, Value> = self
             .proj

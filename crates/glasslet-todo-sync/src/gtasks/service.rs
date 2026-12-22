@@ -73,11 +73,19 @@ fn is_copy_of(name: &str, stem: &str) -> bool {
 
 /// `gtasks.json` with any sync program's copies of it merged in (the
 /// copies go to `trash/conflicts/`). An unreadable file stops the mirror.
+///
+/// # Errors
+///
+/// The pairs file cannot be read.
 pub fn load(roots: &Roots, now: i64) -> Result<Pairs, String> {
     load_for(roots, None, now)
 }
 
 /// [`load`] of one account's pairs file.
+///
+/// # Errors
+///
+/// The pairs file cannot be read or written back.
 pub fn load_for(roots: &Roots, acct: Option<&str>, now: i64) -> Result<Pairs, String> {
     let main = file_for(roots, acct);
     let mut p = match std::fs::read_to_string(&main) {
@@ -116,10 +124,20 @@ pub fn load_for(roots: &Roots, acct: Option<&str>, now: i64) -> Result<Pairs, St
     Ok(p)
 }
 
+/// Writes the main pairs file.
+///
+/// # Errors
+///
+/// The pairs file cannot be written.
 pub fn write(roots: &Roots, p: &Pairs) -> std::io::Result<()> {
     write_for(roots, None, p)
 }
 
+/// Writes the pairs file of an account.
+///
+/// # Errors
+///
+/// The pairs file cannot be written.
 pub fn write_for(roots: &Roots, acct: Option<&str>, p: &Pairs) -> std::io::Result<()> {
     glasslet_shell::paths::write_atomic(&file_for(roots, acct), &p.to_text())
 }
@@ -129,6 +147,10 @@ fn props() -> BTreeMap<String, String> {
 }
 
 /// Drive's copy (twins merged): the file to update and its text.
+///
+/// # Errors
+///
+/// Drive cannot be read, or its pairs document does not parse.
 pub fn pull(
     remote: &mut dyn Remote,
     now: i64,
@@ -136,6 +158,11 @@ pub fn pull(
     pull_for(remote, None, now)
 }
 
+/// Reads the pairs document of an account from Drive.
+///
+/// # Errors
+///
+/// Drive cannot be read, or its pairs document does not parse.
 pub fn pull_for(
     remote: &mut dyn Remote,
     acct: Option<&str>,
@@ -164,6 +191,10 @@ pub fn pull_for(
 }
 
 /// Puts the merged pairs on Drive when they differ; twins go after.
+///
+/// # Errors
+///
+/// Drive refuses the update, create or delete.
 pub fn push(
     remote: &mut dyn Remote,
     doc: Option<&RFile>,
@@ -174,6 +205,11 @@ pub fn push(
     push_for(remote, None, doc, twins, p, before)
 }
 
+/// Writes the pairs document of an account to Drive.
+///
+/// # Errors
+///
+/// Drive refuses the update, create or delete.
 pub fn push_for(
     remote: &mut dyn Remote,
     acct: Option<&str>,
@@ -203,6 +239,10 @@ pub fn push_for(
 /// account still knows its lists are not the Drive account's to mirror.
 /// The Drive account's own older `gtasks@<id>` copy (from before it was the
 /// Drive account) is left where it is: its pairs are `gtasks.json` now.
+///
+/// # Errors
+///
+/// The pairs cannot be read, merged with Drive's copy or written.
 pub fn carry(
     roots: &Roots,
     remote: &mut (dyn Remote + '_),
@@ -259,6 +299,10 @@ fn local_accounts(roots: &Roots) -> BTreeSet<String> {
 /// `drive`: the Drive account's id (a stale `gtasks@<it>.json` is its own).
 /// An unreadable pairs file stops the run: its lists would look free and
 /// be taken (agy implementation audit #4).
+///
+/// # Errors
+///
+/// A pairs file that does not read stops the run.
 pub fn owned_elsewhere(
     roots: &Roots,
     acct: Option<&str>,
@@ -461,6 +505,10 @@ fn owner_file(p: &Paths) -> PathBuf {
 /// #4). Run inside the sync lock. An error when a move could not finish:
 /// the run must stop, or the new account would mirror against the old
 /// one's pairs; the next run finishes the move (agy implementation audit #3).
+///
+/// # Errors
+///
+/// A step of the move fails; the journal keeps where it stopped.
 pub fn follow_drive(p: &Paths, drive: &str) -> Result<(), String> {
     if crate::service::roots(p).is_none() {
         return Ok(());
@@ -550,24 +598,24 @@ impl Journal {
 
 /// One account's run (`None`: the Drive account's).
 fn run_one(
-    p: &Paths,
+    paths: &Paths,
     roots: &Roots,
     acct: Option<(&str, &str)>,
     remote: Option<&mut (dyn Remote + '_)>,
-    t: &dyn Transport,
+    transport: &dyn Transport,
     now: i64,
     allow_deletes: bool,
 ) -> Report {
-    let c = Config::load(p);
+    let config = Config::load(paths);
     let id = acct.map(|a| a.0);
     let has = match id {
-        None => c.drive_account().is_some_and(|a| a.has(SCOPE)),
-        Some(id) => c.account(id).is_some_and(|a| a.has(SCOPE)),
+        None => config.drive_account().is_some_and(|a| a.has(SCOPE)),
+        Some(id) => config.account(id).is_some_and(|a| a.has(SCOPE)),
     };
     if !has {
         let note = "Google Tasks access was not granted; sign in again from the mirror's setting"
             .to_string();
-        let _ = set_off_for(p, id, &note);
+        let _ = set_off_for(paths, id, &note);
         return Report {
             off: Some(note),
             ..Report::default()
@@ -576,9 +624,9 @@ fn run_one(
     let source = match id {
         // The Drive account's key that has Tasks (not always its Drive key:
         // agy implementation audit #6).
-        None if !c.google => Err(account::Need::Off),
-        None => account::token_for(p, &c.drive, SCOPE),
-        Some(id) => account::token_for(p, id, SCOPE),
+        None if !config.google => Err(account::Need::Off),
+        None => account::token_for(paths, &config.drive, SCOPE),
+        Some(id) => account::token_for(paths, id, SCOPE),
     };
     let source = match source {
         Ok(s) => s,
@@ -590,7 +638,7 @@ fn run_one(
             };
         }
     };
-    let mut api = Google::new(t, Box::new(source));
+    let mut api = Google::new(transport, Box::new(source));
     let mut clock = glasslet_shell::time::now_ms;
     let mut sleep =
         |ms: i64| std::thread::sleep(std::time::Duration::from_millis(to_int::<u64>(ms.max(0))));
@@ -600,10 +648,10 @@ fn run_one(
     };
     let email = match acct {
         Some((_, e)) => e.to_string(),
-        None => c.email.clone(),
+        None => config.email.clone(),
     };
-    let others = match owned_elsewhere(roots, id, &c.drive, now) {
-        Ok(o) => o,
+    let others = match owned_elsewhere(roots, id, &config.drive, now) {
+        Ok(opts) => opts,
         Err(e) => {
             return Report {
                 errors: vec![e],
@@ -611,27 +659,27 @@ fn run_one(
             };
         }
     };
-    let o = Opts {
+    let opts = Opts {
         allow_deletes,
         account: email,
-        backup_root: Some(crate::backup::root(&p.state_root)),
+        backup_root: Some(crate::backup::root(&paths.state_root)),
         others,
         secondary: id.is_some(),
         ..Opts::new(now)
     };
-    let r = run_with_for(
+    let report = run_with_for(
         roots,
-        &state_dir_for(p, id),
+        &state_dir_for(paths, id),
         id,
         &mut api,
         remote,
-        &o,
+        &opts,
         &mut env,
     );
-    if let Some(note) = &r.off {
-        let _ = set_off_for(p, id, note);
+    if let Some(note) = &report.off {
+        let _ = set_off_for(paths, id, note);
     }
-    r
+    report
 }
 
 /// Another account's report into the whole run's (its words named).
@@ -800,11 +848,19 @@ fn drive_steps(p: &Paths, roots: &Roots, old: &str, new: &str) -> Vec<Step> {
 }
 
 /// Signs in again with Google Tasks access added (opens the browser).
+///
+/// # Errors
+///
+/// The sign-in fails, is refused or is cancelled.
 pub fn sign_in(p: &Paths, open: &dyn Fn(&str)) -> Result<String, String> {
     account::sign_in(p, None, &[SCOPE], open)
 }
 
 /// [`sign_in`] that ends as soon as `cancel` is set.
+///
+/// # Errors
+///
+/// The sign-in fails, is refused or is cancelled.
 pub fn sign_in_until(
     p: &Paths,
     open: &dyn Fn(&str),
@@ -816,6 +872,10 @@ pub fn sign_in_until(
 /// Has the sign-in Tasks access (as far as this PC knows).
 /// Signs account `id` in for Tasks (the browser); an error when another
 /// account came back.
+///
+/// # Errors
+///
+/// The sign-in fails, is refused or is cancelled, or is a different account.
 pub fn sign_in_account(
     p: &Paths,
     id: &str,
@@ -849,6 +909,10 @@ pub fn has_scope(p: &Paths) -> bool {
 /// is: the mirror also runs without it (S9). Takes the sync lock, so a run
 /// never saves its state over this (agy implementation audit #10): it may
 /// wait, so not on a UI thread.
+///
+/// # Errors
+///
+/// The lock is held, Google sync is off, the sign-in has no Google Tasks access, or the state cannot be saved.
 pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
     let _lock = account::lock_for_change(p)?;
     Config::update(p, |c| {
@@ -881,6 +945,10 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
 /// (GOOGLE-ACCOUNTS-DESIGN §6). Its lists are its own Google lists; off
 /// leaves Google Tasks and its pairs as they are. Takes the sync lock, as
 /// [`set_on`] does.
+///
+/// # Errors
+///
+/// The lock is held, the account is the Drive account or unknown, the sign-in has no Google Tasks access, or the state cannot be saved.
 pub fn set_on_for(p: &Paths, id: &str, on: bool) -> Result<(), String> {
     let _lock = account::lock_for_change(p)?;
     Config::update(p, |c| {

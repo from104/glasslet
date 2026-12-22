@@ -28,6 +28,10 @@ fn flat(data: &Path, file: &Path) -> String {
 
 /// Keeps `text` (the file's content before a change). An error means the
 /// change must not be made.
+///
+/// # Errors
+///
+/// The backup file cannot be written.
 pub fn keep(
     root: &Path,
     data: &Path,

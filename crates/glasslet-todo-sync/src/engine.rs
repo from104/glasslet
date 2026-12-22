@@ -27,7 +27,7 @@ use glasslet_todo_core::sync::{Apply, LocalDocs};
 use glasslet_todo_core::{Roots, Store, WriteError, Zone};
 
 use crate::backup;
-use crate::state::State;
+use crate::state::{Agreed, State};
 
 /// `appProperties.k` of Todo's documents (Memo has `memo|board|dir`,
 /// settings `cfg`: never touched here).
@@ -609,29 +609,34 @@ fn freeze_set(
 /// The safety stops (§7.4): a merge that would take many tasks away, or a
 /// list with open tasks, is not applied. `true`: stopped, `r.blocked` says
 /// why. Counts what goes in `r`.
-fn safety_stop(r: &mut Report, o: &Opts, here: &merge::Decoded, m: &merge::Merged) -> bool {
-    let (lh, lr) = (live_ids(&here.snap), live_ids(&m.result));
-    let in_trash: BTreeSet<String> = all_ids(&m.result).difference(&lr).cloned().collect();
+fn safety_stop(
+    report: &mut Report,
+    opts: &Opts,
+    here: &merge::Decoded,
+    merged: &merge::Merged,
+) -> bool {
+    let (lh, lr) = (live_ids(&here.snap), live_ids(&merged.result));
+    let in_trash: BTreeSet<String> = all_ids(&merged.result).difference(&lr).cloned().collect();
     let to_trash = lh.iter().filter(|id| in_trash.contains(*id)).count();
-    let aside: BTreeSet<&str> = m.aside.iter().map(|a| a.id.as_str()).collect();
-    let result_all = all_ids(&m.result);
+    let aside: BTreeSet<&str> = merged.aside.iter().map(|a| a.id.as_str()).collect();
+    let result_all = all_ids(&merged.result);
     let purged = all_ids(&here.snap)
         .iter()
         .filter(|id| !result_all.contains(*id) && !aside.contains(id.as_str()))
         .count();
     // Live tasks deleted for good count as going too (kept aside or not).
     let purged_live = lh.iter().filter(|id| !result_all.contains(*id)).count();
-    r.to_trash = to_trash;
-    r.purged = purged;
-    if !o.allow_deletes {
-        let n = lh.len();
+    report.to_trash = to_trash;
+    report.purged = purged;
+    if !opts.allow_deletes {
+        let count = lh.len();
         let going = to_trash + purged_live;
-        let mass = (going > 10 && going * 2 >= n) || (going >= 3 && going == n);
-        r.halt.trash_stop = mass && purged_live == 0;
+        let mass = (going > 10 && going * 2 >= count) || (going >= 3 && going == count);
+        report.halt.trash_stop = mass && purged_live == 0;
         // Open tasks that go with the list: still in it (deleted), or
         // nowhere live when it is gone. (Not those moved to another list
         // first: a list folded into another, TODO-SYNC-DESIGN §12.1.)
-        let goes_with = |id: &String, l: &merge::ListSet| match m.result.lists.get(id) {
+        let goes_with = |id: &String, l: &merge::ListSet| match merged.result.lists.get(id) {
             Some(x) => x.deleted.is_some() && x.list.items.iter().any(|t| !t.done),
             None => l.list.items.iter().any(|t| !t.done && !lr.contains(&t.id)),
         };
@@ -644,11 +649,11 @@ fn safety_stop(r: &mut Report, o: &Opts, here: &merge::Decoded, m: &merge::Merge
             .next();
         let stop = if mass && purged_live > 0 {
             Some(format!(
-                "this sync would take {going} of {n} tasks away ({purged_live} for good, emptied on another PC)"
+                "this sync would take {going} of {count} tasks away ({purged_live} for good, emptied on another PC)"
             ))
         } else if mass {
             Some(format!(
-                "this sync would move {to_trash} of {n} tasks to the trash"
+                "this sync would move {to_trash} of {count} tasks to the trash"
             ))
         } else if let Some(name) = open_list {
             Some(format!(
@@ -662,12 +667,48 @@ fn safety_stop(r: &mut Report, o: &Opts, here: &merge::Decoded, m: &merge::Merge
             None
         };
         if let Some(s) = stop {
-            r.blocked = Some(s);
-            r.halt.can_allow = true;
+            report.blocked = Some(s);
+            report.halt.can_allow = true;
             return true;
         }
     }
     false
+}
+
+/// Names shared by more than one live list.
+fn same_names(s: &Snapshot) -> Vec<String> {
+    let mut names: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for (id, l) in s.lists.iter().filter(|(_, l)| l.deleted.is_none()) {
+        names.entry(l.list.name.clone()).or_default().push(id);
+    }
+    names
+        .into_iter()
+        .filter(|(_, v)| v.len() > 1)
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Whether this PC's copy of a document differs from `d`.
+fn differs(local: &LocalDocs, n: &str, d: &Doc) -> bool {
+    local
+        .docs
+        .get(n)
+        .is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text))
+}
+
+/// Each twin read as Drive's documents with its own file in place of the
+/// first one of its name.
+fn decode_twins(drive_docs: &BTreeMap<String, Doc>, twins: &[Twin]) -> Vec<merge::Decoded> {
+    let mut t2s = Vec::new();
+    for (name, f, text) in twins {
+        let mut docs = drive_docs.clone();
+        if let Some(d) = docs.get_mut(name) {
+            d.text.clone_from(text);
+            d.deleted = gone_prop(f);
+        }
+        t2s.push(merge::decode(&docs));
+    }
+    t2s
 }
 
 /// What Drive holds, for a merge.
@@ -695,19 +736,11 @@ fn merge_and_write(
     let mut tries = 0;
     loop {
         let mut here = merge::decode(&local.docs);
-        let mut there = merge::decode(&drive_docs);
-        let mut base = merge::decode(&base_docs);
+        let mut there = merge::decode(drive_docs);
+        let mut base = merge::decode(base_docs);
         // Twins read first: one that does not read freezes its list too
         // (never merged away and marked).
-        let mut t2s = Vec::new();
-        for (name, f, text) in twins {
-            let mut docs = drive_docs.clone();
-            if let Some(d) = docs.get_mut(name) {
-                d.text.clone_from(text);
-                d.deleted = gone_prop(f);
-            }
-            t2s.push(merge::decode(&docs));
-        }
+        let t2s = decode_twins(drive_docs, twins);
         let frozen = freeze_set(r, &here, &there, &t2s)?;
         strip(&mut here, &frozen);
         strip(&mut there, &frozen);
@@ -730,15 +763,7 @@ fn merge_and_write(
         if safety_stop(r, o, &here, &m) {
             return Ok(None);
         }
-        let mut names: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-        for (id, l) in m.result.lists.iter().filter(|(_, l)| l.deleted.is_none()) {
-            names.entry(l.list.name.clone()).or_default().push(id);
-        }
-        r.same_names = names
-            .into_iter()
-            .filter(|(_, v)| v.len() > 1)
-            .map(|(n, _)| n)
-            .collect();
+        r.same_names = same_names(&m.result);
         r.restored_lists.clone_from(&m.restored_lists);
 
         let after: BTreeMap<String, Doc> = merge::encode(&m.result)
@@ -748,12 +773,7 @@ fn merge_and_write(
         // Values that lost are kept even when nothing else changes here.
         let all_aside: Vec<&merge::Aside> = m.aside.iter().chain(twin_aside.iter()).collect();
         let needs = !all_aside.is_empty()
-            || after.iter().any(|(n, d)| {
-                local
-                    .docs
-                    .get(n)
-                    .is_none_or(|l| l.deleted != d.deleted || !same(n, &l.text, &d.text))
-            })
+            || after.iter().any(|(n, d)| differs(&local, n, d))
             || local.docs.keys().any(|n| {
                 !frozen_doc(n, &frozen)
                     && !after.contains_key(n)
@@ -780,15 +800,7 @@ fn merge_and_write(
         };
         match Store::apply_sync(roots, o.lock_wait, &apply, &mut keep) {
             Ok(d) => {
-                r.down = after
-                    .iter()
-                    .filter(|(n, a)| {
-                        local
-                            .docs
-                            .get(*n)
-                            .is_none_or(|l| l.deleted != a.deleted || !same(n, &l.text, &a.text))
-                    })
-                    .count();
+                r.down = after.iter().filter(|(n, a)| differs(&local, n, a)).count();
                 r.changed = true;
                 r.aside = aside.into_iter().map(|(n, _)| n).collect();
                 st.aside += r.aside.len();
@@ -804,6 +816,218 @@ fn merge_and_write(
             Err(e) => return Err(format!("writing this PC's tasks: {e}")),
         }
     }
+}
+
+/// Whether a document's text on disk is not what Drive holds.
+fn up_needed(n: &str, d: &Doc, drive: &DriveDocs) -> bool {
+    match drive.get(n) {
+        Some((f, t)) => gone_prop(f) != d.deleted || !same(n, t, &d.text),
+        None => true,
+    }
+}
+
+/// The order of uploads, each with its own text (`None`: the one on disk):
+/// what appears before what goes.
+fn upload_order(want: &BTreeMap<String, Doc>, drive: &DriveDocs) -> Vec<(String, Option<String>)> {
+    let list_ids = |t: &str| -> BTreeSet<String> {
+        glasslet_todo_core::List::parse(t)
+            .map(|l| l.items.into_iter().map(|t| t.id).collect())
+            .unwrap_or_default()
+    };
+    // The order: what appears before what goes.
+    let mut order: Vec<(String, Option<String>)> = Vec::new();
+    let mut trash_last = None;
+    if let Some(d) = want
+        .get(TRASH_DOC)
+        .filter(|d| up_needed(TRASH_DOC, d, drive))
+    {
+        let had = drive
+            .get(TRASH_DOC)
+            .map(|(_, t)| merge::parse_trash(t).unwrap_or_default())
+            .unwrap_or_default();
+        let (now_items, now_purged) = merge::parse_trash(&d.text).unwrap_or_default();
+        let gains = now_items.keys().any(|k| !had.0.contains_key(k));
+        let loses = had.0.keys().any(|k| !now_items.contains_key(k));
+        if gains && loses {
+            // First the union, the final text last.
+            let mut u = had.0.clone();
+            u.extend(now_items.clone());
+            let mut p = had.1.clone();
+            p.extend(now_purged.clone());
+            order.push((TRASH_DOC.into(), Some(merge::trash_text(&u, &p))));
+            trash_last = Some(TRASH_DOC.to_string());
+        } else if gains {
+            order.push((TRASH_DOC.into(), None));
+        } else {
+            trash_last = Some(TRASH_DOC.to_string());
+        }
+    }
+    let (mut gain, mut other, mut late_done) = (Vec::new(), Vec::new(), Vec::new());
+    for (n, d) in want {
+        match merge::parse_name(n) {
+            // A done file goes before its list (what a list loses is there
+            // first), but never ahead of a list Drive does not have yet: a
+            // done file alone is left alone everywhere.
+            Some(DocName::Done(id)) if up_needed(n, d, drive) => {
+                if drive.contains_key(&merge::list_doc(&id)) {
+                    order.push((n.clone(), None));
+                } else {
+                    late_done.push((n.clone(), None));
+                }
+            }
+            Some(DocName::List(_)) if up_needed(n, d, drive) => {
+                let had = drive.get(n).map(|(_, t)| list_ids(t)).unwrap_or_default();
+                if list_ids(&d.text).is_subset(&had) {
+                    other.push((n.clone(), None));
+                } else {
+                    gain.push((n.clone(), None));
+                }
+            }
+            _ => {}
+        }
+    }
+    order.extend(gain);
+    order.extend(other);
+    order.extend(late_done);
+    if let Some(t) = trash_last {
+        order.push((t, None));
+    }
+    order
+}
+
+/// Lists the merge purged (deleted and emptied out of a trash): Drive's
+/// documents get their tombstone, else other PCs read them as live.
+fn tombstone_purged(
+    remote: &mut dyn Remote,
+    r: &mut Report,
+    drive: &DriveDocs,
+    want: &BTreeMap<String, Doc>,
+    frozen: &BTreeSet<String>,
+) -> Result<(), String> {
+    let purge_at = want
+        .get(TRASH_DOC)
+        .and_then(|d| merge::parse_trash(&d.text).ok())
+        .map(|(_, p)| p)
+        .unwrap_or_default();
+    for (name, (f, _)) in drive {
+        if want.contains_key(name) || frozen_doc(name, frozen) || gone_prop(f).is_some() {
+            continue;
+        }
+        let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) else {
+            continue;
+        };
+        let Some(at) = purge_at
+            .get(&format!("list:{id}"))
+            .and_then(|a| ms_of(Some(a)))
+        else {
+            continue;
+        };
+        if !remote
+            .get(&f.id)
+            .map_err(|e| net(&e, r))?
+            .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
+        {
+            continue;
+        }
+        let mut props = BTreeMap::new();
+        props.insert("gone".to_string(), Some(at.to_string()));
+        remote
+            .update(&f.id, None, &props, None)
+            .map_err(|e| net(&e, r))?;
+    }
+    Ok(())
+}
+
+/// Twins: marked, never deleted at once (another PC may still track one).
+fn mark_twins(
+    remote: &mut dyn Remote,
+    o: &Opts,
+    r: &mut Report,
+    twins: &[Twin],
+    want: &BTreeMap<String, Doc>,
+    frozen: &BTreeSet<String>,
+    skipped: &BTreeSet<String>,
+) -> Result<(), String> {
+    for (name, f, _) in twins {
+        if want.contains_key(name) && !frozen_doc(name, frozen) && !skipped.contains(name) {
+            // Changed meanwhile (another PC still writes it): next time.
+            if !remote
+                .get(&f.id)
+                .map_err(|e| net(&e, r))?
+                .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
+            {
+                continue;
+            }
+            let mut props = BTreeMap::new();
+            props.insert("dup".to_string(), Some(o.now.to_string()));
+            remote
+                .update(&f.id, None, &props, None)
+                .map_err(|e| net(&e, r))?;
+        }
+    }
+    Ok(())
+}
+
+/// Uploads the bytes on disk in order, then records what Drive agreed to.
+/// The names Drive changed meanwhile (left for next time); `None`: this
+/// PC's clock is off, nothing more is done.
+fn upload_all(
+    remote: &mut dyn Remote,
+    st: &mut State,
+    save: &mut dyn FnMut(&State),
+    o: &Opts,
+    r: &mut Report,
+    want: &BTreeMap<String, Doc>,
+    drive: &mut DriveDocs,
+) -> Result<Option<BTreeSet<String>>, String> {
+    let order = upload_order(want, drive);
+    let mut skipped: BTreeSet<String> = BTreeSet::new();
+    for (name, text) in order {
+        let Some(d) = want.get(&name) else { continue };
+        let text = text.unwrap_or_else(|| d.text.clone());
+        let put = Put {
+            name: &name,
+            text: &text,
+            deleted: d.deleted,
+        };
+        match upload(remote, &put, drive.get(&name).map(|(f, _)| f), st, o, r)? {
+            Some(f) => {
+                drive.insert(name.clone(), (f, text));
+            }
+            None => {
+                skipped.insert(name);
+            }
+        }
+        if r.clock.is_some() {
+            // This PC's clock is off: nothing more, no cleanup by its clock.
+            return Ok(None);
+        }
+    }
+    for (name, d) in want {
+        if skipped.contains(name) {
+            continue;
+        }
+        let Some((f, t)) = drive.get(name) else {
+            continue;
+        };
+        if up_needed(name, d, drive) {
+            continue; // not on Drive yet (an intermediate trash text)
+        }
+        st.agree(
+            &o.state_dir,
+            name,
+            &f.id,
+            gen_of(f),
+            &md5_hex(d.text.as_bytes()),
+            &Agreed {
+                text: t,
+                deleted: d.deleted,
+            },
+        )
+        .map_err(|e| format!("saving the sync state: {e}"))?;
+        save(st);
+    }
+    Ok(Some(skipped))
 }
 
 fn run(
@@ -879,182 +1103,14 @@ fn run(
         .filter(|(n, _)| !frozen_doc(n, &frozen))
         .map(|(n, d)| (n.clone(), d.clone()))
         .collect();
-    let up_needed = |n: &str, d: &Doc, drive: &BTreeMap<String, (RFile, String)>| match drive.get(n)
-    {
-        Some((f, t)) => gone_prop(f) != d.deleted || !same(n, t, &d.text),
-        None => true,
+    let Some(skipped) = upload_all(remote, st, save, o, r, &want, &mut drive)? else {
+        return Ok(());
     };
-    let trash_ids = |t: &str| {
-        merge::parse_trash(t)
-            .map(|(i, _)| i.into_keys().collect::<BTreeSet<_>>())
-            .unwrap_or_default()
-    };
-    let list_ids = |t: &str| -> BTreeSet<String> {
-        glasslet_todo_core::List::parse(t)
-            .map(|l| l.items.into_iter().map(|t| t.id).collect())
-            .unwrap_or_default()
-    };
-    // The order: what appears before what goes.
-    let mut order: Vec<(String, Option<String>)> = Vec::new();
-    let mut trash_last = None;
-    if let Some(d) = want
-        .get(TRASH_DOC)
-        .filter(|d| up_needed(TRASH_DOC, d, &drive))
-    {
-        let had = drive
-            .get(TRASH_DOC)
-            .map(|(_, t)| merge::parse_trash(t).unwrap_or_default())
-            .unwrap_or_default();
-        let (now_items, now_purged) = merge::parse_trash(&d.text).unwrap_or_default();
-        let gains = now_items.keys().any(|k| !had.0.contains_key(k));
-        let loses = had.0.keys().any(|k| !now_items.contains_key(k));
-        if gains && loses {
-            // First the union, the final text last.
-            let mut u = had.0.clone();
-            u.extend(now_items.clone());
-            let mut p = had.1.clone();
-            p.extend(now_purged.clone());
-            order.push((TRASH_DOC.into(), Some(merge::trash_text(&u, &p))));
-            trash_last = Some(TRASH_DOC.to_string());
-        } else if gains {
-            order.push((TRASH_DOC.into(), None));
-        } else {
-            trash_last = Some(TRASH_DOC.to_string());
-        }
-    }
-    let (mut gain, mut other, mut late_done) = (Vec::new(), Vec::new(), Vec::new());
-    for (n, d) in &want {
-        match merge::parse_name(n) {
-            // A done file goes before its list (what a list loses is there
-            // first), but never ahead of a list Drive does not have yet: a
-            // done file alone is left alone everywhere.
-            Some(DocName::Done(id)) if up_needed(n, d, &drive) => {
-                if drive.contains_key(&merge::list_doc(&id)) {
-                    order.push((n.clone(), None));
-                } else {
-                    late_done.push((n.clone(), None));
-                }
-            }
-            Some(DocName::List(_)) if up_needed(n, d, &drive) => {
-                let had = drive.get(n).map(|(_, t)| list_ids(t)).unwrap_or_default();
-                if list_ids(&d.text).is_subset(&had) {
-                    other.push((n.clone(), None));
-                } else {
-                    gain.push((n.clone(), None));
-                }
-            }
-            _ => {}
-        }
-    }
-    order.extend(gain);
-    order.extend(other);
-    order.extend(late_done);
-    if let Some(t) = trash_last {
-        order.push((t, None));
-    }
-    let _ = trash_ids;
-    let mut skipped: BTreeSet<String> = BTreeSet::new();
-    for (name, text) in order {
-        let Some(d) = want.get(&name) else { continue };
-        let text = text.unwrap_or_else(|| d.text.clone());
-        match upload(
-            remote,
-            &name,
-            &text,
-            d.deleted,
-            drive.get(&name).map(|(f, _)| f),
-            st,
-            o,
-            r,
-        )? {
-            Some(f) => {
-                drive.insert(name.clone(), (f, text));
-            }
-            None => {
-                skipped.insert(name);
-            }
-        }
-        if r.clock.is_some() {
-            // This PC's clock is off: nothing more, no cleanup by its clock.
-            return Ok(());
-        }
-    }
-    for (name, d) in &want {
-        if skipped.contains(name) {
-            continue;
-        }
-        let Some((f, t)) = drive.get(name) else {
-            continue;
-        };
-        if up_needed(name, d, &drive) {
-            continue; // not on Drive yet (an intermediate trash text)
-        }
-        st.agree(
-            &o.state_dir,
-            name,
-            &f.id,
-            gen_of(f),
-            &md5_hex(d.text.as_bytes()),
-            t,
-            d.deleted,
-        )
-        .map_err(|e| format!("saving the sync state: {e}"))?;
-        save(st);
-    }
     st.docs
         .retain(|n, _| want.contains_key(n) || frozen_doc(n, &frozen));
     save(st);
-    // Lists the merge purged (deleted and emptied out of a trash): Drive's
-    // documents get their tombstone, else other PCs read them as live.
-    let purge_at = want
-        .get(TRASH_DOC)
-        .and_then(|d| merge::parse_trash(&d.text).ok())
-        .map(|(_, p)| p)
-        .unwrap_or_default();
-    for (name, (f, _)) in &drive {
-        if want.contains_key(name) || frozen_doc(name, &frozen) || gone_prop(f).is_some() {
-            continue;
-        }
-        let Some(DocName::List(id) | DocName::Done(id)) = merge::parse_name(name) else {
-            continue;
-        };
-        let Some(at) = purge_at
-            .get(&format!("list:{id}"))
-            .and_then(|a| ms_of(Some(a)))
-        else {
-            continue;
-        };
-        if !remote
-            .get(&f.id)
-            .map_err(|e| net(&e, r))?
-            .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
-        {
-            continue;
-        }
-        let mut props = BTreeMap::new();
-        props.insert("gone".to_string(), Some(at.to_string()));
-        remote
-            .update(&f.id, None, &props, None)
-            .map_err(|e| net(&e, r))?;
-    }
-    // Twins: marked, never deleted at once (another PC may still track one).
-    for (name, f, _) in &twins {
-        if want.contains_key(name) && !frozen_doc(name, &frozen) && !skipped.contains(name) {
-            // Changed meanwhile (another PC still writes it): next time.
-            if !remote
-                .get(&f.id)
-                .map_err(|e| net(&e, r))?
-                .is_some_and(|n| n.md5 == f.md5 && n.props == f.props)
-            {
-                continue;
-            }
-            let mut props = BTreeMap::new();
-            props.insert("dup".to_string(), Some(o.now.to_string()));
-            remote
-                .update(&f.id, None, &props, None)
-                .map_err(|e| net(&e, r))?;
-        }
-    }
+    tombstone_purged(remote, r, &drive, &want, &frozen)?;
+    mark_twins(remote, o, r, &twins, &want, &frozen, &skipped)?;
     if !skipped.is_empty() {
         r.errors.push(format!(
             "changed on Drive meanwhile, next time: {}",
@@ -1086,19 +1142,29 @@ fn local_stop(st: &State, local: &LocalDocs, o: &Opts, r: &mut Report) -> Result
     Ok(false)
 }
 
+/// A document to upload: its name, the text to send and its tombstone.
+#[derive(Clone, Copy)]
+struct Put<'a> {
+    name: &'a str,
+    text: &'a str,
+    deleted: Option<i64>,
+}
+
 /// One document up: checked unchanged since the list, then written with
 /// its next generation in the same request. `None`: Drive changed meanwhile.
-#[allow(clippy::too_many_arguments)]
 fn upload(
     remote: &mut dyn Remote,
-    name: &str,
-    text: &str,
-    deleted: Option<i64>,
+    put: &Put,
     cur: Option<&RFile>,
     st: &mut State,
     o: &Opts,
     r: &mut Report,
 ) -> Result<Option<RFile>, String> {
+    let Put {
+        name,
+        text,
+        deleted,
+    } = *put;
     let md5 = md5_hex(text.as_bytes());
     let mut props: BTreeMap<String, Option<String>> = BTreeMap::new();
     props.insert("k".into(), Some(kind_of(name).into()));
@@ -1109,7 +1175,7 @@ fn upload(
             Some(n) if n.md5 == f.md5 && n.props == f.props => {}
             Some(_) => return Ok(None),
             // Gone meanwhile: made again below.
-            None => return upload(remote, name, text, deleted, None, st, o, r),
+            None => return upload(remote, put, None, st, o, r),
         }
         let tracked = st
             .docs

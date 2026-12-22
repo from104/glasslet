@@ -52,6 +52,12 @@ fn base_path(dir: &Path, prev: bool, name: &str) -> PathBuf {
         .join(name)
 }
 
+/// A Drive document as agreed: its text and tombstone.
+pub struct Agreed<'a> {
+    pub text: &'a str,
+    pub deleted: Option<i64>,
+}
+
 impl State {
     #[must_use]
     pub fn file(dir: &Path) -> PathBuf {
@@ -113,6 +119,11 @@ impl State {
         }
     }
 
+    /// Writes the sync state.
+    ///
+    /// # Errors
+    ///
+    /// The state file cannot be written.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         let mut docs = Map::new();
         for (k, d) in &self.docs {
@@ -143,7 +154,10 @@ impl State {
 
     /// Records a document agreed on both sides: `text` is the new base, the
     /// old one becomes the previous base.
-    #[allow(clippy::too_many_arguments)]
+    ///
+    /// # Errors
+    ///
+    /// A base file cannot be written.
     pub fn agree(
         &mut self,
         dir: &Path,
@@ -151,9 +165,9 @@ impl State {
         id: &str,
         n: u64,
         local_md5: &str,
-        text: &str,
-        deleted: Option<i64>,
+        drive: &Agreed,
     ) -> std::io::Result<()> {
+        let (text, deleted) = (drive.text, drive.deleted);
         let md5 = md5_hex(text.as_bytes());
         let old = self.docs.get(name).cloned().unwrap_or_default();
         // A new base when the text or the tombstone changed (a restore).

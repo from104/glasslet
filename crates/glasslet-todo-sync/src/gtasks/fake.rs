@@ -235,6 +235,11 @@ impl FakeTasks {
         id
     }
 
+    /// Adds a task, as the user would.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the fake server refuses the placement (a test setup error).
     pub fn user_add(&self, list: &str, title: &str, due: Option<&str>) -> String {
         let mut s = self.0.borrow_mut();
         let id = Self::id(&mut s, "g");
@@ -271,6 +276,10 @@ impl FakeTasks {
     }
 
     /// Drags a task under `parent` (`None`: top level), after `previous` (`None`: first).
+    ///
+    /// # Panics
+    ///
+    /// Panics when the place is refused (a test setup error).
     pub fn user_place(&self, id: &str, parent: Option<&str>, previous: Option<&str>) {
         self.user_edit(id, |_| {});
         let mut s = self.0.borrow_mut();
@@ -287,6 +296,11 @@ impl FakeTasks {
         .unwrap();
     }
 
+    /// Edits a task, as the user would.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the task does not exist.
     pub fn user_edit(&self, id: &str, f: impl FnOnce(&mut GTask)) {
         let mut s = self.0.borrow_mut();
         let mut t = s.tasks[id].t.clone();
@@ -299,6 +313,11 @@ impl FakeTasks {
         Self::delete_with_kids(&mut self.0.borrow_mut(), id);
     }
 
+    /// Moves a task to another list, as the user would.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the task does not exist or the place is refused.
     pub fn user_move(&self, id: &str, dest: &str) {
         self.user_edit(id, |_| {});
         let mut s = self.0.borrow_mut();

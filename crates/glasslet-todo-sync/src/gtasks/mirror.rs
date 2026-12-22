@@ -1525,35 +1525,35 @@ impl Run<'_, '_, '_> {
     }
 
     /// Google's values, kept whole as a task in `trash/conflicts/`.
-    fn aside(&mut self, t: &Task, there: &Side, g: &str) {
-        let mut v = t.to_json();
-        v["title"] = serde_json::json!(there.title);
-        v["note"] = serde_json::json!(there.notes);
-        v["due"] = serde_json::json!(there.due);
-        v["done"] = serde_json::json!(there.done);
-        v["from"] = serde_json::json!("google-tasks");
-        v["g"] = serde_json::json!(g);
+    fn aside(&mut self, task: &Task, there: &Side, gid: &str) {
+        let mut json = task.to_json();
+        json["title"] = serde_json::json!(there.title);
+        json["note"] = serde_json::json!(there.notes);
+        json["due"] = serde_json::json!(there.due);
+        json["done"] = serde_json::json!(there.done);
+        json["from"] = serde_json::json!("google-tasks");
+        json["g"] = serde_json::json!(gid);
         let dir = self.roots.trash().join("conflicts");
-        let mut n = 0;
+        let mut attempt = 0;
         let path = loop {
-            let p = dir.join(format!(
+            let candidate = dir.join(format!(
                 "gtasks-{}-{}{}.json",
-                t.id,
+                task.id,
                 self.o.now,
-                if n == 0 {
+                if attempt == 0 {
                     String::new()
                 } else {
-                    format!("-{n}")
+                    format!("-{attempt}")
                 }
             ));
-            if !p.exists() {
-                break p;
+            if !candidate.exists() {
+                break candidate;
             }
-            n += 1;
+            attempt += 1;
         };
         match glasslet_shell::paths::write_atomic(
             &path,
-            &(serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"),
+            &(serde_json::to_string_pretty(&json).unwrap_or_default() + "\n"),
         ) {
             Ok(()) => self.r.aside += 1,
             Err(e) => self
@@ -1563,21 +1563,21 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    fn insert_there(&mut self, key: &str, tl: &str, t: &Task, at: &Spot) -> Result<(), Stop> {
-        let h = here_of(t);
+    fn insert_there(&mut self, key: &str, tl: &str, task: &Task, at: &Spot) -> Result<(), Stop> {
+        let here = here_of(task);
         self.st.pending.insert(
             key.to_string(),
             Pending {
                 l: tl.to_string(),
-                title: cut(&h.title, TITLE_MAX),
+                title: cut(&here.title, TITLE_MAX),
             },
         );
         self.save();
-        let (l, f) = (tl.to_string(), all_fields(&h));
+        let (l, fields) = (tl.to_string(), all_fields(&here));
         let mut made = None;
         if *at != Spot::default() {
-            let a = at.clone();
-            match self.net.call(true, |x| x.insert(&l, &f, &a)) {
+            let spot = at.clone();
+            match self.net.call(true, |api| api.insert(&l, &fields, &spot)) {
                 Ok(g) => made = Some(g),
                 Err(CallErr::Stop(s)) => return Err(s),
                 // The place was refused: first at the top level; the order pass moves it.
@@ -1588,7 +1588,9 @@ impl Run<'_, '_, '_> {
             g
         } else {
             let top = Spot::default();
-            let Some(g) = self.call(true, "adding to Google Tasks", |a| a.insert(&l, &f, &top))?
+            let Some(g) = self.call(true, "adding to Google Tasks", |spot| {
+                spot.insert(&l, &fields, &top)
+            })?
             else {
                 self.st.pending.remove(key);
                 return Ok(());
@@ -1613,7 +1615,7 @@ impl Run<'_, '_, '_> {
                 l: tl.to_string(),
                 g: g.id.clone(),
                 etag: g.etag.clone(),
-                here: h,
+                here,
                 there: there_of(&g),
                 gone: false,
                 gp: g.parent.clone(),
@@ -1732,7 +1734,7 @@ impl Run<'_, '_, '_> {
             }
             self.retire_pair(key, pair, tl_now)?;
         }
-        return Ok(());
+        Ok(())
     }
 
     /// Whether a Google list is one this run mirrors (or a twin of one).
@@ -1952,17 +1954,19 @@ impl Run<'_, '_, '_> {
         &mut self,
         key: &str,
         tl: &str,
-        g: &str,
-        t: &Task,
+        gid: &str,
+        task: &Task,
         remote: Option<&GTask>,
         proj: Option<&Proj>,
     ) -> Result<(), Stop> {
-        let here = here_of(t);
+        let here = here_of(task);
         // Not listed (incremental) or the same etag: Google did not change it.
         let there = match (remote, proj) {
-            (Some(r), Some(p)) if r.etag == p.etag && !p.etag.is_empty() => p.there.clone(),
+            (Some(r), Some(entry)) if r.etag == entry.etag && !entry.etag.is_empty() => {
+                entry.there.clone()
+            }
             (Some(r), _) => there_of(r),
-            (None, Some(p)) => p.there.clone(),
+            (None, Some(entry)) => entry.there.clone(),
             (None, None) => return Ok(()), // nothing known yet: the next full listing
         };
         let Diff {
@@ -1970,20 +1974,22 @@ impl Run<'_, '_, '_> {
             take,
             take_done,
             conflict,
-        } = diff_sides(t, &here, &there, proj, remote.is_some());
-        if !self.take_from_google(t, &take, take_done) {
+        } = diff_sides(task, &here, &there, proj, remote.is_some());
+        if !self.take_from_google(task, &take, take_done) {
             return Ok(());
         }
         if conflict && remote.is_some() {
-            self.aside(t, &there, g);
+            self.aside(task, &there, gid);
         }
         let mut echo = remote.cloned();
         if !f.is_empty() {
-            let (l, i, ff) = (tl.to_string(), g.to_string(), f.clone());
-            match self.call(true, "changing in Google Tasks", |a| a.patch(&l, &i, &ff))? {
+            let (list_id, item_id, ff) = (tl.to_string(), gid.to_string(), f.clone());
+            match self.call(true, "changing in Google Tasks", |a| {
+                a.patch(&list_id, &item_id, &ff)
+            })? {
                 Some(x) => {
                     self.r.sent += 1;
-                    if let Some((_, old)) = self.seen.get_mut(g) {
+                    if let Some((_, old)) = self.seen.get_mut(gid) {
                         *old = x.clone();
                     }
                     echo = Some(x);
@@ -2010,18 +2016,18 @@ impl Run<'_, '_, '_> {
         let etag = echo
             .as_ref()
             .map(|e| e.etag.clone())
-            .or(proj.map(|p| p.etag.clone()))
+            .or(proj.map(|entry| entry.etag.clone()))
             .unwrap_or_default();
         let (gp, pos) = match &echo {
             Some(e) => (e.parent.clone(), e.position.clone()),
             None => proj
-                .map(|p| (p.gp.clone(), p.pos.clone()))
+                .map(|entry| (entry.gp.clone(), entry.pos.clone()))
                 .unwrap_or_default(),
         };
-        let base = proj.and_then(|p| p.base.clone());
-        let p = Proj {
+        let base = proj.and_then(|entry| entry.base.clone());
+        let entry = Proj {
             l: tl.to_string(),
-            g: g.to_string(),
+            g: gid.to_string(),
             etag,
             here: now_here,
             there: there_now,
@@ -2030,8 +2036,8 @@ impl Run<'_, '_, '_> {
             pos,
             base,
         };
-        if self.st.proj.get(key) != Some(&p) {
-            self.st.proj.insert(key.to_string(), p);
+        if self.st.proj.get(key) != Some(&entry) {
+            self.st.proj.insert(key.to_string(), entry);
             self.save();
         }
         Ok(())
@@ -2108,30 +2114,30 @@ impl Run<'_, '_, '_> {
     /// A repeat's other pairs (§12.5): finished occurrences stay (made
     /// finished in Google if not yet), an open old one is moved to the
     /// current occurrence instead of making a new item, others go.
-    fn occurrences(&mut self, key: &str, t: &Task, local: &Local) -> Result<(), Stop> {
+    fn occurrences(&mut self, key: &str, task: &Task, local: &Local) -> Result<(), Stop> {
         let mut others: Vec<String> = self
             .pairs
-            .keys_of(&t.id)
+            .keys_of(&task.id)
             .into_iter()
-            .filter(|k| k != key)
+            .filter(|other_key| other_key != key)
             .collect();
         others.sort();
         let mut open = Vec::new();
-        for k in others {
-            let p = self.pairs.tasks[&k].clone();
-            let pr = self.st.proj.get(&k).cloned();
-            if local.history.contains(&k) {
+        for other_key in others {
+            let pair = self.pairs.tasks[&other_key].clone();
+            let pr = self.st.proj.get(&other_key).cloned();
+            if local.history.contains(&other_key) {
                 if pr.as_ref().is_some_and(|x| !x.there.done && !x.gone) {
-                    let (l, g) = (p.l.clone(), p.g.clone());
-                    let f = Fields {
+                    let (l, g) = (pair.l.clone(), pair.g.clone());
+                    let fields = Fields {
                         completed: Some(true),
                         ..Fields::default()
                     };
-                    if let Some(e) =
-                        self.call(true, "finishing in Google Tasks", |a| a.patch(&l, &g, &f))?
-                    {
+                    if let Some(e) = self.call(true, "finishing in Google Tasks", |a| {
+                        a.patch(&l, &g, &fields)
+                    })? {
                         self.r.sent += 1;
-                        if let Some(x) = self.st.proj.get_mut(&k) {
+                        if let Some(x) = self.st.proj.get_mut(&other_key) {
                             x.there = there_of(&e);
                             x.etag = e.etag;
                             x.here.done = true;
@@ -2140,27 +2146,27 @@ impl Run<'_, '_, '_> {
                     }
                 }
             } else if pr.as_ref().is_some_and(|x| x.gone) {
-                self.pairs.tasks.remove(&k);
-                self.forget_proj(&k);
+                self.pairs.tasks.remove(&other_key);
+                self.forget_proj(&other_key);
                 self.save();
             } else {
-                open.push(k);
+                open.push(other_key);
             }
         }
         if !self.pairs.tasks.contains_key(key)
             && let Some(old) = open.pop()
         {
             // Moved on without finishing: the same item gets the new date.
-            let p = self.pairs.tasks[&old].clone();
-            let h = here_of(t);
-            let f = Fields {
-                due: Some(h.due.clone()),
+            let pair = self.pairs.tasks[&old].clone();
+            let here = here_of(task);
+            let fields = Fields {
+                due: Some(here.due.clone()),
                 completed: Some(false),
                 ..Fields::default()
             };
-            let (l, g) = (p.l.clone(), p.g.clone());
+            let (l, g) = (pair.l.clone(), pair.g.clone());
             if let Some(e) = self.call(true, "moving a repeat's date in Google Tasks", |a| {
-                a.patch(&l, &g, &f)
+                a.patch(&l, &g, &fields)
             })? {
                 self.r.sent += 1;
                 self.pairs.tasks.remove(&old);
@@ -2169,22 +2175,22 @@ impl Run<'_, '_, '_> {
                 self.pairs.tasks.insert(
                     key.to_string(),
                     Pair {
-                        l: p.l.clone(),
+                        l: pair.l.clone(),
                         g: e.id.clone(),
-                        m: p.m,
+                        m: pair.m,
                     },
                 );
-                pr.l.clone_from(&p.l);
+                pr.l.clone_from(&pair.l);
                 pr.g.clone_from(&e.id);
                 pr.etag.clone_from(&e.etag);
                 pr.there = there_of(&e);
                 pr.here = Side {
-                    due: h.due.clone(),
+                    due: here.due.clone(),
                     done: false,
                     ..pr.here
                 };
                 if pr.here.title.is_empty() {
-                    pr.here = h;
+                    pr.here = here;
                 }
                 self.st.proj.insert(key.to_string(), pr);
                 self.save();
@@ -2192,9 +2198,9 @@ impl Run<'_, '_, '_> {
                 open.push(old);
             }
         }
-        for k in open {
-            let p = self.pairs.tasks[&k].clone();
-            self.delete_there(&k, &p.l, &p.g)?;
+        for other_key in open {
+            let pair = self.pairs.tasks[&other_key].clone();
+            self.delete_there(&other_key, &pair.l, &pair.g)?;
         }
         Ok(())
     }

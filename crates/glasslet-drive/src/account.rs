@@ -352,6 +352,7 @@ impl Config {
     }
 
     /// Writes sync.json.
+    ///
     /// # Errors
     ///
     /// When the config folder cannot be created or the file cannot be written.
@@ -511,11 +512,13 @@ pub fn status(p: &Paths) -> Status {
 /// Where refresh tokens are kept: the OS keychain, or a map in tests.
 pub trait Vault {
     /// Reads the secret stored under `key`; none when there is none.
+    ///
     /// # Errors
     ///
     /// When the keychain cannot be read.
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     /// Stores `secret` under `key`.
+    ///
     /// # Errors
     ///
     /// When the keychain cannot be written.
@@ -986,6 +989,7 @@ fn remove_locked(p: &Paths, id: &str, then: &dyn Fn(&Paths)) -> Result<Removed, 
 }
 
 /// Removes the account `id`: its tokens and its row, without the sync lock.
+///
 /// # Errors
 ///
 /// When the keychain or `sync.json` cannot be written.

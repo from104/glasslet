@@ -349,6 +349,7 @@ pub fn load_acks(dir: &Path, device: &str) -> Vec<Ack> {
 }
 
 /// Writes the acknowledgements of `device`.
+///
 /// # Errors
 ///
 /// When the file cannot be written.

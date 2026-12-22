@@ -22,11 +22,13 @@ pub trait Remote {
     /// `NetError` on a failed request.
     fn get(&mut self, id: &str) -> Result<Option<File>, NetError>;
     /// One item's text.
+    ///
     /// # Errors
     ///
     /// `NetError` on a failed request or a missing item.
     fn download(&mut self, id: &str) -> Result<String, NetError>;
     /// Creates an item with its properties and content.
+    ///
     /// # Errors
     ///
     /// `NetError` on a failed request.
@@ -37,6 +39,7 @@ pub trait Remote {
         content: &str,
     ) -> Result<File, NetError>;
     /// Changes an item's name, properties or content.
+    ///
     /// # Errors
     ///
     /// `NetError` on a failed request or a missing item.
@@ -48,6 +51,7 @@ pub trait Remote {
         content: Option<&str>,
     ) -> Result<File, NetError>;
     /// Deletes an item; one that is gone already is no failure.
+    ///
     /// # Errors
     ///
     /// `NetError` on a failed request.

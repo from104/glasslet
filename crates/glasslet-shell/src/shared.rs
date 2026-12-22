@@ -77,6 +77,7 @@ impl Shared {
     }
 
     /// Writes `shared.json`.
+    ///
     /// # Errors
     ///
     /// When the config folder cannot be created or the file cannot be written.

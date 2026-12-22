@@ -205,17 +205,17 @@ impl Record {
 
 /// Round a decimal to Glasslet's 64 significant digits.
 #[must_use]
-pub fn round_precision(n: BigDecimal) -> BigDecimal {
+pub fn round_precision(n: &BigDecimal) -> BigDecimal {
     round(n)
 }
 
 /// Canonical plain string of a 64-digit rounded decimal.
 #[must_use]
 pub fn plain_number(n: &BigDecimal) -> String {
-    plain(&round(n.clone()))
+    plain(&round(n))
 }
 
-pub(crate) fn round(n: BigDecimal) -> BigDecimal {
+pub(crate) fn round(n: &BigDecimal) -> BigDecimal {
     let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
     n.with_precision_round(prec, RoundingMode::HalfUp)
         .normalized()
@@ -233,7 +233,7 @@ fn magnitude(n: &BigDecimal) -> i64 {
 
 /// Reject results too large to show or to keep computing with; a tiny
 /// result flushes to zero.
-fn checked(n: BigDecimal) -> Result<BigDecimal, CalcError> {
+fn checked(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let n = round(n);
     let m = magnitude(&n);
     if m > MAX_EXPONENT {
@@ -265,7 +265,7 @@ fn binary(
     b: &BigDecimal,
     word: u32,
 ) -> Result<BigDecimal, CalcError> {
-    checked(match op {
+    checked(&match op {
         BinaryOp::Add => a + b,
         BinaryOp::Sub => a - b,
         BinaryOp::Mul => a * b,
@@ -283,7 +283,7 @@ fn binary(
 }
 
 fn unary(op: UnaryOp, n: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
-    checked(match op {
+    checked(&match op {
         UnaryOp::Square => n.square(),
         UnaryOp::Sqrt => {
             if n.is_negative() {
@@ -631,6 +631,7 @@ impl Calculator {
     // ---- operations ------------------------------------------------------
 
     /// Applies a binary operator to the entered number, or chains it.
+    ///
     /// # Errors
     ///
     /// With the error of the pending operation, such as `DivideByZero` or `Overflow`.
@@ -651,6 +652,7 @@ impl Calculator {
     }
 
     /// Completes the pending operation.
+    ///
     /// # Errors
     ///
     /// With the error of the pending operation, such as `DivideByZero` or `Overflow`.
@@ -672,6 +674,7 @@ impl Calculator {
     }
 
     /// Applies a unary operator to the current number.
+    ///
     /// # Errors
     ///
     /// With the error of the operator, such as `NegativeRoot`, `NegativeFactorial` or `Undefined`.
@@ -708,7 +711,7 @@ impl Calculator {
     }
 
     /// A formula's value becomes the result, recorded with its text.
-    pub fn formula_result(&mut self, formula: &str, value: BigDecimal) {
+    pub fn formula_result(&mut self, formula: &str, value: &BigDecimal) {
         let value = round(value);
         self.push_record(Record {
             kind: RecordKind::Formula(formula.to_string()),
@@ -724,7 +727,7 @@ impl Calculator {
     /// Put a constant in the display. It acts like a result, so the next
     /// digit starts a new number (`QCalc` appended to π instead).
     pub fn set_constant(&mut self, c: Constant) {
-        self.current = round(math::constant(c));
+        self.current = round(&math::constant(c));
         self.buffer_reset = true;
         self.sync_to_buffer();
     }
@@ -811,7 +814,7 @@ impl Calculator {
             .take()
             .unwrap_or_else(|| (self.previous.clone(), self.current.clone()));
         let hundred = BigDecimal::from(100);
-        let result = checked(match op {
+        let result = checked(&match op {
             BinaryOp::Div => &self.previous * &hundred,
             _ => &self.previous / &hundred,
         })?;

@@ -189,6 +189,7 @@ pub fn bit_not(n: &BigDecimal, word: u32) -> BigDecimal {
 }
 
 /// Applies a bitwise operator to the whole parts of two numbers in a word of `word` bits (0 is unbounded).
+///
 /// # Errors
 ///
 /// `Overflow` when a shift count does not fit or the result is too large.
@@ -198,28 +199,28 @@ pub fn bit_binary(
     b: &BigDecimal,
     word: u32,
 ) -> Result<BigDecimal, CalcError> {
-    let (x, y) = (whole(a), whole(b));
-    let r = match op {
+    let (lhs, rhs) = (whole(a), whole(b));
+    let bits = match op {
         BitOp::Shl | BitOp::Shr => {
-            let s: u32 = y.try_into().map_err(|_| CalcError::Overflow)?;
+            let shift: u32 = rhs.try_into().map_err(|_| CalcError::Overflow)?;
             if op == BitOp::Shl {
-                if word == 0 && s > 3400 {
+                if word == 0 && shift > 3400 {
                     return Err(CalcError::Overflow);
                 }
-                truncate(x << s, word)
+                truncate(lhs << shift, word)
             } else {
-                truncate(x >> s, word)
+                truncate(lhs >> shift, word)
             }
         }
-        BitOp::And => truncate(x & y, word),
-        BitOp::Or => truncate(x | y, word),
-        BitOp::Xor => truncate(x ^ y, word),
-        BitOp::Nand => not(&truncate(x & y, word), word),
-        BitOp::Nor => not(&truncate(x | y, word), word),
-        BitOp::Xnor => not(&truncate(x ^ y, word), word),
+        BitOp::And => truncate(lhs & rhs, word),
+        BitOp::Or => truncate(lhs | rhs, word),
+        BitOp::Xor => truncate(lhs ^ rhs, word),
+        BitOp::Nand => not(&truncate(lhs & rhs, word), word),
+        BitOp::Nor => not(&truncate(lhs | rhs, word), word),
+        BitOp::Xnor => not(&truncate(lhs ^ rhs, word), word),
     };
-    debug_assert_ne!(r.sign(), Sign::Minus);
-    Ok(BigDecimal::from(r))
+    debug_assert_ne!(bits.sign(), Sign::Minus);
+    Ok(BigDecimal::from(bits))
 }
 
 /// Whether a number is already what the bit operations use.

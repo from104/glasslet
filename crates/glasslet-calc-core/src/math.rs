@@ -38,7 +38,7 @@ fn lit(s: &str) -> BigDecimal {
     BigDecimal::from_str(s).expect("valid constant")
 }
 
-fn work(n: BigDecimal) -> BigDecimal {
+fn work(n: &BigDecimal) -> BigDecimal {
     n.with_precision_round(
         NonZeroU64::new(WORK).expect("non-zero"),
         RoundingMode::HalfEven,
@@ -113,21 +113,21 @@ pub fn exp(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let mut r = x.clone();
     let small = BigDecimal::new(1.into(), 3);
     while r.abs() > small {
-        r = work(r / BigDecimal::from(2));
+        r = work(&(r / BigDecimal::from(2)));
         k += 1;
     }
     let eps = epsilon();
     let mut sum = BigDecimal::one();
     let mut term = BigDecimal::one();
     for i in 1u32.. {
-        term = work(&term * &r / BigDecimal::from(i));
+        term = work(&(&term * &r / BigDecimal::from(i)));
         if term.abs() < eps {
             break;
         }
         sum += &term;
     }
     for _ in 0..k {
-        sum = work(sum.square());
+        sum = work(&sum.square());
     }
     Ok(sum)
 }
@@ -145,31 +145,31 @@ pub fn ln(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if !x.is_positive() {
         return Err(CalcError::Undefined);
     }
-    // x = m · 10^k with 1 ≤ m < 10
+    // x = mantissa · 10^exp10 with 1 ≤ mantissa < 10
     let (int, scale) = x.as_bigint_and_exponent();
     let digits = to_int::<i64>(int.magnitude().to_string().len());
-    let k = digits - 1 - scale;
-    let m = BigDecimal::new(int, digits - 1);
-    // m^(1/16) is within 1.16 of 1, so the atanh series converges fast.
-    let mut r = m;
+    let exp10 = digits - 1 - scale;
+    let mantissa = BigDecimal::new(int, digits - 1);
+    // mantissa^(1/16) is within 1.16 of 1, so the atanh series converges fast.
+    let mut root = mantissa;
     for _ in 0..4 {
-        r = work(r.sqrt().expect("positive"));
+        root = work(&root.sqrt().expect("positive"));
     }
-    let z = work((&r - BigDecimal::one()) / (&r + BigDecimal::one()));
-    let z2 = work(z.square());
+    let ratio = work(&((&root - BigDecimal::one()) / (&root + BigDecimal::one())));
+    let z2 = work(&ratio.square());
     let eps = epsilon();
-    let mut sum = z.clone();
-    let mut power = z;
+    let mut sum = ratio.clone();
+    let mut power = ratio;
     for i in (3u32..).step_by(2) {
-        power = work(&power * &z2);
-        let term = work(&power / BigDecimal::from(i));
+        power = work(&(&power * &z2));
+        let term = work(&(&power / BigDecimal::from(i)));
         if term.abs() < eps {
             break;
         }
         sum += term;
     }
     Ok(work(
-        sum * BigDecimal::from(32) + lit(LN10) * BigDecimal::from(k),
+        &(sum * BigDecimal::from(32) + lit(LN10) * BigDecimal::from(exp10)),
     ))
 }
 
@@ -180,11 +180,11 @@ fn powi(base: &BigDecimal, exp: u64) -> BigDecimal {
     let mut e = exp;
     while e > 0 {
         if e & 1 == 1 {
-            result = work(&result * &b);
+            result = work(&(&result * &b));
         }
         e >>= 1;
         if e > 0 {
-            b = work(b.square());
+            b = work(&b.square());
         }
     }
     result
@@ -225,7 +225,7 @@ pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
         let e = b.abs().to_u64().ok_or(CalcError::Overflow)?;
         let p = powi(a, e);
         return Ok(if b.is_negative() {
-            work(BigDecimal::one() / p)
+            work(&(BigDecimal::one() / p))
         } else {
             p
         });
@@ -233,7 +233,7 @@ pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if a.is_negative() {
         return Err(CalcError::Undefined);
     }
-    exp(&work(b * ln(a)?))
+    exp(&work(&(b * ln(a)?)))
 }
 
 /// The `n`-th root of `x` (`ⁿ√x`). Odd roots of negatives are real.
@@ -261,7 +261,7 @@ pub fn root(x: &BigDecimal, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
         }
         return Ok(-root(&x.abs(), n)?);
     }
-    exp(&work(ln(x)? / n))
+    exp(&work(&(ln(x)? / n)))
 }
 
 /// n! for whole n ≥ 0 (mathjs `BigNumber` factorial is integer-only).
@@ -283,7 +283,7 @@ pub fn factorial(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
         .ok_or(CalcError::Overflow)?;
     let mut acc = BigDecimal::one();
     for i in 2..=n {
-        acc = work(acc * BigDecimal::from(i));
+        acc = work(&(acc * BigDecimal::from(i)));
     }
     Ok(acc)
 }
@@ -335,11 +335,11 @@ pub fn tan_deg(d: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if c64.is_zero() {
         return Err(CalcError::Undefined);
     }
-    Ok(work(sin_deg(d) / c))
+    Ok(work(&(sin_deg(d) / c)))
 }
 
 fn rad(deg: &BigDecimal) -> BigDecimal {
-    work(deg * pi() / BigDecimal::from(180))
+    work(&(deg * pi() / BigDecimal::from(180)))
 }
 
 fn sin_series(x: &BigDecimal) -> BigDecimal {
@@ -355,14 +355,14 @@ fn series(first: BigDecimal, x: &BigDecimal, start: u32) -> BigDecimal {
     if x.is_zero() {
         return first;
     }
-    let x2 = work(x.square());
+    let x2 = work(&x.square());
     let eps = epsilon();
     let mut sum = first.clone();
     let mut term = first;
     let mut i = start;
     loop {
         let d = BigDecimal::from((i + 1) * (i + 2));
-        term = work(-(&term * &x2) / d);
+        term = work(&(-(&term * &x2) / d));
         if term.abs() < eps {
             break;
         }
@@ -375,7 +375,7 @@ fn series(first: BigDecimal, x: &BigDecimal, start: u32) -> BigDecimal {
 /// atan in degrees.
 #[must_use]
 pub fn atan_deg(x: &BigDecimal) -> BigDecimal {
-    work(atan_rad(x) * BigDecimal::from(180) / pi())
+    work(&(atan_rad(x) * BigDecimal::from(180) / pi()))
 }
 
 /// atan in radians: |x| > 1 folds to π/2 − atan(1/x), then two halvings
@@ -386,32 +386,32 @@ fn atan_rad(x: &BigDecimal) -> BigDecimal {
     }
     if x.abs() > BigDecimal::one() {
         let half_pi = pi() / BigDecimal::from(2);
-        let r = atan_rad(&work(BigDecimal::one() / x));
+        let r = atan_rad(&work(&(BigDecimal::one() / x)));
         return if x.is_positive() {
-            work(half_pi - r)
+            work(&(half_pi - r))
         } else {
-            work(-half_pi - r)
+            work(&(-half_pi - r))
         };
     }
     let mut y = x.clone();
     for _ in 0..2 {
-        let root = work((BigDecimal::one() + y.square()).sqrt().expect("positive"));
-        y = work(&y / (BigDecimal::one() + root));
+        let root = work(&((BigDecimal::one() + y.square()).sqrt().expect("positive")));
+        y = work(&(&y / (BigDecimal::one() + root)));
     }
     // atan y = y − y³/3 + y⁵/5 − …
-    let y2 = work(y.square());
+    let y2 = work(&y.square());
     let eps = epsilon();
     let mut sum = y.clone();
     let mut power = y;
     for i in (3u32..).step_by(2) {
-        power = work(-(&power * &y2));
-        let term = work(&power / BigDecimal::from(i));
+        power = work(&(-(&power * &y2)));
+        let term = work(&(&power / BigDecimal::from(i)));
         if term.abs() < eps {
             break;
         }
         sum += term;
     }
-    work(sum * BigDecimal::from(4))
+    work(&(sum * BigDecimal::from(4)))
 }
 
 /// asin in degrees, |x| ≤ 1.
@@ -430,8 +430,8 @@ pub fn asin_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if x.abs() == BigDecimal::one() {
         return Ok(BigDecimal::from(90) * BigDecimal::from(if x.is_negative() { -1 } else { 1 }));
     }
-    let d = work((BigDecimal::one() - x.square()).sqrt().expect("positive"));
-    Ok(atan_deg(&work(x / d)))
+    let d = work(&((BigDecimal::one() - x.square()).sqrt().expect("positive")));
+    Ok(atan_deg(&work(&(x / d))))
 }
 
 /// acos in degrees, |x| ≤ 1.
@@ -456,7 +456,7 @@ pub fn atan2_deg(y: &BigDecimal, x: &BigDecimal) -> Result<BigDecimal, CalcError
             bigdecimal::num_bigint::Sign::NoSign => Ok(BigDecimal::zero()),
         };
     }
-    let a = atan_deg(&work(y / x));
+    let a = atan_deg(&work(&(y / x)));
     Ok(if x.is_positive() {
         a
     } else if y.is_negative() {

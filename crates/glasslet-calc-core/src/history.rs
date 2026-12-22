@@ -170,7 +170,6 @@ fn rows(text: &str) -> Vec<Vec<String>> {
                 cell.push('"');
             }
             (true, '"') => quoted = false,
-            (true, c) => cell.push(c),
             (false, '"') if cell.is_empty() => quoted = true,
             (false, ',') => row.push(std::mem::take(&mut cell)),
             (false, '\r') => {}
@@ -178,7 +177,7 @@ fn rows(text: &str) -> Vec<Vec<String>> {
                 row.push(std::mem::take(&mut cell));
                 rows.push(std::mem::take(&mut row));
             }
-            (false, c) => cell.push(c),
+            (_, c) => cell.push(c),
         }
     }
     if !cell.is_empty() || !row.is_empty() {
@@ -326,7 +325,7 @@ pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<
     for d in disk {
         if let Some(b) = base_by_id.get(&d.id) {
             match local_by_id.get(&d.id) {
-                None => continue, // deleted locally
+                None => {} // deleted locally
                 Some(l) => {
                     let mut r = d.clone();
                     if l.memo != b.memo {

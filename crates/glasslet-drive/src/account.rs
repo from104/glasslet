@@ -351,6 +351,10 @@ impl Config {
         }
     }
 
+    /// Writes sync.json.
+    /// # Errors
+    ///
+    /// When the config folder cannot be created or the file cannot be written.
     pub fn save(&self, p: &Paths) -> Result<(), String> {
         std::fs::create_dir_all(&p.config_root).map_err(|e| e.to_string())?;
         glasslet_shell::paths::write_atomic(&Self::file(p), &self.to_text())
@@ -381,6 +385,10 @@ impl Config {
 
     /// Reads sync.json again, changes it and saves it, under a short lock
     /// of its own (five apps and the CLI write it; never the long sync lock).
+    ///
+    /// # Errors
+    ///
+    /// When the config lock stays busy for 10 s, or `sync.json` cannot be written.
     pub fn update<R>(p: &Paths, f: impl FnOnce(&mut Config) -> R) -> Result<R, String> {
         let _l = glasslet_shell::paths::DirLock::try_acquire_for(
             &p.state_root.join("sync-config"),
@@ -502,9 +510,21 @@ pub fn status(p: &Paths) -> Status {
 
 /// Where refresh tokens are kept: the OS keychain, or a map in tests.
 pub trait Vault {
+    /// Reads the secret stored under `key`; none when there is none.
+    /// # Errors
+    ///
+    /// When the keychain cannot be read.
     fn get(&self, key: &str) -> Result<Option<String>, String>;
+    /// Stores `secret` under `key`.
+    /// # Errors
+    ///
+    /// When the keychain cannot be written.
     fn set(&self, key: &str, secret: &str) -> Result<(), String>;
     /// Gone already is no failure.
+    ///
+    /// # Errors
+    ///
+    /// When the keychain cannot be written.
     fn delete(&self, key: &str) -> Result<(), String>;
 }
 
@@ -546,6 +566,10 @@ impl Vault for Keychain {
 }
 
 /// The Drive account's refresh token (moves Memo's older entry once).
+///
+/// # Errors
+///
+/// When the keychain cannot be read or the older entry cannot be moved.
 pub fn refresh_token(p: &Paths) -> Result<Option<String>, String> {
     let c = Config::load(p);
     match c
@@ -652,6 +676,10 @@ pub fn scopes_for(c: &Config, who: &For, extra: &[&str]) -> Vec<String> {
 /// Records a finished sign-in (the keychain first, then sync.json; GOOGLE-
 /// ACCOUNTS-DESIGN §3.2): the same account keeps one row and gets the new
 /// token; an account other than the one asked for never replaces it.
+///
+/// # Errors
+///
+/// When the keychain or `sync.json` cannot be written, or the account that came back is not the one asked for.
 pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed, String> {
     let email = came.email.trim().to_lowercase();
     if email.is_empty() {
@@ -749,6 +777,10 @@ pub fn record(p: &Paths, v: &dyn Vault, who: &For, came: &Came) -> Result<Signed
 
 /// Signs `who` in in the browser for its scopes and `extra`, keeps the
 /// refresh token in the keychain and records the account.
+///
+/// # Errors
+///
+/// When the browser sign-in fails or is cancelled, or the token or the account record cannot be stored.
 pub fn sign_in_for(
     p: &Paths,
     client_text: Option<&str>,
@@ -847,6 +879,10 @@ const USER_INFO: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 /// (and every scope granted before). With no Drive account, the account
 /// that signs in becomes it. Returns its email; an error when another
 /// account came back (it is added, the Drive account stays).
+///
+/// # Errors
+///
+/// When the sign-in fails, or another account came back than the Drive account (it is added, the Drive account stays).
 pub fn sign_in(
     p: &Paths,
     client_text: Option<&str>,
@@ -863,6 +899,10 @@ pub fn sign_in(
 }
 
 /// [`sign_in`] that ends as soon as `cancel` is set (nothing saved).
+///
+/// # Errors
+///
+/// As `sign_in`, and when `cancel` is set.
 pub fn sign_in_until(
     p: &Paths,
     client_text: Option<&str>,
@@ -928,6 +968,10 @@ pub struct Removed {
 /// (nothing on Google or in the data folders is deleted). Under the sync
 /// lock, so no sync runs with it half gone; `then` runs inside it when it
 /// was the Drive account (forgetting each part's state, agy design #3).
+///
+/// # Errors
+///
+/// When the sync lock stays busy, or the keychain or `sync.json` cannot be written.
 pub fn remove(p: &Paths, id: &str, then: &dyn Fn(&Paths)) -> Result<Removed, String> {
     let _lock = lock(p)?;
     remove_locked(p, id, then)
@@ -941,6 +985,10 @@ fn remove_locked(p: &Paths, id: &str, then: &dyn Fn(&Paths)) -> Result<Removed, 
     Ok(r)
 }
 
+/// Removes the account `id`: its tokens and its row, without the sync lock.
+/// # Errors
+///
+/// When the keychain or `sync.json` cannot be written.
 pub fn remove_with(p: &Paths, v: &dyn Vault, id: &str) -> Result<Removed, String> {
     // The tokens go first: a stop halfway leaves a row that asks to sign in
     // again, never a token no row knows of (agy implementation audit #8).
@@ -988,6 +1036,10 @@ pub fn remove_with(p: &Paths, v: &dyn Vault, id: &str) -> Result<Removed, String
 /// Drive's scope (sign it in for it first). The old Drive account's Tasks
 /// mirror goes on as one of the others (its pairs move with it, which
 /// `then` does with each part's state, inside the sync lock).
+///
+/// # Errors
+///
+/// When the sync lock stays busy, the account is unknown, or `sync.json` cannot be written.
 pub fn set_drive(p: &Paths, id: &str, then: &dyn Fn(&Paths, &str, &str)) -> Result<(), String> {
     let _lock = lock(p)?;
     let old = Config::update(p, |c| {
@@ -1025,6 +1077,10 @@ pub fn set_drive(p: &Paths, id: &str, then: &dyn Fn(&Paths, &str, &str)) -> Resu
 /// Turns Drive sync off and forgets the Drive account on this PC (nothing
 /// on Drive or on this PC is deleted). `then` clears each part's state
 /// inside the sync lock (a later sign-in starts it over as a first sync).
+///
+/// # Errors
+///
+/// When the sync lock stays busy, or the keychain or `sync.json` cannot be written.
 pub fn sign_out(p: &Paths, then: &dyn Fn(&Paths)) -> Result<(), String> {
     // Which account is the Drive account is read inside the lock, so a
     // switch running meanwhile cannot make this remove the wrong one.
@@ -1053,11 +1109,19 @@ pub fn sign_out(p: &Paths, then: &dyn Fn(&Paths)) -> Result<(), String> {
 
 /// The Suite's sync lock: one sync run at a time on this PC (every part,
 /// the app and the CLI). Kept fresh while held. Never taken by a save.
+///
+/// # Errors
+///
+/// When another sync holds the lock for 10 s.
 pub fn lock(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
     lock_or(p, "another sync is running; trying again soon")
 }
 
 /// [`lock`] for a change a person asked for, which is not tried again.
+///
+/// # Errors
+///
+/// When a sync holds the lock for 10 s.
 pub fn lock_for_change(p: &Paths) -> Result<glasslet_shell::paths::DirLock, String> {
     lock_or(p, "a sync is running; try again when it ends")
 }
@@ -1095,6 +1159,10 @@ impl std::fmt::Display for Need {
 
 /// The refresh token and client, for any Google API the sign-in has a
 /// scope for (Drive, Tasks…): `bearer()` gives a header value.
+///
+/// # Errors
+///
+/// `Need::Off` when sync is off, `SignIn` without a refresh token, `Error` for a missing client file or a keychain failure.
 pub fn token_source(p: &Paths) -> Result<RefreshToken, Need> {
     if !Config::load(p).google {
         return Err(Need::Off);
@@ -1112,11 +1180,19 @@ pub fn token_source(p: &Paths) -> Result<RefreshToken, Need> {
 
 /// Account `id`'s token for `scope` (Day's calendars, Todo's Tasks of an
 /// account that is not the Drive account).
+///
+/// # Errors
+///
+/// As `token_source`, and `SignIn` when the account has no token for `scope`.
 pub fn token_for(p: &Paths, id: &str, scope: &str) -> Result<RefreshToken, Need> {
     token_for_all(p, id, &[scope])
 }
 
 /// Account `id`'s token that has every one of `scopes`.
+///
+/// # Errors
+///
+/// As `token_source`, and `SignIn` when the account lacks one of `scopes`.
 pub fn token_for_all(p: &Paths, id: &str, scopes: &[&str]) -> Result<RefreshToken, Need> {
     let c = Config::load(p);
     let a = c.account(id).ok_or(Need::SignIn)?;
@@ -1138,6 +1214,10 @@ pub fn token_for_all(p: &Paths, id: &str, scopes: &[&str]) -> Result<RefreshToke
 /// Adds an older token kept elsewhere (Day's own Google sign-in) to the
 /// account of `email` as one more key (§4.2): a new account when none has
 /// that email. The caller deletes the older entry after this returns.
+///
+/// # Errors
+///
+/// When `email` or `refresh` is empty, or the keychain or `sync.json` cannot be written.
 pub fn adopt(
     p: &Paths,
     v: &dyn Vault,
@@ -1175,6 +1255,10 @@ pub fn adopt(
 }
 
 /// A signed-in Drive client on `t`.
+///
+/// # Errors
+///
+/// As `token_source`.
 pub fn drive<'t>(p: &Paths, t: &'t Ureq, now: i64) -> Result<Drive<'t>, Need> {
     Ok(Drive::with_source(t, Box::new(token_source(p)?), now))
 }

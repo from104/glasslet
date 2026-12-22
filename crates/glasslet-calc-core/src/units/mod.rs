@@ -82,6 +82,10 @@ impl Unit {
 
 /// Convert `x` between two units of a category. The caller rounds to 64
 /// digits like any other result.
+///
+/// # Errors
+///
+/// `Undefined` for an unknown category or unit, `DivideByZero` for a unit with a zero factor, or the error of the arithmetic.
 pub fn convert(
     category: &str,
     from: &str,
@@ -209,6 +213,10 @@ pub fn find_category(query: &str) -> Option<&'static Category> {
 /// Resolve `(from, to)` into a matching `(Category, Unit, Unit)`, preferring
 /// exact case-sensitive matches, then ASCII symbol aliases (`C` -> `°C`,
 /// `m2` -> `m²`), then unique case-insensitive matches.
+///
+/// # Errors
+///
+/// `LookupError` when the category or a unit is unknown, the units are of different categories, or the category is ambiguous.
 pub fn resolve_pair(
     category_hint: Option<&str>,
     from: &str,

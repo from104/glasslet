@@ -83,6 +83,10 @@ pub fn floor(n: &BigDecimal) -> BigDecimal {
 }
 
 /// Remainder with the sign of the dividend (decimal.js `mod`, `ROUND_DOWN`).
+///
+/// # Errors
+///
+/// `DivideByZero` when the divisor is zero.
 pub fn rem(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if b.is_zero() {
         return Err(CalcError::DivideByZero);
@@ -91,6 +95,10 @@ pub fn rem(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// e^x.
+///
+/// # Errors
+///
+/// `Overflow` when the result is past the overflow guard.
 pub fn exp(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     // e^2400 ≈ 10^1042: past the overflow guard either way.
     let approx = x.to_f64().unwrap_or(0.0);
@@ -125,6 +133,14 @@ pub fn exp(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// Natural log, x > 0.
+///
+/// # Errors
+///
+/// `Undefined` when `x` is not positive.
+///
+/// # Panics
+///
+/// Never in practice: each `expect` is on a constant or on a square root of a positive number.
 pub fn ln(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if !x.is_positive() {
         return Err(CalcError::Undefined);
@@ -183,6 +199,10 @@ fn log10_estimate(x: &BigDecimal) -> f64 {
 }
 
 /// a^b (`xⁿ`, `10ⁿ`).
+///
+/// # Errors
+///
+/// `DivideByZero` for zero to a negative power, `Overflow` when the result is too large, `Undefined` when there is no real result.
 pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if b.is_zero() {
         return Ok(BigDecimal::one());
@@ -217,6 +237,10 @@ pub fn pow(a: &BigDecimal, b: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// The `n`-th root of `x` (`ⁿ√x`). Odd roots of negatives are real.
+///
+/// # Errors
+///
+/// `NegativeRootIndex` for a negative index, `NegativeRoot` for an even root of a negative number, `Undefined` for a zero index.
 pub fn root(x: &BigDecimal, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if n.is_negative() {
         return Err(CalcError::NegativeRootIndex);
@@ -241,6 +265,10 @@ pub fn root(x: &BigDecimal, n: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// n! for whole n ≥ 0 (mathjs `BigNumber` factorial is integer-only).
+///
+/// # Errors
+///
+/// `NegativeFactorial` for a negative number, `Undefined` for a fraction, `Overflow` when the result is too large.
 pub fn factorial(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if n.is_negative() {
         return Err(CalcError::NegativeFactorial);
@@ -290,6 +318,14 @@ pub fn cos_deg(d: &BigDecimal) -> BigDecimal {
 }
 
 /// tan in degrees; undefined where cos is 0 (`QCalc` showed a huge number).
+///
+/// # Errors
+///
+/// `Undefined` where the cosine is zero.
+///
+/// # Panics
+///
+/// Never in practice: each `expect` is on a constant or on a square root of a positive number.
 pub fn tan_deg(d: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let c = cos_deg(d);
     let c64 = c.with_precision_round(
@@ -379,6 +415,14 @@ fn atan_rad(x: &BigDecimal) -> BigDecimal {
 }
 
 /// asin in degrees, |x| ≤ 1.
+///
+/// # Errors
+///
+/// `Undefined` when `|x|` is above 1.
+///
+/// # Panics
+///
+/// Never in practice: each `expect` is on a constant or on a square root of a positive number.
 pub fn asin_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if x.abs() > BigDecimal::one() {
         return Err(CalcError::Undefined);
@@ -391,11 +435,19 @@ pub fn asin_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
 }
 
 /// acos in degrees, |x| ≤ 1.
+///
+/// # Errors
+///
+/// `Undefined` when `|x|` is above 1.
 pub fn acos_deg(x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     Ok(BigDecimal::from(90) - asin_deg(x)?)
 }
 
 /// atan2(y, x) in degrees, in (−180, 180].
+///
+/// # Errors
+///
+/// Never in practice: every input has a result.
 pub fn atan2_deg(y: &BigDecimal, x: &BigDecimal) -> Result<BigDecimal, CalcError> {
     if x.is_zero() {
         return match y.sign() {

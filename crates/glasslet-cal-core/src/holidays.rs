@@ -256,6 +256,10 @@ impl Holidays {
     }
 
     /// The built-in set with the user's overrides; an error names the bad part.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not JSON, `v` is not 1, a date is bad, or `add` and `remove` are not lists of the right shape.
     pub fn with_overrides(json: &str) -> Result<Holidays, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("holidays.json: {e}"))?;

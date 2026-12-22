@@ -25,6 +25,10 @@ fn err(msg: impl Into<String>) -> io::Error {
 }
 
 /// Stores (or replaces) a secret.
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be written.
 pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
     if let Some(d) = file_dir() {
         return file::set(&d, service, key, secret);
@@ -33,6 +37,10 @@ pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
 }
 
 /// The secret, or `None` when there is none.
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be read.
 pub fn get(service: &str, key: &str) -> io::Result<Option<String>> {
     if let Some(d) = file_dir() {
         return file::get(&d, service, key);
@@ -41,6 +49,10 @@ pub fn get(service: &str, key: &str) -> io::Result<Option<String>> {
 }
 
 /// Removes a secret (no error when there is none).
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be changed.
 pub fn delete(service: &str, key: &str) -> io::Result<()> {
     if let Some(d) = file_dir() {
         return file::delete(&d, service, key);

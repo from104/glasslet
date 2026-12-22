@@ -47,6 +47,10 @@ fn to_utc(ev: &mut Event) {
 }
 
 /// Imports `text` into calendar `cal`. With `dry_run` nothing is written.
+///
+/// # Errors
+///
+/// `WriteError::Usage` when the text cannot be read, `NotFound` when the calendar is unknown, or the error of creating an event.
 pub fn import(
     store: &mut Store,
     cal: &str,

@@ -536,6 +536,10 @@ fn until_in_zone(rrule: &str, z: &Zone) -> Option<Date> {
 
 /// Reads the events of one .ics text (one series per UID; overrides join
 /// their series). Files with several UIDs give several events.
+///
+/// # Errors
+///
+/// When the text is not valid iCalendar (see `ics::parse`).
 pub fn read(text: &str) -> Result<Vec<Event>, String> {
     let top = crate::ics::parse(text)?;
     let mut out: Vec<Event> = Vec::new();

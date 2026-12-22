@@ -401,6 +401,10 @@ impl Prefs {
     /// Read a Glasslet settings file or a `QCalc` settings export. Missing
     /// keys keep their current value. Records inside (`QCalc` `calc.records`)
     /// come back separately, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not JSON or holds none of the `settings` and `glasslet` keys.
     pub fn merge_json(&mut self, text: &str) -> Result<Option<Vec<Record>>, SettingsError> {
         let v: Value = serde_json::from_str(text).map_err(|_| SettingsError)?;
         if !v.is_object() || !(v.get("settings").is_some() || v.get("glasslet").is_some()) {

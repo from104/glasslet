@@ -21,6 +21,10 @@ pub struct Busy;
 /// Take the lock in `dir`: `Ok(Some(file))` to keep while the app runs,
 /// `Ok(None)` when the file cannot be made (run without one), `Err(Busy)`
 /// when another copy holds it.
+///
+/// # Errors
+///
+/// `Busy` when another copy holds the lock.
 pub fn acquire(dir: &Path) -> Result<Option<File>, Busy> {
     let _ = std::fs::create_dir_all(dir);
     let mut opts = OpenOptions::new();
@@ -67,6 +71,10 @@ pub fn inbox(dir: &Path) -> PathBuf {
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Leave one command (a JSON object as text) in the inbox of `dir`.
+///
+/// # Errors
+///
+/// When the inbox folder or the command file cannot be written.
 pub fn send(dir: &Path, json: &str) -> std::io::Result<()> {
     let ns = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

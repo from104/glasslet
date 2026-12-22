@@ -66,6 +66,11 @@ impl Resp {
 
 /// Sends requests. A test can swap the transport.
 pub trait Transport {
+    /// Sends one request and returns the status, headers and body.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request or an unexpected status.
     fn send(
         &self,
         method: &str,
@@ -223,6 +228,10 @@ pub fn join(base: &str, href: &str) -> String {
 
 /// Sends, following up to 5 redirects with the same method and body, only
 /// within the same site (the sign-in goes with every request).
+///
+/// # Errors
+///
+/// `Insecure` for a plain `http://` address that is not on this machine, `NetError` on a failed request.
 pub fn send_follow(
     t: &dyn Transport,
     method: &str,

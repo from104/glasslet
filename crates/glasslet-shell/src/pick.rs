@@ -10,6 +10,10 @@ use std::path::PathBuf;
 pub struct NoPicker;
 
 /// The folder picked, `Ok(None)` when the person cancelled.
+///
+/// # Errors
+///
+/// `NoPicker` when no folder dialog can be shown here.
 pub fn folder(title: &str) -> Result<Option<PathBuf>, NoPicker> {
     imp::folder(title)
 }

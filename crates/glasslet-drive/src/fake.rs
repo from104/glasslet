@@ -28,6 +28,10 @@ impl Fake {
     pub fn new() -> Fake {
         Fake(Rc::new(RefCell::new(Drive::default())))
     }
+    /// Counts a call and fails it once the set number of calls is reached.
+    /// # Errors
+    ///
+    /// `Net` once the cut-off call count is reached.
     pub fn tick(&self) -> Result<(), NetError> {
         let mut d = self.0.borrow_mut();
         d.calls += 1;

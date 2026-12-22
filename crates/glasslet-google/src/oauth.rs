@@ -46,6 +46,10 @@ pub fn has_client(config_root: &Path) -> bool {
 
 /// The client to sign in with: a client file the person gave (it wins, so
 /// one can use their own Google Cloud project), else the built-in one.
+///
+/// # Errors
+///
+/// When the client file cannot be read and no built-in client exists, or its text is not a Google OAuth client file.
 pub fn load_client(config_root: &Path) -> Result<Client, String> {
     match std::fs::read_to_string(client_file(config_root)) {
         Ok(t) => Client::parse(&t),
@@ -55,6 +59,10 @@ pub fn load_client(config_root: &Path) -> Result<Client, String> {
 }
 
 /// Keeps a client file for the whole Suite (checked first).
+///
+/// # Errors
+///
+/// When the text is not a Google OAuth client file, or the file cannot be written.
 pub fn save_client(config_root: &Path, text: &str) -> Result<Client, String> {
     let c = Client::parse(text)?;
     std::fs::create_dir_all(config_root).map_err(|e| e.to_string())?;
@@ -79,6 +87,10 @@ pub struct Client {
 
 impl Client {
     /// Reads Google's `client_secret_….json` ("installed" app).
+    ///
+    /// # Errors
+    ///
+    /// When the text is not JSON, has no `installed` object or no client id.
     pub fn parse(text: &str) -> Result<Client, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let o = v
@@ -243,6 +255,10 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 /// A random-enough PKCE verifier (from the id noise, 3 × 26 chars).
 /// 32 random bytes from the system (RFC 7636 §4.1), base64url: 43 characters.
+///
+/// # Panics
+///
+/// When the system has no random numbers.
 #[must_use]
 pub fn verifier() -> String {
     let mut b = [0u8; 32];
@@ -375,6 +391,10 @@ pub struct Ask {
 /// Signs in in the system browser for `scopes` (`app` names the app on
 /// the page the browser lands on): listens on 127.0.0.1, opens Google's
 /// page with `open`, and waits for the code (5 minutes). Returns tokens.
+///
+/// # Errors
+///
+/// `NetError` when the browser or the loopback listener fails, the person refuses or the time runs out, or Google refuses the code.
 pub fn sign_in(
     t: &dyn Transport,
     c: &Client,
@@ -396,6 +416,10 @@ pub fn sign_in(
 
 /// [`sign_in`] that stops (an `Auth("cancelled")` error) as soon as
 /// `cancel` is set: the app's "cancel" while the browser is open.
+///
+/// # Errors
+///
+/// As `sign_in`, and `Auth("cancelled")` once `cancel` is set.
 pub fn sign_in_until(
     t: &dyn Transport,
     c: &Client,
@@ -452,6 +476,10 @@ fn auth_url(
 }
 
 /// [`sign_in_until`] with a hint or the account chooser ([`Ask`]).
+///
+/// # Errors
+///
+/// As `sign_in_until`.
 pub fn sign_in_asking(
     t: &dyn Transport,
     c: &Client,
@@ -593,6 +621,10 @@ fn unpct(s: &str) -> String {
 }
 
 /// A fresh access token from the refresh token.
+///
+/// # Errors
+///
+/// `Auth` when Google refuses the refresh token, `NetError` on a failed request.
 pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result<Tokens, NetError> {
     let body = form(&[
         ("client_id", &c.id),
@@ -630,6 +662,10 @@ pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result
 /// own sign-in (MOBILE-DESIGN), so API clients never own the refresh token.
 pub trait TokenSource {
     /// An `Authorization` header value valid now.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` when no token can be had.
     fn bearer(&mut self, t: &dyn Transport, now: i64) -> Result<String, NetError>;
 }
 

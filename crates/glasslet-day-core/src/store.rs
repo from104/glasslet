@@ -420,6 +420,11 @@ impl Store {
         s
     }
 
+    /// The roots the store was opened with.
+    ///
+    /// # Panics
+    ///
+    /// When the store was opened without roots.
     pub fn roots(&self) -> &Roots {
         self.roots.as_ref().expect("store without roots")
     }
@@ -713,12 +718,20 @@ impl Store {
 
     /// The event for a key or the start of one (`[<cal>/]uid[@rid]`), for
     /// reading: like [`Store::item`], one copy of a UID in several calendars.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown id, `Ambiguous` when several ids start with it.
     pub fn resolve(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
         self.resolve_in(id, false)
     }
 
     /// [`Store::resolve`] for a change: a UID in several calendars needs its
     /// calendar (`<cal>/uid`), so a change never lands on the wrong copy.
+    ///
+    /// # Errors
+    ///
+    /// As `resolve`, and `Usage` when the id names a whole series without an occurrence.
     pub fn resolve_one(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
         self.resolve_in(id, true)
     }
@@ -929,6 +942,10 @@ impl Store {
     }
 
     /// Makes a calendar; returns its id (`cal-` + 8 id characters).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `Io` when the calendar folder or its files cannot be written.
     pub fn cal_add(&mut self, name: &str, tint: &str) -> Result<String, WriteError> {
         let _l = self.lock()?;
         let tint = glasslet_shell::tint::canonical(tint)
@@ -961,6 +978,10 @@ impl Store {
     }
 
     /// First run: one calendar when there is none (DAY-DESIGN §3.7).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` or `Io` when a calendar has to be created and cannot be.
     pub fn ensure_calendar(&mut self, name: &str) -> Result<String, WriteError> {
         if let Some(c) = self.default_cal() {
             return Ok(c.id.clone());
@@ -968,6 +989,11 @@ impl Store {
         self.cal_add(name, "azalea")
     }
 
+    /// Renames a calendar.
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `NotFound` for an unknown calendar, `Io` when its file cannot be written.
     pub fn cal_rename(&mut self, id: &str, name: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -981,6 +1007,11 @@ impl Store {
         Ok(())
     }
 
+    /// Sets the tint of a calendar.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` for an unknown tint, `NotFound` for an unknown calendar, `Busy` or `Io` as the write goes.
     pub fn cal_tint(&mut self, id: &str, tint: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let t = glasslet_shell::tint::canonical(tint)
@@ -996,6 +1027,11 @@ impl Store {
         Ok(())
     }
 
+    /// Makes a calendar the default one.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` or `Io` as the write goes.
     pub fn set_default(&mut self, id: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         if self.cal(id).is_none() {
@@ -1007,6 +1043,10 @@ impl Store {
     }
 
     /// Moves a whole calendar folder to the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` when the lock stays busy, `Io` when the folder cannot be moved to the trash.
     pub fn cal_remove(&mut self, id: &str, now: i64) -> Result<usize, WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1045,6 +1085,10 @@ impl Store {
     }
 
     /// Adds a new event to `cal`; returns its uid.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` when the lock stays busy, `Io` when the file cannot be written.
     pub fn create(&mut self, cal: &str, mut ev: Event, now: i64) -> Result<String, WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1148,6 +1192,10 @@ impl Store {
     }
 
     /// Changes the whole series with `f` (SEQUENCE and LAST-MODIFIED go up).
+    ///
+    /// # Errors
+    ///
+    /// As `modify_expect` without a check of the file's state.
     pub fn modify(
         &mut self,
         uid: &str,
@@ -1159,6 +1207,10 @@ impl Store {
 
     /// [`Store::modify`] that also refuses when the file is no longer what
     /// the caller saw (`expect`), even after a reload.
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `Changed` when the file changed since it was read, `NotFound` for an unknown uid, `Io` on write errors.
     pub fn modify_expect(
         &mut self,
         uid: &str,
@@ -1186,6 +1238,10 @@ impl Store {
 
     /// Applies `ch` to the event or occurrence `id` (`uid[@rid]`) with
     /// `scope`. Returns the id to show afterwards.
+    ///
+    /// # Errors
+    ///
+    /// As `edit_expect` without a check of the file's state.
     pub fn edit(
         &mut self,
         id: &str,
@@ -1197,6 +1253,10 @@ impl Store {
     }
 
     /// [`Store::edit`] refusing when the event changed since `expect`.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `ReadOnly` when the series has rule parts this core cannot rewrite, `Usage` for a change that does not fit the scope, plus the errors of `modify_expect`.
     pub fn edit_expect(
         &mut self,
         id: &str,
@@ -1267,6 +1327,10 @@ impl Store {
     }
 
     /// Removes an occurrence (EXDATE) or the whole event (to the trash).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `Usage` for a scope that does not fit, `ReadOnly` for a series this core cannot rewrite, plus the errors of the write.
     pub fn remove(&mut self, id: &str, scope: Scope, now: i64) -> Result<(), WriteError> {
         let (it, rid) = self.resolve_one(id)?;
         let k = key(&it.cal, &it.event.uid);
@@ -1319,6 +1383,10 @@ impl Store {
     }
 
     /// Brings an event back from the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when the item or its calendar is gone, `Changed` when the trash file changed, `Usage` when the event cannot be put back, `Busy` or `Io` as the write goes.
     pub fn restore(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let i = self.trash_index(k)?;
@@ -1366,6 +1434,10 @@ impl Store {
     }
 
     /// Deletes for good (from the items or the trash).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `Changed` when the file changed since it was read, `Busy` or `Io` as the delete goes.
     pub fn purge(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         // The trash first (an id or its start), then the events.
@@ -1400,6 +1472,10 @@ impl Store {
     }
 
     /// Moves an event to another calendar (its file moves too).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown event or calendar, `Usage` when it cannot move, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn move_to_cal(&mut self, uid: &str, cal: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let i = self.index(uid)?;
@@ -1445,6 +1521,10 @@ impl Store {
     /// Keeps one file of a conflict; the others go to the trash (marked with
     /// their deletion time, so they are emptied after 30 days like any other).
     /// A lone conflict-named file is renamed to a normal name.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown conflict, `Io` when a file cannot be read, moved or written, `Busy` when the lock stays busy.
     pub fn keep_conflict(&mut self, keep: &Path, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1518,6 +1598,10 @@ impl Store {
     /// copy: lines Day does not know stay as they are). Replaces the event
     /// with that UID in `cal`, or adds it there (the same UID in another
     /// calendar is another event and stays as it is). Returns the UID.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` unless the text holds exactly one event, `NotFound` for an unknown calendar, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn write_raw(&mut self, cal: &str, text: &str, now: i64) -> Result<String, WriteError> {
         let evs = read(text).map_err(WriteError::Usage)?;
         let uid = match evs.as_slice() {
@@ -1589,6 +1673,10 @@ impl Store {
     /// a conflict copy beside the event and puts the server's `text` in its
     /// place, in one locked step. `Changed` when the file is no longer `local`
     /// (an edit here meanwhile is never overwritten).
+    ///
+    /// # Errors
+    ///
+    /// `Usage` unless the text holds exactly one event, `NotFound` for an unknown uid, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn replace_keeping(
         &mut self,
         cal: &str,
@@ -1636,6 +1724,10 @@ impl Store {
 
     /// Keeps a text beside its event as a conflict copy (sync: both sides
     /// changed; §14.6 shows it and "keep this one" chooses).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown event, `Busy` when the lock stays busy, `Io` when the copy cannot be written.
     pub fn write_conflict_copy(&mut self, k: &str, text: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let it = self.items[self.index(k)?].clone();
@@ -1660,6 +1752,10 @@ impl Store {
 
     /// Puts back an earlier text of an event's file (undo), only when the
     /// file is still what this store last wrote.
+    ///
+    /// # Errors
+    ///
+    /// `Changed` when the file changed since it was read, `NotFound` for an unknown uid, `Io` when the text is not one event or cannot be written, `Busy` when the lock stays busy.
     pub fn put_back(
         &mut self,
         uid: &str,

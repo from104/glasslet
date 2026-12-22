@@ -351,6 +351,10 @@ fn quick(id: &str) -> Option<(BinaryOp, i64)> {
 }
 
 /// Run one key id. `Ok(false)` means the id is unknown.
+///
+/// # Errors
+///
+/// With the calculator's error for the key (division by zero, overflow, a digit the radix lacks, and so on).
 pub fn press(
     calc: &mut Calculator,
     shift: &mut Shift,

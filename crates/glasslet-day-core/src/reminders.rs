@@ -223,6 +223,10 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
 }
 
 /// Reads Day's data and writes `day.json` (Clock, Day at start, the CLI).
+///
+/// # Errors
+///
+/// When the data folder is busy for 400 ms, or when a file cannot be read or written.
 pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
     // Short wait: Clock calls this on its own beat and tries again later.
     let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?

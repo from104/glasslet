@@ -361,6 +361,10 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
 /// pulled inside the nearest one instead of left out of reach.
 /// Called before `show`, the window opens there (see `place_before_show`);
 /// call it again once it shows, to check the place against the monitors.
+///
+/// # Panics
+///
+/// Never in practice: the `expect` is on a monitor list checked to be non-empty.
 pub fn restore_place(
     window: &slint::Window,
     pos: Option<(i32, i32)>,

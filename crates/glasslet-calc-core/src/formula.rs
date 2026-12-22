@@ -434,6 +434,10 @@ fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
 }
 
 /// Evaluate a formula. The result is rounded to 64 digits.
+///
+/// # Errors
+///
+/// `Syntax` or `Paren` for a malformed formula, `UnknownSymbol` for an unbound name, `Calc` for an arithmetic error.
 pub fn evaluate(src: &str, scope: &Scope) -> R<BigDecimal> {
     let toks = lex(src)?;
     if toks.is_empty() {
@@ -757,6 +761,10 @@ impl Input {
     }
 
     /// Evaluate into the calculator, record it, and start a new formula.
+    ///
+    /// # Errors
+    ///
+    /// As the free function `evaluate`, with the scope taken from the calculator.
     pub fn evaluate(&mut self, calc: &mut crate::Calculator) -> Result<(), FormulaError> {
         let expr = self.expr.trim().to_string();
         if expr.is_empty() {

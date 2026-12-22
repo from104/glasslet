@@ -493,6 +493,10 @@ mod net {
     /// The latest release when it is newer than this build. `Ok(None)`: up
     /// to date. The address is GitHub's, or `GLASSLET_UPDATE_URL` in a test
     /// run (then nothing is ever installed: see `install`).
+    ///
+    /// # Errors
+    ///
+    /// When the release list cannot be fetched or is not understood.
     pub fn check(format: Format) -> Result<Option<Release>, String> {
         let url = match std::env::var("GLASSLET_UPDATE_URL") {
             Ok(u) if crate::paths::is_scratch() => u,
@@ -512,6 +516,10 @@ mod net {
 
     /// Fetch the release's file for this copy into `dir` and check it
     /// against SHA256SUMS. Returns the file.
+    ///
+    /// # Errors
+    ///
+    /// When the release has no file for this install, the download fails, or its checksum does not match SHA256SUMS.
     pub fn download(r: &Release, dir: &Path) -> Result<PathBuf, String> {
         let (name, url) = r
             .asset
@@ -574,6 +582,10 @@ pub enum Started {
 /// Memo's instance folder) when they run, runs the MSI, then starts Clock,
 /// and Calc and Memo if they ran, again whatever the MSI did. deb, rpm: `pkexec` with the package manager on
 /// a thread; `done` gets the result. Never in a test run.
+///
+/// # Errors
+///
+/// When this is not a test run or development build, or the installer cannot be started.
 pub fn install(
     format: Format,
     file: &Path,

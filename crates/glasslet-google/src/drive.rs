@@ -171,6 +171,10 @@ impl<'t> Drive<'t> {
     /// Every file in the app data folder, all pages. Fails as a whole: a
     /// partial list is never returned (a sync must not take "missing" for
     /// "deleted").
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request, or `Parse` for an incomplete list.
     pub fn list(&mut self) -> Result<Vec<File>, NetError> {
         let mut out = Vec::new();
         let mut page = String::new();
@@ -200,6 +204,10 @@ impl<'t> Drive<'t> {
     }
 
     /// One file's metadata now.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request, or `Parse` when the answer holds no file.
     pub fn get(&mut self, id: &str) -> Result<File, NetError> {
         let v = self.json(
             "GET",
@@ -210,6 +218,10 @@ impl<'t> Drive<'t> {
     }
 
     /// A file's content (text: Glasslet keeps only UTF-8 there).
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     pub fn download(&mut self, id: &str) -> Result<String, NetError> {
         self.call(
             "GET",
@@ -236,6 +248,10 @@ impl<'t> Drive<'t> {
     }
 
     /// A new file in the app data folder.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     pub fn create(
         &mut self,
         name: &str,
@@ -255,6 +271,10 @@ impl<'t> Drive<'t> {
 
     /// Change a file: its name, its properties (`None` value removes one),
     /// and its content when given.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     pub fn update(
         &mut self,
         id: &str,
@@ -301,6 +321,10 @@ impl<'t> Drive<'t> {
     }
 
     /// Delete for good (only for tombstones past their time).
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request; an item that is gone already is no error.
     pub fn delete(&mut self, id: &str) -> Result<(), NetError> {
         match self.call(
             "DELETE",
@@ -314,6 +338,10 @@ impl<'t> Drive<'t> {
     }
 
     /// The signed-in user's email (shown in settings), if Drive tells it.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     pub fn email(&mut self) -> Result<String, NetError> {
         let v = self.json(
             "GET",

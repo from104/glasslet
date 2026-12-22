@@ -195,6 +195,11 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// Writes the settings file.
+    ///
+    /// # Errors
+    ///
+    /// When the settings file cannot be written.
     pub fn save(&self, p: &crate::store::Paths) -> std::io::Result<()> {
         glasslet_shell::paths::write_atomic(&p.settings(), &self.to_text())
     }

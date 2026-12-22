@@ -118,6 +118,10 @@ impl Rule {
     /// `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;UNTIL=20271231` (an `RRULE:`
     /// prefix is allowed; UNTIL may be a date or a date-time, whose date part
     /// is kept). Unsupported parts are an error, so nothing is silently lost.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not ASCII, a part is unknown or malformed, or `FREQ` is missing or unsupported.
     pub fn parse(rrule: &str) -> Result<Rule, String> {
         let s = rrule.trim();
         if !s.is_ascii() {

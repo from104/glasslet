@@ -120,6 +120,10 @@ pub fn decimal_text_to(s: &str, radix: u32) -> String {
 }
 
 /// Text in `radix` → decimal number.
+///
+/// # Errors
+///
+/// `InvalidDigit` for a character the radix lacks.
 pub fn from_radix(s: &str, radix: u32) -> Result<BigDecimal, CalcError> {
     let t = s.trim_end_matches('.');
     let t = if t.is_empty() || t == "-" { "0" } else { t };
@@ -184,6 +188,10 @@ pub fn bit_not(n: &BigDecimal, word: u32) -> BigDecimal {
     BigDecimal::from(not(&truncate(whole(n), word), word))
 }
 
+/// Applies a bitwise operator to the whole parts of two numbers in a word of `word` bits (0 is unbounded).
+/// # Errors
+///
+/// `Overflow` when a shift count does not fit or the result is too large.
 pub fn bit_binary(
     op: BitOp,
     a: &BigDecimal,

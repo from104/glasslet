@@ -9,6 +9,10 @@ const S: [u32; 64] = [
 ];
 
 /// MD5 of `data` (identity only: never for security).
+///
+/// # Panics
+///
+/// Never: the only `expect` converts four bytes of a 64-byte chunk.
 #[must_use]
 pub fn md5(data: &[u8]) -> [u8; 16] {
     let k: [u32; 64] =

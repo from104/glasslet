@@ -131,6 +131,10 @@ impl Item {
 }
 
 /// Read a reminders file's text. Items without an id are skipped.
+///
+/// # Errors
+///
+/// When the text is not JSON.
 pub fn parse(text: &str) -> Result<Vec<Item>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let items = match &v {
@@ -168,6 +172,10 @@ pub enum LoadError {
 /// Load one source's items: none when the file is missing. A file that is
 /// not valid JSON is never overwritten: it is renamed to
 /// `<name>.bad-<ms>` and reported.
+///
+/// # Errors
+///
+/// `Bad` when the file is not JSON (it is set aside), `Io` when it cannot be read.
 pub fn load(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
     let f = file(dir, source);
     let text = match std::fs::read_to_string(&f) {
@@ -192,6 +200,10 @@ pub fn keep_bad(f: &Path) -> LoadError {
 
 /// Read another app's file: like [`load`], but a bad file is left where it
 /// is (only its owner sets it aside) and reported as `Bad(its path)`.
+///
+/// # Errors
+///
+/// `Bad` when the file is not JSON (it is left in place), `Io` when it cannot be read.
 pub fn read(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
     let f = file(dir, source);
     let text = match std::fs::read_to_string(&f) {
@@ -203,6 +215,10 @@ pub fn read(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
 }
 
 /// Save one source's items under the folder lock, atomically.
+///
+/// # Errors
+///
+/// When the folder cannot be created or locked, or the file cannot be written.
 pub fn save(dir: &Path, source: &str, items: &[Item]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let _lock = crate::paths::DirLock::acquire(dir)?;
@@ -332,6 +348,10 @@ pub fn load_acks(dir: &Path, device: &str) -> Vec<Ack> {
         .unwrap_or_default()
 }
 
+/// Writes the acknowledgements of `device`.
+/// # Errors
+///
+/// When the file cannot be written.
 pub fn save_acks(dir: &Path, device: &str, acks: &[Ack]) -> std::io::Result<()> {
     crate::paths::write_atomic(&acks_file(dir, device), &acks_text(acks))
 }

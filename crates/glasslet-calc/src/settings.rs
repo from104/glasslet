@@ -187,7 +187,7 @@ fn mode_rows(app: &App) -> Vec<SettingRow> {
                 enabled: p.radix.show,
                 ..valued(
                     "radix-type",
-                    "Radix display (Ctrl+Alt+\\)",
+                    "Radix display (Ctrl+\\)",
                     t(if p.radix.prefix { "Prefix" } else { "Suffix" }),
                 )
             },

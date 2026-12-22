@@ -45,6 +45,8 @@ pub struct App {
     pub saved_prefs: Prefs,
     pub saved_records: Vec<Record>,
     pub unsaved: Unsaved,
+    /// A write on its way to the disk (`store.rs`).
+    pub writing: Option<super::store::Writing>,
     /// Last seen file mtimes (settings, history, rates) to detect CLI edits.
     pub mtimes: (
         Option<std::time::SystemTime>,

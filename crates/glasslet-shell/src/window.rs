@@ -257,7 +257,20 @@ pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
 /// one), never below the minimum and never beyond the screen. The largest
 /// logical size, or None before the window has a monitor.
 pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)> {
-    let m = crate::native::current_monitor(window)?;
+    Some(limits_on(&crate::native::current_monitor(window)?, min))
+}
+
+/// The same before the window shows. Its monitor is not known yet, so the
+/// largest limits of all: right with one monitor, and never too small for the
+/// one it opens on. `None` where the monitors are not known yet either (winit).
+pub fn size_limits_before_show(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)> {
+    let (all, _) = crate::native::monitors(window);
+    all.iter()
+        .map(|m| limits_on(m, min))
+        .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+}
+
+fn limits_on(m: &crate::native::Monitor, min: (f64, f64)) -> (f32, f32) {
     let (w, h) = (f64::from(m.width) / m.scale, f64::from(m.height) / m.scale);
     let (max_w, max_h) = if w > h {
         (w / 2.0, h * 2.0 / 3.0)
@@ -265,10 +278,10 @@ pub fn size_limits(window: &slint::Window, min: (f64, f64)) -> Option<(f32, f32)
         (w * 2.0 / 3.0, h / 3.0)
     };
     let (min_w, min_h) = (min.0.min(w), min.1.min(h));
-    Some((
+    (
         to_f32(max_w.min(w).max(min_w)),
         to_f32(max_h.min(h).max(min_h)),
-    ))
+    )
 }
 
 /// Before the platform window exists (before `show`), a place handed to

@@ -22,6 +22,8 @@ Checked on: packages from the release CI test build (2c4d23e), installed and dri
 - Memo: the message for a sync setting that could not be changed was not translated into Korean.
 - Day: closed in week, 4-day or day view, it opened in month view the next time. It now opens in the last view.
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
+- Calc: with a busy disk the window froze for 2 to 3 seconds after a key. The save that runs for nearly every key now has its own thread. Quitting still waits for it.
+- Calc: on a screen under 1020 px high the window opened at 680 and then shrank to 604 or stayed at 680 (seen on Linux Wayland). It now opens at the height that fits the screen. With several screens of different heights it opens within the limit of the largest (before, it could take the limit of another screen).
 - Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. When the move fails on the way, nothing is created or deleted and the next sync moves it. A change made on Google before the move comes down with it.
 - Day: an event Google will not move, or a move to or from a read-only calendar, is put back in its calendar and reported as an error. Before, moving to a read-only calendar deleted the event on Google and left it on this device only.
 - Day: moving an event to another calendar counted as a change of its text, which could leave a needless conflict copy.

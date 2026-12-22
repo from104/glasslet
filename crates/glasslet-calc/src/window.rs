@@ -29,11 +29,14 @@ pub fn apply_window(app: &mut App, ui: &AppWindow) {
         // Before the window exists there is nothing to set yet.
         if glasslet_shell::native::exists(ui.window()) {
             glasslet_shell::native::set_on_top(ui.window(), want);
-            app.on_top_applied = Some(want);
             kde_blur_behind(ui.window());
             x11_keep_contents(ui.window());
             ui.set_app_resize(glasslet_shell::drag::app_resizes(ui.window()));
-            apply_size_limits(ui);
+            // A later change, not the start (`restore_window` times that one):
+            // the window may be on another monitor by now.
+            if app.on_top_applied.is_some() {
+                apply_size_limits(ui);
+            }
             #[cfg(windows)]
             if glasslet_shell::window::live_resize::install(ui.window(), {
                 let weak = ui.as_weak();
@@ -46,6 +49,7 @@ pub fn apply_window(app: &mut App, ui: &AppWindow) {
                 // Animations run during the drag now: no need to wait.
                 ui.set_settle_layout(false);
             }
+            app.on_top_applied = Some(want);
         }
     }
 }
@@ -77,11 +81,20 @@ pub fn window_geometry(ui: &AppWindow) -> Geometry {
 
 #[cfg(not(target_os = "android"))]
 /// `QCalc`'s window limits (at least 400 × 604 here); Rust sets the maximum.
-fn apply_size_limits(ui: &AppWindow) {
-    if let Some((w, h)) = glasslet_shell::window::size_limits(ui.window(), (400.0, 604.0)) {
-        ui.set_max_window_width(w);
-        ui.set_max_window_height(h);
-    }
+/// False while the monitors are not known yet.
+fn apply_size_limits(ui: &AppWindow) -> bool {
+    use glasslet_shell::window::{size_limits, size_limits_before_show};
+    let limits = if glasslet_shell::native::exists(ui.window()) {
+        size_limits
+    } else {
+        size_limits_before_show
+    };
+    let Some((w, h)) = limits(ui.window(), (400.0, 604.0)) else {
+        return false;
+    };
+    ui.set_max_window_width(w);
+    ui.set_max_window_height(h);
+    true
 }
 
 #[cfg(not(target_os = "android"))]
@@ -99,6 +112,22 @@ pub fn restore_window(ui: &AppWindow, app: &Shared) {
         let a = app.borrow();
         (a.prefs.window, a.prefs.window_pos)
     };
+    // The limits come before the first frame: shrinking a window just shown
+    // races the compositor, and it stayed at either height. With several
+    // monitors these are the largest limits, and the start leaves it at that:
+    // Qt on Wayland names the first monitor until the window has settled, and
+    // no fixed wait is long enough on a busy machine. winit knows no monitors
+    // before the show, so there they follow.
+    if !apply_size_limits(ui) {
+        for ms in [50, 400] {
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply_size_limits(&ui);
+                }
+            });
+        }
+    }
     // Created where it was, so it does not first appear where the system
     // puts new windows and then jump (Windows); checked again once shown.
     if let Some((w, h)) = saved_size {

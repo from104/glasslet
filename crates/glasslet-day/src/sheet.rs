@@ -11,9 +11,10 @@ use glasslet_num::to_int;
 
 use slint::ComponentHandle;
 
+use crate::PickChip;
+use crate::app::{Shared, Undo};
 use crate::i18n::{lang, t, tf};
 use crate::view::{self, day_text_y, hm, model};
-use crate::{PickChip, Shared, Undo};
 
 /// The event being edited.
 #[derive(Clone, Debug, Default)]
@@ -108,7 +109,7 @@ fn new_draft(
 
 /// A new event's draft: the default calendar, length, zone and reminder.
 fn draft_for(
-    a: &crate::App,
+    a: &crate::app::App,
     start: Moment,
     end: Option<Moment>,
     title: &str,
@@ -619,7 +620,7 @@ fn create(app: &Shared) {
     match r {
         Ok(uid) => {
             let mut a = app.borrow_mut();
-            let uid = crate::key_of(&a, &uid);
+            let uid = crate::app::key_of(&a, &uid);
             a.draft.uid = Some(uid.clone());
             a.draft.base_seen = a.store.seen_of(&uid);
             a.draft.cal = a
@@ -861,7 +862,7 @@ pub fn set_cal(app: &Shared, cal: &str) {
                 // Back to the calendar it is in.
                 let mut a = app.borrow_mut();
                 a.draft.cal = from;
-                a.toast(&crate::werr(&e), 1, "");
+                a.toast(&crate::app::werr(&e), 1, "");
             }
         }
     }

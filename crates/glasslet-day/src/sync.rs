@@ -12,8 +12,8 @@ use glasslet_day_sync::engine::ErrorKind;
 use glasslet_day_sync::{Accounts, Report, State, service};
 use slint::SharedString;
 
+use crate::app::{Shared, now_ms};
 use crate::i18n::{t, tf};
-use crate::{Shared, now_ms};
 
 const EVERY: i64 = 5 * 60_000;
 const AFTER_WRITE: i64 = 3_000;
@@ -192,7 +192,7 @@ pub fn tick(app: &Shared) {
     if shown_changed {
         show(app);
         if app.borrow().ui.get_page() == "settings" {
-            crate::settings_rows(app);
+            crate::settings_page::settings_rows(app);
         }
     }
     let due = {
@@ -319,7 +319,7 @@ fn finished(app: &Shared, m: Msg) {
             }
             load(app);
             if app.borrow().ui.get_page() == "settings" {
-                crate::settings_rows(app);
+                crate::settings_page::settings_rows(app);
             }
         }
     }
@@ -457,7 +457,7 @@ fn error_text(k: ErrorKind) -> &'static str {
 pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
     let (config, state, _) = config_state(app);
     let accs = Accounts::load(&config);
-    let mut rows = vec![crate::srow("", "", 0, false, "")];
+    let mut rows = vec![crate::settings_page::srow("", "", 0, false, "")];
     for acc in &accs.list {
         let st = State::load(&state, &acc.id);
         // Short and translated; the whole text is in the error log.
@@ -469,7 +469,7 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
         } else {
             t("Not synced yet").to_string()
         };
-        let mut r = crate::srow(&format!("acct:{}", acc.id), "", 2, false, &note);
+        let mut r = crate::settings_page::srow(&format!("acct:{}", acc.id), "", 2, false, &note);
         r.label = format!(
             "{} · {}",
             acc.name,
@@ -478,13 +478,13 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
         .into();
         rows.push(r);
     }
-    let mut add = crate::srow("acct-add", "Add a cloud calendar", 4, false, "");
+    let mut add = crate::settings_page::srow("acct-add", "Add a cloud calendar", 4, false, "");
     // Phone (v1): Google only. A CalDAV password would sit in a plain file
     // there (docs/MOBILE-DAY.md).
     add.options = if crate::platform::MOBILE {
-        crate::model(vec![SharedString::from("Google")])
+        crate::view::model(vec![SharedString::from("Google")])
     } else {
-        crate::model(vec![
+        crate::view::model(vec![
             SharedString::from("Google"),
             SharedString::from("iCloud"),
             t("Naver").into(),
@@ -498,7 +498,7 @@ pub fn rows(app: &Shared) -> Vec<crate::SettingRow> {
 /// A press on an account row or on an "add" button.
 pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
     if let Some(id) = key.strip_prefix("acct:") {
-        crate::popup(
+        crate::menu::popup(
             app,
             "account",
             id,
@@ -516,9 +516,9 @@ pub fn setting(app: &Shared, key: &str, idx: Option<i32>) -> bool {
     }
     match idx {
         Some(0) => add_google(app),
-        Some(1) => crate::ask_caldav(app, "https://caldav.icloud.com"),
-        Some(2) => crate::ask_caldav(app, "https://caldav.calendar.naver.com"),
-        Some(3) => crate::ask_caldav(app, ""),
+        Some(1) => crate::quick_line::ask_caldav(app, "https://caldav.icloud.com"),
+        Some(2) => crate::quick_line::ask_caldav(app, "https://caldav.calendar.naver.com"),
+        Some(3) => crate::quick_line::ask_caldav(app, ""),
         _ => {}
     }
     true

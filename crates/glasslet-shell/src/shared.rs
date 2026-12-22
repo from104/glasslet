@@ -76,6 +76,11 @@ impl Shared {
             .unwrap_or_default()
     }
 
+    /// Writes `shared.json`.
+    ///
+    /// # Errors
+    ///
+    /// When the config folder cannot be created or the file cannot be written.
     pub fn save(&self, config_root: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(config_root)?;
         crate::paths::write_atomic(&config_root.join("shared.json"), &self.to_text())

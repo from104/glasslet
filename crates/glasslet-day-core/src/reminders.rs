@@ -202,7 +202,9 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
             if n.starts_with("day")
-                && n.ends_with(".json")
+                && std::path::Path::new(&n)
+                    .extension()
+                    .is_some_and(|x| x == "json")
                 && n != "day.json"
                 && (n.contains("conflict") || n.contains("conflicted"))
             {
@@ -223,6 +225,10 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
 }
 
 /// Reads Day's data and writes `day.json` (Clock, Day at start, the CLI).
+///
+/// # Errors
+///
+/// When the data folder is busy for 400 ms, or when a file cannot be read or written.
 pub fn sync(roots: &Roots, now: i64) -> io::Result<bool> {
     // Short wait: Clock calls this on its own beat and tries again later.
     let _l = DirLock::try_acquire_for(&roots.state, std::time::Duration::from_millis(400))?
@@ -355,7 +361,7 @@ mod tests {
         let cal = s.ensure_calendar("c").unwrap();
         s.create(&cal, timed("2026-12-03", 15), local("2026-12-03", 14, 55))
             .unwrap();
-        assert!(file(&roots).is_empty());
+        assert_eq!(file(&roots).len(), 0);
         let _ = fs::remove_dir_all(base);
     }
 

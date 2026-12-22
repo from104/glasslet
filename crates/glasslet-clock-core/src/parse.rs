@@ -65,35 +65,35 @@ pub fn time(s: &str) -> Option<(u8, u8)> {
 /// `25m`, `1h30m`, `90s`, `1h`, `1:30:00`, `25:30` (min:sec), `25` (min),
 /// `1시간 30분`, `90초` → milliseconds.
 #[must_use]
-pub fn duration(s: &str) -> Option<i64> {
-    let t: String = s
+pub fn duration(text: &str) -> Option<i64> {
+    let compact: String = text
         .trim()
         .to_lowercase()
         .chars()
         .filter(|c| !c.is_whitespace())
         .collect();
-    if t.is_empty() {
+    if compact.is_empty() {
         return None;
     }
-    if t.contains(':') {
-        let p: Vec<i64> = t
+    if compact.contains(':') {
+        let parts: Vec<i64> = compact
             .split(':')
-            .map(|x| x.parse().ok())
+            .map(|piece| piece.parse().ok())
             .collect::<Option<_>>()?;
-        let secs = match p.as_slice() {
-            [m, s] if *s < 60 => m * 60 + s,
-            [h, m, s] if *m < 60 && *s < 60 => h * 3600 + m * 60 + s,
+        let secs = match parts.as_slice() {
+            [min, sec] if *sec < 60 => min * 60 + sec,
+            [hour, min, sec] if *min < 60 && *sec < 60 => hour * 3600 + min * 60 + sec,
             _ => return None,
         };
         return (secs > 0).then_some(secs * 1000);
     }
-    if t.chars().all(|c| c.is_ascii_digit()) {
-        let m: i64 = t.parse().ok()?;
-        return (m > 0).then_some(m * 60_000);
+    if compact.chars().all(|c| c.is_ascii_digit()) {
+        let minutes: i64 = compact.parse().ok()?;
+        return (minutes > 0).then_some(minutes * 60_000);
     }
     let mut total = 0i64;
     let mut num = String::new();
-    let mut chars = t.chars().peekable();
+    let mut chars = compact.chars().peekable();
     while let Some(c) = chars.next() {
         if c.is_ascii_digit() || c == '.' {
             num.push(c);
@@ -126,20 +126,26 @@ pub fn duration(s: &str) -> Option<i64> {
 
 /// Keypad digits, right-aligned as h mm ss: `2530` → 25:30, `130000` → 1:30:00.
 pub fn keypad_duration(digits: &str) -> i64 {
-    let d: Vec<i64> = digits
+    let digit_values: Vec<i64> = digits
         .chars()
         .filter_map(|c| c.to_digit(10))
         .map(i64::from)
         .collect();
-    let n = d.len();
-    let get = |from_end: usize| if from_end < n { d[n - 1 - from_end] } else { 0 };
-    let s = get(0) + get(1) * 10;
-    let m = get(2) + get(3) * 10;
+    let count = digit_values.len();
+    let get = |from_end: usize| {
+        if from_end < count {
+            digit_values[count - 1 - from_end]
+        } else {
+            0
+        }
+    };
+    let secs = get(0) + get(1) * 10;
+    let mins = get(2) + get(3) * 10;
     let mut h = 0;
-    for i in (4..n).rev() {
+    for i in (4..count).rev() {
         h = h * 10 + get(i);
     }
-    ((h * 3600) + m * 60 + s) * 1000
+    ((h * 3600) + mins * 60 + secs) * 1000
 }
 
 /// Keypad digits as a time of day: `0730`, `730` → 07:30; `7` → 07:00.
@@ -161,15 +167,15 @@ pub fn days(s: &str) -> Option<Vec<u8>> {
     }
     let mut out = Vec::new();
     for part in t.split([',', ' ', '·']).filter(|p| !p.is_empty()) {
-        if let Some((a, b)) = part.split_once('-') {
-            let (a, b) = (weekday(a)?, weekday(b)?);
-            let mut d = a;
+        if let Some((first, last)) = part.split_once('-') {
+            let (first, last) = (weekday(first)?, weekday(last)?);
+            let mut day = first;
             loop {
-                out.push(d);
-                if d == b {
+                out.push(day);
+                if day == last {
                     break;
                 }
-                d = (d + 1) % 7;
+                day = (day + 1) % 7;
             }
         } else {
             out.push(weekday(part)?);

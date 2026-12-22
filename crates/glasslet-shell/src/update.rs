@@ -14,6 +14,7 @@
 //! The parts without the network are always built and unit-tested; the
 //! download needs the `update` feature (ureq with the system TLS).
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "from104/glasslet";
@@ -423,45 +424,60 @@ impl Sha256 {
         for block in tail.as_chunks::<64>().0 {
             self.block(block);
         }
-        self.h.iter().map(|w| format!("{w:08x}")).collect()
+        self.h.iter().fold(String::new(), |mut out, word| {
+            let _ = write!(out, "{word:08x}");
+            out
+        })
     }
 
-    fn block(&mut self, b: &[u8; 64]) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+    fn block(&mut self, bytes: &[u8; 64]) {
+        let mut sched = [0u32; 64];
+        for step in 0..16 {
+            sched[step] = u32::from_be_bytes([
+                bytes[4 * step],
+                bytes[4 * step + 1],
+                bytes[4 * step + 2],
+                bytes[4 * step + 3],
+            ]);
         }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
+        for step in 16..64 {
+            let s0 = sched[step - 15].rotate_right(7)
+                ^ sched[step - 15].rotate_right(18)
+                ^ (sched[step - 15] >> 3);
+            let s1 = sched[step - 2].rotate_right(17)
+                ^ sched[step - 2].rotate_right(19)
+                ^ (sched[step - 2] >> 10);
+            sched[step] = sched[step - 16]
                 .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
+                .wrapping_add(sched[step - 7])
                 .wrapping_add(s1);
         }
-        let [mut a, mut b2, mut c, mut d, mut e, mut f, mut g, mut h] = self.h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = h
+        // The working registers a..h.
+        let mut v = self.h;
+        for step in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7]
                 .wrapping_add(s1)
                 .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b2) ^ (a & c) ^ (b2 & c);
+                .wrapping_add(K[step])
+                .wrapping_add(sched[step]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b2;
-            b2 = a;
-            a = t1.wrapping_add(t2);
+            v = [
+                t1.wrapping_add(t2),
+                v[0],
+                v[1],
+                v[2],
+                v[3].wrapping_add(t1),
+                v[4],
+                v[5],
+                v[6],
+            ];
         }
-        for (x, y) in self.h.iter_mut().zip([a, b2, c, d, e, f, g, h]) {
-            *x = x.wrapping_add(y);
+        for (word, add) in self.h.iter_mut().zip(v) {
+            *word = word.wrapping_add(add);
         }
     }
 }
@@ -493,6 +509,10 @@ mod net {
     /// The latest release when it is newer than this build. `Ok(None)`: up
     /// to date. The address is GitHub's, or `GLASSLET_UPDATE_URL` in a test
     /// run (then nothing is ever installed: see `install`).
+    ///
+    /// # Errors
+    ///
+    /// When the release list cannot be fetched or is not understood.
     pub fn check(format: Format) -> Result<Option<Release>, String> {
         let url = match std::env::var("GLASSLET_UPDATE_URL") {
             Ok(u) if crate::paths::is_scratch() => u,
@@ -512,6 +532,10 @@ mod net {
 
     /// Fetch the release's file for this copy into `dir` and check it
     /// against SHA256SUMS. Returns the file.
+    ///
+    /// # Errors
+    ///
+    /// When the release has no file for this install, the download fails, or its checksum does not match SHA256SUMS.
     pub fn download(r: &Release, dir: &Path) -> Result<PathBuf, String> {
         let (name, url) = r
             .asset
@@ -574,6 +598,10 @@ pub enum Started {
 /// Memo's instance folder) when they run, runs the MSI, then starts Clock,
 /// and Calc and Memo if they ran, again whatever the MSI did. deb, rpm: `pkexec` with the package manager on
 /// a thread; `done` gets the result. Never in a test run.
+///
+/// # Errors
+///
+/// When this is not a test run or development build, or the installer cannot be started.
 pub fn install(
     format: Format,
     file: &Path,
@@ -645,22 +673,25 @@ fn install_msi(file: &Path, memo_state: Option<&Path>) -> Result<(), String> {
     if calc {
         script.push_str("taskkill /IM glasslet-calc.exe >nul 2>&1 & ");
     }
-    script.push_str(&format!(
+    let _ = write!(
+        script,
         "ping -n 4 127.0.0.1 >nul & start \"\" /wait msiexec /i \"{}\" /passive /norestart",
         file.display()
-    ));
-    script.push_str(&format!(
+    );
+    let _ = write!(
+        script,
         " & start \"\" \"{}\" --background",
         at("glasslet-clock.exe")
-    ));
+    );
     if memo {
-        script.push_str(&format!(
+        let _ = write!(
+            script,
             " & start \"\" \"{}\" --autostart",
             at("glasslet-memo.exe")
-        ));
+        );
     }
     if calc {
-        script.push_str(&format!(" & start \"\" \"{}\"", at("glasslet-calc.exe")));
+        let _ = write!(script, " & start \"\" \"{}\"", at("glasslet-calc.exe"));
     }
     std::process::Command::new("cmd")
         .arg("/C")

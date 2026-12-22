@@ -311,7 +311,7 @@ mod tests {
     fn weekly_with_exception_and_move() {
         let ev = read(FILE).unwrap().remove(0);
         let all = occurrences(&ev, seoul("2026-12-01", 0), seoul("2027-02-01", 0));
-        let ids: Vec<String> = all.iter().map(|o| o.id()).collect();
+        let ids: Vec<String> = all.iter().map(super::Occurrence::id).collect();
         assert_eq!(
             ids,
             vec![
@@ -372,13 +372,14 @@ mod tests {
         );
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].days(), (d("2026-12-24"), d("2026-12-26")));
-        assert!(
+        assert_eq!(
             occurrences(
                 &ev,
                 crate::time::day_ms(d("2026-12-27")),
                 crate::time::day_ms(d("2026-12-28"))
             )
-            .is_empty()
+            .len(),
+            0
         );
         let n = next(&ev, 0, 3);
         assert_eq!(n.len(), 1);

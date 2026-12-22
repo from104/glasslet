@@ -46,6 +46,10 @@ pub fn has_client(config_root: &Path) -> bool {
 
 /// The client to sign in with: a client file the person gave (it wins, so
 /// one can use their own Google Cloud project), else the built-in one.
+///
+/// # Errors
+///
+/// When the client file cannot be read and no built-in client exists, or its text is not a Google OAuth client file.
 pub fn load_client(config_root: &Path) -> Result<Client, String> {
     match std::fs::read_to_string(client_file(config_root)) {
         Ok(t) => Client::parse(&t),
@@ -55,6 +59,10 @@ pub fn load_client(config_root: &Path) -> Result<Client, String> {
 }
 
 /// Keeps a client file for the whole Suite (checked first).
+///
+/// # Errors
+///
+/// When the text is not a Google OAuth client file, or the file cannot be written.
 pub fn save_client(config_root: &Path, text: &str) -> Result<Client, String> {
     let c = Client::parse(text)?;
     std::fs::create_dir_all(config_root).map_err(|e| e.to_string())?;
@@ -79,6 +87,10 @@ pub struct Client {
 
 impl Client {
     /// Reads Google's `client_secret_….json` ("installed" app).
+    ///
+    /// # Errors
+    ///
+    /// When the text is not JSON, has no `installed` object or no client id.
     pub fn parse(text: &str) -> Result<Client, String> {
         let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let o = v
@@ -103,75 +115,77 @@ impl Client {
 
 // ---------------------------------------------------------------- PKCE
 
+/// The SHA-256 round constants.
+const K: [u32; 64] = [
+    0x428a_2f98,
+    0x7137_4491,
+    0xb5c0_fbcf,
+    0xe9b5_dba5,
+    0x3956_c25b,
+    0x59f1_11f1,
+    0x923f_82a4,
+    0xab1c_5ed5,
+    0xd807_aa98,
+    0x1283_5b01,
+    0x2431_85be,
+    0x550c_7dc3,
+    0x72be_5d74,
+    0x80de_b1fe,
+    0x9bdc_06a7,
+    0xc19b_f174,
+    0xe49b_69c1,
+    0xefbe_4786,
+    0x0fc1_9dc6,
+    0x240c_a1cc,
+    0x2de9_2c6f,
+    0x4a74_84aa,
+    0x5cb0_a9dc,
+    0x76f9_88da,
+    0x983e_5152,
+    0xa831_c66d,
+    0xb003_27c8,
+    0xbf59_7fc7,
+    0xc6e0_0bf3,
+    0xd5a7_9147,
+    0x06ca_6351,
+    0x1429_2967,
+    0x27b7_0a85,
+    0x2e1b_2138,
+    0x4d2c_6dfc,
+    0x5338_0d13,
+    0x650a_7354,
+    0x766a_0abb,
+    0x81c2_c92e,
+    0x9272_2c85,
+    0xa2bf_e8a1,
+    0xa81a_664b,
+    0xc24b_8b70,
+    0xc76c_51a3,
+    0xd192_e819,
+    0xd699_0624,
+    0xf40e_3585,
+    0x106a_a070,
+    0x19a4_c116,
+    0x1e37_6c08,
+    0x2748_774c,
+    0x34b0_bcb5,
+    0x391c_0cb3,
+    0x4ed8_aa4a,
+    0x5b9c_ca4f,
+    0x682e_6ff3,
+    0x748f_82ee,
+    0x78a5_636f,
+    0x84c8_7814,
+    0x8cc7_0208,
+    0x90be_fffa,
+    0xa450_6ceb,
+    0xbef9_a3f7,
+    0xc671_78f2,
+];
+
 /// SHA-256 (FIPS 180-4), for the PKCE challenge only.
 #[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a_2f98,
-        0x7137_4491,
-        0xb5c0_fbcf,
-        0xe9b5_dba5,
-        0x3956_c25b,
-        0x59f1_11f1,
-        0x923f_82a4,
-        0xab1c_5ed5,
-        0xd807_aa98,
-        0x1283_5b01,
-        0x2431_85be,
-        0x550c_7dc3,
-        0x72be_5d74,
-        0x80de_b1fe,
-        0x9bdc_06a7,
-        0xc19b_f174,
-        0xe49b_69c1,
-        0xefbe_4786,
-        0x0fc1_9dc6,
-        0x240c_a1cc,
-        0x2de9_2c6f,
-        0x4a74_84aa,
-        0x5cb0_a9dc,
-        0x76f9_88da,
-        0x983e_5152,
-        0xa831_c66d,
-        0xb003_27c8,
-        0xbf59_7fc7,
-        0xc6e0_0bf3,
-        0xd5a7_9147,
-        0x06ca_6351,
-        0x1429_2967,
-        0x27b7_0a85,
-        0x2e1b_2138,
-        0x4d2c_6dfc,
-        0x5338_0d13,
-        0x650a_7354,
-        0x766a_0abb,
-        0x81c2_c92e,
-        0x9272_2c85,
-        0xa2bf_e8a1,
-        0xa81a_664b,
-        0xc24b_8b70,
-        0xc76c_51a3,
-        0xd192_e819,
-        0xd699_0624,
-        0xf40e_3585,
-        0x106a_a070,
-        0x19a4_c116,
-        0x1e37_6c08,
-        0x2748_774c,
-        0x34b0_bcb5,
-        0x391c_0cb3,
-        0x4ed8_aa4a,
-        0x5b9c_ca4f,
-        0x682e_6ff3,
-        0x748f_82ee,
-        0x78a5_636f,
-        0x84c8_7814,
-        0x8cc7_0208,
-        0x90be_fffa,
-        0xa450_6ceb,
-        0xbef9_a3f7,
-        0xc671_78f2,
-    ];
     let mut h: [u32; 8] = [
         0x6a09_e667,
         0xbb67_ae85,
@@ -243,6 +257,10 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 /// A random-enough PKCE verifier (from the id noise, 3 × 26 chars).
 /// 32 random bytes from the system (RFC 7636 §4.1), base64url: 43 characters.
+///
+/// # Panics
+///
+/// When the system has no random numbers.
 #[must_use]
 pub fn verifier() -> String {
     let mut b = [0u8; 32];
@@ -273,7 +291,7 @@ impl std::fmt::Debug for Tokens {
             .field("refresh", &"…")
             .field("expires", &self.expires)
             .field("email", &self.email)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -375,6 +393,10 @@ pub struct Ask {
 /// Signs in in the system browser for `scopes` (`app` names the app on
 /// the page the browser lands on): listens on 127.0.0.1, opens Google's
 /// page with `open`, and waits for the code (5 minutes). Returns tokens.
+///
+/// # Errors
+///
+/// `NetError` when the browser or the loopback listener fails, the person refuses or the time runs out, or Google refuses the code.
 pub fn sign_in(
     t: &dyn Transport,
     c: &Client,
@@ -396,6 +418,10 @@ pub fn sign_in(
 
 /// [`sign_in`] that stops (an `Auth("cancelled")` error) as soon as
 /// `cancel` is set: the app's "cancel" while the browser is open.
+///
+/// # Errors
+///
+/// As `sign_in`, and `Auth("cancelled")` once `cancel` is set.
 pub fn sign_in_until(
     t: &dyn Transport,
     c: &Client,
@@ -452,9 +478,13 @@ fn auth_url(
 }
 
 /// [`sign_in_until`] with a hint or the account chooser ([`Ask`]).
+///
+/// # Errors
+///
+/// As `sign_in_until`.
 pub fn sign_in_asking(
-    t: &dyn Transport,
-    c: &Client,
+    transport: &dyn Transport,
+    client: &Client,
     scopes: &str,
     ask: &Ask,
     open: &dyn Fn(&str),
@@ -470,7 +500,7 @@ pub fn sign_in_asking(
     let ver = verifier();
     let challenge = base64url(&sha256(ver.as_bytes()));
     let state = verifier();
-    let url = auth_url(c, &redirect, scopes, &challenge, &state, ask);
+    let url = auth_url(client, &redirect, scopes, &challenge, &state, ask);
     open(&url);
     // Polled, so a browser that never comes back ends at the deadline.
     listener
@@ -484,23 +514,24 @@ pub fn sign_in_asking(
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(NetError::Auth("cancelled".into()));
         }
-        let mut s = match listener.accept() {
-            Ok((s, _)) => s,
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 continue;
             }
             Err(e) => return Err(NetError::Net(e.to_string())),
         };
-        let _ = s.set_nonblocking(false);
-        let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
         let mut buf = [0u8; 4096];
-        let n = s.read(&mut buf).unwrap_or(0);
-        let req = String::from_utf8_lossy(&buf[..n]).to_string();
+        let read = stream.read(&mut buf).unwrap_or(0);
+        let req = String::from_utf8_lossy(&buf[..read]).to_string();
         let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
-        let q = path.split_once('?').map_or("", |x| x.1);
+        let query = path.split_once('?').map_or("", |x| x.1);
         let get = |k: &str| {
-            q.split('&')
+            query
+                .split('&')
                 .find_map(|p| p.strip_prefix(&format!("{k}=")))
                 .map(unpct)
         };
@@ -514,7 +545,7 @@ pub fn sign_in_asking(
             })
             .unwrap_or_default();
         let page = crate::page::html(&ask.app, ok, crate::page::Style::now(&accept));
-        let _ = s.write_all(crate::page::response(&page).as_bytes());
+        let _ = stream.write_all(crate::page::response(&page).as_bytes());
         if let Some(err) = get("error").filter(|_| get("state").as_deref() == Some(state.as_str()))
         {
             return Err(NetError::Auth(err));
@@ -525,16 +556,16 @@ pub fn sign_in_asking(
     };
     let body = form(&[
         ("code", &code),
-        ("client_id", &c.id),
-        ("client_secret", &c.secret),
+        ("client_id", &client.id),
+        ("client_secret", &client.secret),
         ("redirect_uri", &redirect),
         ("grant_type", "authorization_code"),
         ("code_verifier", &ver),
     ]);
     let send = || {
-        t.send(
+        transport.send(
             "POST",
-            &c.token_uri,
+            &client.token_uri,
             &[(
                 "Content-Type".into(),
                 "application/x-www-form-urlencoded".into(),
@@ -543,8 +574,8 @@ pub fn sign_in_asking(
         )
     };
     let wait = || std::thread::sleep(std::time::Duration::from_secs(1));
-    let r = send_until_back(send, wait, cfg!(target_os = "android"), deadline, cancel)?;
-    let v: Value = serde_json::from_str(&r.body).map_err(|e| NetError::Parse(e.to_string()))?;
+    let reply = send_until_back(send, wait, cfg!(target_os = "android"), deadline, cancel)?;
+    let v: Value = serde_json::from_str(&reply.body).map_err(|e| NetError::Parse(e.to_string()))?;
     tokens_from(&v, now(), "")
 }
 
@@ -593,6 +624,10 @@ fn unpct(s: &str) -> String {
 }
 
 /// A fresh access token from the refresh token.
+///
+/// # Errors
+///
+/// `Auth` when Google refuses the refresh token, `NetError` on a failed request.
 pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result<Tokens, NetError> {
     let body = form(&[
         ("client_id", &c.id),
@@ -630,6 +665,10 @@ pub fn refresh(t: &dyn Transport, c: &Client, refresh: &str, now: i64) -> Result
 /// own sign-in (MOBILE-DESIGN), so API clients never own the refresh token.
 pub trait TokenSource {
     /// An `Authorization` header value valid now.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` when no token can be had.
     fn bearer(&mut self, t: &dyn Transport, now: i64) -> Result<String, NetError>;
 }
 

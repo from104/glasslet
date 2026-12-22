@@ -131,6 +131,10 @@ impl Item {
 }
 
 /// Read a reminders file's text. Items without an id are skipped.
+///
+/// # Errors
+///
+/// When the text is not JSON.
 pub fn parse(text: &str) -> Result<Vec<Item>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let items = match &v {
@@ -168,6 +172,10 @@ pub enum LoadError {
 /// Load one source's items: none when the file is missing. A file that is
 /// not valid JSON is never overwritten: it is renamed to
 /// `<name>.bad-<ms>` and reported.
+///
+/// # Errors
+///
+/// `Bad` when the file is not JSON (it is set aside), `Io` when it cannot be read.
 pub fn load(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
     let f = file(dir, source);
     let text = match std::fs::read_to_string(&f) {
@@ -192,6 +200,10 @@ pub fn keep_bad(f: &Path) -> LoadError {
 
 /// Read another app's file: like [`load`], but a bad file is left where it
 /// is (only its owner sets it aside) and reported as `Bad(its path)`.
+///
+/// # Errors
+///
+/// `Bad` when the file is not JSON (it is left in place), `Io` when it cannot be read.
 pub fn read(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
     let f = file(dir, source);
     let text = match std::fs::read_to_string(&f) {
@@ -203,6 +215,10 @@ pub fn read(dir: &Path, source: &str) -> Result<Vec<Item>, LoadError> {
 }
 
 /// Save one source's items under the folder lock, atomically.
+///
+/// # Errors
+///
+/// When the folder cannot be created or locked, or the file cannot be written.
 pub fn save(dir: &Path, source: &str, items: &[Item]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let _lock = crate::paths::DirLock::acquire(dir)?;
@@ -332,6 +348,11 @@ pub fn load_acks(dir: &Path, device: &str) -> Vec<Ack> {
         .unwrap_or_default()
 }
 
+/// Writes the acknowledgements of `device`.
+///
+/// # Errors
+///
+/// When the file cannot be written.
 pub fn save_acks(dir: &Path, device: &str, acks: &[Ack]) -> std::io::Result<()> {
     crate::paths::write_atomic(&acks_file(dir, device), &acks_text(acks))
 }
@@ -339,7 +360,11 @@ pub fn save_acks(dir: &Path, device: &str, acks: &[Ack]) -> std::io::Result<()> 
 /// Drop acks whose reminder is gone or moved (`live` holds the keys that
 /// still exist) and acks older than 30 days. Snoozes of a gone reminder go
 /// too, so a cancelled reminder never rings again.
-pub fn clean_acks(acks: &mut Vec<Ack>, live: &std::collections::HashSet<String>, now: i64) {
+pub fn clean_acks<S: std::hash::BuildHasher>(
+    acks: &mut Vec<Ack>,
+    live: &std::collections::HashSet<String, S>,
+    now: i64,
+) {
     acks.retain(|a| live.contains(&a.key) && now - a.when < ACK_KEEP_MS);
 }
 
@@ -376,14 +401,14 @@ pub fn device_id(state_root: &Path) -> String {
 /// Milliseconds since the epoch of `2026-12-01T13:50:00+09:00` (also `Z`,
 /// fractional seconds, and a space for `T`).
 #[must_use]
-pub fn parse_rfc3339(s: &str) -> Option<i64> {
-    let s = s.trim();
-    let b = s.as_bytes();
-    if b.len() < 19 {
+pub fn parse_rfc3339(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    if bytes.len() < 19 {
         return None;
     }
-    let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
-    let (y, mo, d, h, mi, se) = (
+    let num = |r: std::ops::Range<usize>| text.get(r)?.parse::<i64>().ok();
+    let (year, mo, day, hour, mi, se) = (
         num(0..4)?,
         num(5..7)?,
         num(8..10)?,
@@ -391,30 +416,30 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
         num(14..16)?,
         num(17..19)?,
     );
-    if b[4] != b'-'
-        || b[7] != b'-'
-        || !(b[10] == b'T' || b[10] == b't' || b[10] == b' ')
-        || b[13] != b':'
-        || b[16] != b':'
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !(bytes[10] == b'T' || bytes[10] == b't' || bytes[10] == b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
     {
         return None;
     }
-    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&day) || hour > 23 || mi > 59 || se > 60 {
         return None;
     }
-    let mut i = 19;
+    let mut pos = 19;
     let mut ms = 0i64;
-    if b.get(i) == Some(&b'.') {
-        i += 1;
-        let start = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
+    if bytes.get(pos) == Some(&b'.') {
+        pos += 1;
+        let start = pos;
+        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+            pos += 1;
         }
-        let frac = &s[start..i];
+        let frac = &text[start..pos];
         let digits: String = frac.chars().chain("000".chars()).take(3).collect();
         ms = digits.parse().ok()?;
     }
-    let off = match s.get(i..)? {
+    let off = match text.get(pos..)? {
         "Z" | "z" => 0,
         t if t.len() == 6 && (t.starts_with('+') || t.starts_with('-')) && &t[3..4] == ":" => {
             let sign = if t.starts_with('-') { -1 } else { 1 };
@@ -422,8 +447,8 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
         }
         _ => return None,
     };
-    let days = days_from_civil(y, mo, d);
-    Some(((days * 86_400 + h * 3600 + mi * 60 + se - off) * 1000) + ms)
+    let days = days_from_civil(year, mo, day);
+    Some(((days * 86_400 + hour * 3600 + mi * 60 + se - off) * 1000) + ms)
 }
 
 /// RFC 3339 of `ms` with the given offset (seconds east of UTC), to the second.
@@ -431,17 +456,17 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
 pub fn rfc3339(ms: i64, offset_secs: i64) -> String {
     let local = ms.div_euclid(1000) + offset_secs;
     let days = local.div_euclid(86_400);
-    let t = local.rem_euclid(86_400);
+    let secs = local.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
     let sign = if offset_secs < 0 { '-' } else { '+' };
-    let o = offset_secs.abs();
+    let offset_abs = offset_secs.abs();
     format!(
         "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}{sign}{:02}:{:02}",
-        t / 3600,
-        t % 3600 / 60,
-        t % 60,
-        o / 3600,
-        o % 3600 / 60
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60,
+        offset_abs / 3600,
+        offset_abs % 3600 / 60
     )
 }
 
@@ -583,7 +608,7 @@ mod tests {
             },
         ];
         assert_eq!(parse_acks(&acks_text(&acks)).len(), 3);
-        let live = ["memo:a@t1", "memo:c@t1"]
+        let live: std::collections::HashSet<String> = ["memo:a@t1", "memo:c@t1"]
             .iter()
             .map(std::string::ToString::to_string)
             .collect();

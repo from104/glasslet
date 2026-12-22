@@ -25,6 +25,10 @@ fn err(msg: impl Into<String>) -> io::Error {
 }
 
 /// Stores (or replaces) a secret.
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be written.
 pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
     if let Some(d) = file_dir() {
         return file::set(&d, service, key, secret);
@@ -33,6 +37,10 @@ pub fn set(service: &str, key: &str, secret: &str) -> io::Result<()> {
 }
 
 /// The secret, or `None` when there is none.
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be read.
 pub fn get(service: &str, key: &str) -> io::Result<Option<String>> {
     if let Some(d) = file_dir() {
         return file::get(&d, service, key);
@@ -41,6 +49,10 @@ pub fn get(service: &str, key: &str) -> io::Result<Option<String>> {
 }
 
 /// Removes a secret (no error when there is none).
+///
+/// # Errors
+///
+/// When the keychain or the secrets file cannot be changed.
 pub fn delete(service: &str, key: &str) -> io::Result<()> {
     if let Some(d) = file_dir() {
         return file::delete(&d, service, key);
@@ -73,11 +85,15 @@ pub fn file_dir() -> Option<std::path::PathBuf> {
 /// Secrets as files: `<dir>/<hex(service)>.<hex(key)>`, so no name can
 /// leave the folder.
 mod file {
+    use std::fmt::Write as _;
     use std::io;
     use std::path::{Path, PathBuf};
 
     fn hex(s: &str) -> String {
-        s.bytes().map(|b| format!("{b:02x}")).collect()
+        s.bytes().fold(String::new(), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
     }
 
     fn path(dir: &Path, service: &str, key: &str) -> PathBuf {
@@ -272,7 +288,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::*;
+    use super::io;
     use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
     use windows_sys::Win32::Security::Credentials::{
         CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -300,8 +316,8 @@ mod imp {
                 dwLowDateTime: 0,
                 dwHighDateTime: 0,
             },
-            CredentialBlobSize: blob.len() as u32,
-            CredentialBlob: blob.as_ptr() as *mut u8,
+            CredentialBlobSize: glasslet_num::to_int::<u32>(blob.len()),
+            CredentialBlob: blob.as_ptr().cast_mut(),
             Persist: CRED_PERSIST_LOCAL_MACHINE,
             AttributeCount: 0,
             Attributes: std::ptr::null_mut(),
@@ -309,7 +325,7 @@ mod imp {
             UserName: user.as_mut_ptr(),
         };
         // SAFETY: every pointer in `cred` is valid for the call.
-        if unsafe { CredWriteW(&cred, 0) } == 0 {
+        if unsafe { CredWriteW(&raw const cred, 0) } == 0 {
             Err(io::Error::last_os_error())
         } else {
             Ok(())
@@ -320,7 +336,7 @@ mod imp {
         let t = target(service, key);
         let mut p: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: CredReadW fills `p` with memory freed by CredFree below.
-        if unsafe { CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) } == 0 {
+        if unsafe { CredReadW(t.as_ptr(), CRED_TYPE_GENERIC, 0, &raw mut p) } == 0 {
             if unsafe { GetLastError() } == ERROR_NOT_FOUND {
                 return Ok(None);
             }
@@ -376,7 +392,7 @@ mod tests {
 
     /// Writes to the real keychain: run by hand (`cargo test -- --ignored`).
     #[test]
-    #[ignore]
+    #[ignore = "writes to the real keychain"]
     fn round_trip_in_the_real_keychain() {
         let (s, k) = ("glasslet-test", "round-trip");
         super::set(s, k, "pa ss\nword").unwrap();

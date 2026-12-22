@@ -24,8 +24,16 @@ pub trait TodoSource {
     /// Due tasks from `from` to `to` (both days included), finished ones too.
     fn due_between(&self, from: Date, to: Date) -> Vec<DueItem>;
     /// Marks the open occurrence done (`expect_due` must match, §10.3).
+    ///
+    /// # Errors
+    ///
+    /// When the task is unknown or the other side refuses the change.
     fn set_done(&self, id: &str, expect_due: Option<Date>, done: bool) -> Result<(), String>;
     /// Makes a task linked to an event ("할일로"); returns its id.
+    ///
+    /// # Errors
+    ///
+    /// When the task cannot be created.
     fn create(
         &self,
         title: &str,

@@ -89,7 +89,6 @@ pub fn x11_window_id(w: &WinitWindow) -> Option<u32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match w.window_handle().ok()?.as_raw() {
         // c_ulong: u64 on Linux, u32 on Windows (where this never runs).
-        #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(h) => Some(to_int::<u32>(h.window)),
         RawWindowHandle::Xcb(h) => Some(h.window.get()),
         _ => None,
@@ -121,6 +120,7 @@ pub fn x11_keep_contents(w: &slint::Window) {
 /// window (above it, minimised and closed with it). `None` lets it go.
 /// Native Wayland has no such request here.
 pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
+    use raw_window_handle::RawWindowHandle;
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if i_slint_backend_qt::glasslet::is_qt(child) {
         // Qt's own transient parent, which it writes again on each map (and
@@ -128,12 +128,10 @@ pub fn keep_above(child: &slint::Window, parent: Option<&slint::Window>) {
         // writes it only when it maps the window.
         i_slint_backend_qt::glasslet::set_transient_parent(child, parent);
     }
-    use raw_window_handle::RawWindowHandle;
     let raw = crate::native::raw;
     let Some(c) = raw(child) else { return };
     let p = parent.and_then(raw);
     match c {
-        #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
             use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, PropMode};
             use x11rb::wrapper::ConnectionExt as _;
@@ -191,7 +189,6 @@ pub fn raise(window: &slint::Window) {
         return;
     };
     match h {
-        #[allow(clippy::unnecessary_cast)]
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
             use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, StackMode};
             let id = match h {
@@ -361,6 +358,10 @@ pub fn monitor_place(window: &slint::Window) -> Option<(String, (f64, f64))> {
 /// pulled inside the nearest one instead of left out of reach.
 /// Called before `show`, the window opens there (see `place_before_show`);
 /// call it again once it shows, to check the place against the monitors.
+///
+/// # Panics
+///
+/// Never in practice: the `expect` is on a monitor list checked to be non-empty.
 pub fn restore_place(
     window: &slint::Window,
     pos: Option<(i32, i32)>,
@@ -415,7 +416,7 @@ pub fn restore_place(
 /// window's edge, and Slint's clock stops there, so transitions (narrow ↔
 /// wide) froze until the drag ended. A window subclass starts a 16 ms timer
 /// when the drag starts; each tick advances Slint's timers and animations
-/// and asks for a redraw, which winit renders from WM_PAINT inside the loop.
+/// and asks for a redraw, which winit renders from `WM_PAINT` inside the loop.
 #[cfg(windows)]
 pub mod live_resize {
     use std::cell::RefCell;
@@ -511,27 +512,32 @@ pub mod live_resize {
 #[derive(Default)]
 pub struct OsModifiers {
     /// What the system last said is on.
+    held: Modifiers,
+    /// What this has told Slint is pressed.
+    sent: Modifiers,
+}
+
+/// Which of the three modifiers are down.
+#[derive(Clone, Copy, Default)]
+struct Modifiers {
     ctrl: bool,
     alt: bool,
     shift: bool,
-    /// What this has told Slint is pressed.
-    sent_ctrl: bool,
-    sent_alt: bool,
-    sent_shift: bool,
 }
 
 impl OsModifiers {
     pub fn handle(&mut self, w: &slint::Window, ev: &slint::winit_030::winit::event::WindowEvent) {
         use slint::platform::{Key, WindowEvent as SE};
         use slint::winit_030::winit::event::{ElementState, WindowEvent};
+        use slint::winit_030::winit::keyboard::{Key as WK, NamedKey};
         // Before a key or a press of the pointer (Ctrl+click picks several,
         // Ctrl+wheel zooms): the modifiers the system holds are pressed for
         // Slint too.
         let press = |me: &mut Self| {
             for (on, sent, key) in [
-                (me.ctrl, &mut me.sent_ctrl, Key::Control),
-                (me.alt, &mut me.sent_alt, Key::Alt),
-                (me.shift, &mut me.sent_shift, Key::Shift),
+                (me.held.ctrl, &mut me.sent.ctrl, Key::Control),
+                (me.held.alt, &mut me.sent.alt, Key::Alt),
+                (me.held.shift, &mut me.sent.shift, Key::Shift),
             ] {
                 if on && !*sent {
                     *sent = true;
@@ -539,30 +545,29 @@ impl OsModifiers {
                 }
             }
         };
-        use slint::winit_030::winit::keyboard::{Key as WK, NamedKey};
         match ev {
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
-                (self.ctrl, self.alt) = if cfg!(target_os = "macos") {
+                (self.held.ctrl, self.held.alt) = if cfg!(target_os = "macos") {
                     (s.super_key(), s.alt_key())
                 } else {
                     (s.control_key(), s.alt_key())
                 };
-                self.shift = s.shift_key();
-                if !self.shift && self.sent_shift {
-                    self.sent_shift = false;
+                self.held.shift = s.shift_key();
+                if !self.held.shift && self.sent.shift {
+                    self.sent.shift = false;
                     w.dispatch_event(SE::KeyReleased {
                         text: Key::Shift.into(),
                     });
                 }
-                if !self.ctrl && self.sent_ctrl {
-                    self.sent_ctrl = false;
+                if !self.held.ctrl && self.sent.ctrl {
+                    self.sent.ctrl = false;
                     w.dispatch_event(SE::KeyReleased {
                         text: Key::Control.into(),
                     });
                 }
-                if !self.alt && self.sent_alt {
-                    self.sent_alt = false;
+                if !self.held.alt && self.sent.alt {
+                    self.sent.alt = false;
                     w.dispatch_event(SE::KeyReleased {
                         text: Key::Alt.into(),
                     });
@@ -586,12 +591,12 @@ impl OsModifiers {
             }
             | WindowEvent::MouseWheel { .. } => press(self),
             WindowEvent::Focused(false) => {
-                self.ctrl = false;
-                self.alt = false;
-                self.shift = false;
-                self.sent_ctrl = false;
-                self.sent_alt = false;
-                self.sent_shift = false;
+                self.held.ctrl = false;
+                self.held.alt = false;
+                self.held.shift = false;
+                self.sent.ctrl = false;
+                self.sent.alt = false;
+                self.sent.shift = false;
             }
             _ => {}
         }

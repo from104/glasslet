@@ -29,12 +29,20 @@ pub fn paused_now() -> bool {
 }
 
 /// Pause until `end` (Unix ms; at most [`MAX_MS`] from now).
+///
+/// # Errors
+///
+/// When the state folder cannot be created or the file cannot be written.
 pub fn set(state_root: &Path, end: i64) -> io::Result<()> {
     std::fs::create_dir_all(state_root)?;
     crate::paths::write_atomic(&file(state_root), &end.to_string())
 }
 
 /// End the pause. False: there was none.
+///
+/// # Errors
+///
+/// When the file exists and cannot be removed.
 pub fn clear(state_root: &Path) -> io::Result<bool> {
     match std::fs::remove_file(file(state_root)) {
         Ok(()) => Ok(true),

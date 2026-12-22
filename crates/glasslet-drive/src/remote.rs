@@ -10,16 +10,39 @@ pub use glasslet_google::drive::File as RFile;
 
 pub trait Remote {
     /// Every item, or an error: never a partial list.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request; never a partial list.
     fn list(&mut self) -> Result<Vec<File>, NetError>;
     /// One item's metadata now (`Ok(None)` when it is gone).
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     fn get(&mut self, id: &str) -> Result<Option<File>, NetError>;
+    /// One item's text.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request or a missing item.
     fn download(&mut self, id: &str) -> Result<String, NetError>;
+    /// Creates an item with its properties and content.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     fn create(
         &mut self,
         name: &str,
         props: &BTreeMap<String, String>,
         content: &str,
     ) -> Result<File, NetError>;
+    /// Changes an item's name, properties or content.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request or a missing item.
     fn update(
         &mut self,
         id: &str,
@@ -27,6 +50,11 @@ pub trait Remote {
         props: &BTreeMap<String, Option<String>>,
         content: Option<&str>,
     ) -> Result<File, NetError>;
+    /// Deletes an item; one that is gone already is no failure.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request.
     fn delete(&mut self, id: &str) -> Result<(), NetError>;
     /// Google's clock (ms) as its last answer gave it, when known (the
     /// HTTP `Date`): a sync checks this PC's clock by it.

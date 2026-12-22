@@ -8,6 +8,7 @@
 use glasslet_num::{to_f32, to_f64};
 use glasslet_shell::reminders::Open;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Timer {
@@ -247,12 +248,13 @@ impl Stopwatch {
         let sep = if csv { "," } else { "\t" };
         let mut out = format!("#{sep}lap{sep}total\n");
         for (i, (s, t)) in self.splits().iter().zip(&self.laps).enumerate() {
-            out.push_str(&format!(
-                "{}{sep}{}{sep}{}\n",
+            let _ = writeln!(
+                out,
+                "{}{sep}{}{sep}{}",
                 i + 1,
                 crate::fmt::stopwatch(*s),
                 crate::fmt::stopwatch(*t)
-            ));
+            );
         }
         out
     }
@@ -262,12 +264,13 @@ impl Stopwatch {
     pub fn laps_md(&self, title: &str) -> String {
         let mut out = format!("# {title}\n\n| # | lap | total |\n|---|---|---|\n");
         for (i, (s, t)) in self.splits().iter().zip(&self.laps).enumerate() {
-            out.push_str(&format!(
-                "| {} | {} | {} |\n",
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} |",
                 i + 1,
                 crate::fmt::stopwatch(*s),
                 crate::fmt::stopwatch(*t)
-            ));
+            );
         }
         out
     }

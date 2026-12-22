@@ -239,6 +239,10 @@ fn unfold(text: &str) -> Vec<String> {
 }
 
 /// Reads the top-level components (usually one VCALENDAR).
+///
+/// # Errors
+///
+/// When a line is not a content line or an END has no BEGIN, a property lies outside a component, or a component is not closed.
 pub fn parse(text: &str) -> Result<Vec<Component>, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut stack: Vec<Component> = Vec::new();

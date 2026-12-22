@@ -7,6 +7,7 @@
 
 use crate::{Date, days_in_month, lunar};
 use glasslet_num::to_int;
+use std::fmt::Write as _;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Freq {
@@ -118,10 +119,14 @@ impl Rule {
     /// `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;UNTIL=20271231` (an `RRULE:`
     /// prefix is allowed; UNTIL may be a date or a date-time, whose date part
     /// is kept). Unsupported parts are an error, so nothing is silently lost.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not ASCII, a part is unknown or malformed, or `FREQ` is missing or unsupported.
     pub fn parse(rrule: &str) -> Result<Rule, String> {
         let s = rrule.trim();
         if !s.is_ascii() {
-            return Err("non-ASCII text in the rule".into());
+            return Err("non-ASCII text in the parsed".into());
         }
         let s = if s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RRULE:")) {
             &s[6..]
@@ -129,14 +134,14 @@ impl Rule {
             s
         };
         let mut freq = None;
-        let mut r = Rule::empty(Freq::Daily);
+        let mut parsed = Rule::empty(Freq::Daily);
         for part in s.split(';').filter(|p| !p.is_empty()) {
-            let (k, v) = part
+            let (key, v) = part
                 .split_once('=')
                 .ok_or_else(|| format!("bad part \"{part}\""))?;
             let v = v.trim();
-            let bad = || format!("bad {k} \"{v}\"");
-            match k.trim().to_ascii_uppercase().as_str() {
+            let bad = || format!("bad {key} \"{v}\"");
+            match key.trim().to_ascii_uppercase().as_str() {
                 "FREQ" => {
                     freq = Some(match v.to_ascii_uppercase().as_str() {
                         "DAILY" => Freq::Daily,
@@ -146,13 +151,15 @@ impl Rule {
                         _ => return Err(format!("unsupported FREQ \"{v}\"")),
                     });
                 }
-                "INTERVAL" => r.interval = v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?,
-                "COUNT" => r.count = Some(v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?),
+                "INTERVAL" => {
+                    parsed.interval = v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?;
+                }
+                "COUNT" => parsed.count = Some(v.parse().ok().filter(|&n| n >= 1).ok_or_else(bad)?),
                 "UNTIL" => {
                     let date = v
                         .get(..8)
                         .filter(|_| v.len() == 8 || v.as_bytes()[8] == b'T');
-                    r.until = Some(
+                    parsed.until = Some(
                         date.and_then(Date::parse_compact)
                             .or_else(|| Date::parse(v))
                             .ok_or_else(bad)?,
@@ -172,7 +179,7 @@ impl Rule {
                         if n.unsigned_abs() > 53 || (!num.is_empty() && n == 0) {
                             return Err(bad());
                         }
-                        r.by_day.push((n, wd));
+                        parsed.by_day.push((n, wd));
                     }
                 }
                 "BYMONTHDAY" => {
@@ -181,12 +188,12 @@ impl Rule {
                         if n == 0 || n.unsigned_abs() > 31 {
                             return Err(bad());
                         }
-                        r.by_month_day.push(n);
+                        parsed.by_month_day.push(n);
                     }
                 }
                 "BYMONTH" => {
                     for item in v.split(',') {
-                        r.by_month.push(
+                        parsed.by_month.push(
                             item.trim()
                                 .parse()
                                 .ok()
@@ -201,8 +208,8 @@ impl Rule {
         }
         // RFC 5545 forbids UNTIL with COUNT; both are accepted here and the
         // series ends at whichever comes first.
-        r.freq = freq.ok_or("FREQ is missing")?;
-        Ok(r)
+        parsed.freq = freq.ok_or("FREQ is missing")?;
+        Ok(parsed)
     }
 
     /// The RRULE value (without `RRULE:`); the lunar part and EXDATEs are not included.
@@ -215,7 +222,7 @@ impl Rule {
         };
         let mut s = format!("FREQ={freq}");
         if self.interval > 1 {
-            s += &format!(";INTERVAL={}", self.interval);
+            let _ = write!(s, ";INTERVAL={}", self.interval);
         }
         let join = |it: Vec<String>| it.join(",");
         if !self.by_day.is_empty() {
@@ -227,25 +234,27 @@ impl Rule {
                     format!("{n}{w}")
                 }
             });
-            s += &format!(";BYDAY={}", join(days.collect()));
+            let _ = write!(s, ";BYDAY={}", join(days.collect()));
         }
         if !self.by_month_day.is_empty() {
-            s += &format!(
+            let _ = write!(
+                s,
                 ";BYMONTHDAY={}",
                 join(self.by_month_day.iter().map(i8::to_string).collect())
             );
         }
         if !self.by_month.is_empty() {
-            s += &format!(
+            let _ = write!(
+                s,
                 ";BYMONTH={}",
                 join(self.by_month.iter().map(u8::to_string).collect())
             );
         }
         if let Some(u) = self.until {
-            s += &format!(";UNTIL={}", u.to_compact());
+            let _ = write!(s, ";UNTIL={}", u.to_compact());
         }
         if let Some(c) = self.count {
-            s += &format!(";COUNT={c}");
+            let _ = write!(s, ";COUNT={c}");
         }
         s
     }
@@ -469,39 +478,41 @@ impl<'a> Dates<'a> {
     }
 
     fn fill_solar(&mut self, p: i64) -> Option<i64> {
-        let r = self.rule;
-        let n = p * self.interval;
-        let in_months = |m: u8| r.by_month.is_empty() || r.by_month.contains(&m);
-        match r.freq {
+        let rule = self.rule;
+        let step = p * self.interval;
+        let in_months = |m: u8| rule.by_month.is_empty() || rule.by_month.contains(&m);
+        match rule.freq {
             Freq::Daily => {
-                let d = self.start.add_days(n);
-                if in_months(d.m) && day_matches(r, d) {
+                let d = self.start.add_days(step);
+                if in_months(d.m) && day_matches(rule, d) {
                     self.buf.push(d);
                 }
                 Some(d.days())
             }
             Freq::Weekly => {
-                let ws = week_start(self.start) + 7 * n;
-                let mut mask = r.by_day.iter().fold(0u8, |m, &(_, w)| m | 1 << (w % 7));
+                let ws = week_start(self.start) + 7 * step;
+                let mut mask = rule.by_day.iter().fold(0u8, |m, &(_, w)| m | 1 << (w % 7));
                 if mask == 0 {
                     mask = 1 << self.start.weekday();
                 }
                 for w in (0..7).filter(|w| mask & 1 << w != 0) {
                     let d = Date::from_days(ws + i64::from(w));
-                    if in_months(d.m) && (r.by_month_day.is_empty() || month_day_matches(r, d)) {
+                    if in_months(d.m)
+                        && (rule.by_month_day.is_empty() || month_day_matches(rule, d))
+                    {
                         self.buf.push(d);
                     }
                 }
                 Some(ws)
             }
             Freq::Monthly => {
-                let mi = month_index(self.start) + n;
+                let mi = month_index(self.start) + step;
                 let (y, m) = (
                     to_int::<i32>(mi.div_euclid(12)),
                     to_int::<u8>(mi.rem_euclid(12) + 1),
                 );
                 if in_months(m) {
-                    expand_month(r, self.start, y, m, &mut self.buf);
+                    expand_month(rule, self.start, y, m, &mut self.buf);
                 }
                 Some(Date { y, m, d: 1 }.days())
             }
@@ -510,10 +521,13 @@ impl<'a> Dates<'a> {
                 let Ok(y) = i32::try_from(y) else { return None };
                 let m = to_int::<u8>(p.rem_euclid(12) + 1);
                 if self.months & 1 << m != 0 {
-                    if r.by_month.is_empty() && r.by_month_day.is_empty() && !r.by_day.is_empty() {
-                        expand_year_by_day(r, y, m, &mut self.buf);
+                    if rule.by_month.is_empty()
+                        && rule.by_month_day.is_empty()
+                        && !rule.by_day.is_empty()
+                    {
+                        expand_year_by_day(rule, y, m, &mut self.buf);
                     } else {
-                        expand_month(r, self.start, y, m, &mut self.buf);
+                        expand_month(rule, self.start, y, m, &mut self.buf);
                     }
                 }
                 Some(Date { y, m, d: 1 }.days())
@@ -707,7 +721,7 @@ fn expand_month(r: &Rule, start: Date, y: i32, m: u8, out: &mut Buf) {
 fn expand_year_by_day(r: &Rule, y: i32, m: u8, out: &mut Buf) {
     let jan1 = Date { y, m: 1, d: 1 };
     let len = if crate::is_leap_year(y) { 366 } else { 365 };
-    let fw = jan1.weekday();
+    let first_weekday = jan1.weekday();
     for &(n, w) in &r.by_day {
         if n == 0 {
             let fwm = Date { y, m, d: 1 }.weekday();
@@ -717,15 +731,15 @@ fn expand_year_by_day(r: &Rule, y: i32, m: u8, out: &mut Buf) {
                 .for_each(|d| out.push(Date { y, m, d }));
             continue;
         }
-        let first = i64::from((w % 7 + 7 - fw) % 7);
+        let first = i64::from((w % 7 + 7 - first_weekday) % 7);
         let count = (len - 1 - first) / 7 + 1;
-        let k = if n > 0 {
+        let index = if n > 0 {
             i64::from(n) - 1
         } else {
             count + i64::from(n)
         };
-        if (0..count).contains(&k) {
-            let d = Date::from_days(jan1.days() + first + 7 * k);
+        if (0..count).contains(&index) {
+            let d = Date::from_days(jan1.days() + first + 7 * index);
             if d.m == m {
                 out.push(d);
             }

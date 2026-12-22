@@ -248,23 +248,24 @@ const LOCK_WAIT: Duration = Duration::from_secs(2);
 /// The nearest of the six tints to a `#rrggbb` colour (khal `color`).
 #[must_use]
 pub fn tint_of_color(hex: &str) -> &'static str {
-    let h = hex.trim().trim_start_matches('#');
-    let p = |i: usize| {
-        f32::from(u8::from_str_radix(h.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128)) / 255.0
+    let digits = hex.trim().trim_start_matches('#');
+    let channel = |i: usize| {
+        f32::from(u8::from_str_radix(digits.get(i..i + 2).unwrap_or("80"), 16).unwrap_or(128))
+            / 255.0
     };
-    let (r, g, b) = (p(0), p(2), p(4));
+    let (r, g, b) = (channel(0), channel(2), channel(4));
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
     if max - min < 0.12 {
         return "grey";
     }
-    let d = max - min;
-    let hue = if max == r {
-        60.0 * (((g - b) / d).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
+    let spread = max - min;
+    let hue = if r >= g && r >= b {
+        60.0 * (((g - b) / spread).rem_euclid(6.0))
+    } else if g >= b {
+        60.0 * ((b - r) / spread + 2.0)
     } else {
-        60.0 * ((r - g) / d + 4.0)
+        60.0 * ((r - g) / spread + 4.0)
     };
     // autumn 30, forest 140, ocean 210, amethyst 275, azalea 330.
     let centres = [
@@ -420,6 +421,11 @@ impl Store {
         s
     }
 
+    /// The roots the store was opened with.
+    ///
+    /// # Panics
+    ///
+    /// When the store was opened without roots.
     pub fn roots(&self) -> &Roots {
         self.roots.as_ref().expect("store without roots")
     }
@@ -713,12 +719,20 @@ impl Store {
 
     /// The event for a key or the start of one (`[<cal>/]uid[@rid]`), for
     /// reading: like [`Store::item`], one copy of a UID in several calendars.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown id, `Ambiguous` when several ids start with it.
     pub fn resolve(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
         self.resolve_in(id, false)
     }
 
     /// [`Store::resolve`] for a change: a UID in several calendars needs its
     /// calendar (`<cal>/uid`), so a change never lands on the wrong copy.
+    ///
+    /// # Errors
+    ///
+    /// As `resolve`, and `Usage` when the id names a whole series without an occurrence.
     pub fn resolve_one(&self, id: &str) -> Result<(&Item, Option<String>), WriteError> {
         self.resolve_in(id, true)
     }
@@ -929,6 +943,10 @@ impl Store {
     }
 
     /// Makes a calendar; returns its id (`cal-` + 8 id characters).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `Io` when the calendar folder or its files cannot be written.
     pub fn cal_add(&mut self, name: &str, tint: &str) -> Result<String, WriteError> {
         let _l = self.lock()?;
         let tint = glasslet_shell::tint::canonical(tint)
@@ -961,6 +979,10 @@ impl Store {
     }
 
     /// First run: one calendar when there is none (DAY-DESIGN §3.7).
+    ///
+    /// # Errors
+    ///
+    /// `Busy` or `Io` when a calendar has to be created and cannot be.
     pub fn ensure_calendar(&mut self, name: &str) -> Result<String, WriteError> {
         if let Some(c) = self.default_cal() {
             return Ok(c.id.clone());
@@ -968,6 +990,11 @@ impl Store {
         self.cal_add(name, "azalea")
     }
 
+    /// Renames a calendar.
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `NotFound` for an unknown calendar, `Io` when its file cannot be written.
     pub fn cal_rename(&mut self, id: &str, name: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -981,6 +1008,11 @@ impl Store {
         Ok(())
     }
 
+    /// Sets the tint of a calendar.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` for an unknown tint, `NotFound` for an unknown calendar, `Busy` or `Io` as the write goes.
     pub fn cal_tint(&mut self, id: &str, tint: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let t = glasslet_shell::tint::canonical(tint)
@@ -996,6 +1028,11 @@ impl Store {
         Ok(())
     }
 
+    /// Makes a calendar the default one.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` or `Io` as the write goes.
     pub fn set_default(&mut self, id: &str) -> Result<(), WriteError> {
         let _l = self.lock()?;
         if self.cal(id).is_none() {
@@ -1007,6 +1044,10 @@ impl Store {
     }
 
     /// Moves a whole calendar folder to the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` when the lock stays busy, `Io` when the folder cannot be moved to the trash.
     pub fn cal_remove(&mut self, id: &str, now: i64) -> Result<usize, WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1045,6 +1086,10 @@ impl Store {
     }
 
     /// Adds a new event to `cal`; returns its uid.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown calendar, `Busy` when the lock stays busy, `Io` when the file cannot be written.
     pub fn create(&mut self, cal: &str, mut ev: Event, now: i64) -> Result<String, WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1148,6 +1193,10 @@ impl Store {
     }
 
     /// Changes the whole series with `f` (SEQUENCE and LAST-MODIFIED go up).
+    ///
+    /// # Errors
+    ///
+    /// As `modify_expect` without a check of the file's state.
     pub fn modify(
         &mut self,
         uid: &str,
@@ -1159,6 +1208,10 @@ impl Store {
 
     /// [`Store::modify`] that also refuses when the file is no longer what
     /// the caller saw (`expect`), even after a reload.
+    ///
+    /// # Errors
+    ///
+    /// `Busy` when the lock stays busy, `Changed` when the file changed since it was read, `NotFound` for an unknown uid, `Io` on write errors.
     pub fn modify_expect(
         &mut self,
         uid: &str,
@@ -1186,6 +1239,10 @@ impl Store {
 
     /// Applies `ch` to the event or occurrence `id` (`uid[@rid]`) with
     /// `scope`. Returns the id to show afterwards.
+    ///
+    /// # Errors
+    ///
+    /// As `edit_expect` without a check of the file's state.
     pub fn edit(
         &mut self,
         id: &str,
@@ -1197,6 +1254,10 @@ impl Store {
     }
 
     /// [`Store::edit`] refusing when the event changed since `expect`.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `ReadOnly` when the series has rule parts this core cannot rewrite, `Usage` for a change that does not fit the scope, plus the errors of `modify_expect`.
     pub fn edit_expect(
         &mut self,
         id: &str,
@@ -1267,6 +1328,10 @@ impl Store {
     }
 
     /// Removes an occurrence (EXDATE) or the whole event (to the trash).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `Usage` for a scope that does not fit, `ReadOnly` for a series this core cannot rewrite, plus the errors of the write.
     pub fn remove(&mut self, id: &str, scope: Scope, now: i64) -> Result<(), WriteError> {
         let (it, rid) = self.resolve_one(id)?;
         let k = key(&it.cal, &it.event.uid);
@@ -1319,6 +1384,10 @@ impl Store {
     }
 
     /// Brings an event back from the trash.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when the item or its calendar is gone, `Changed` when the trash file changed, `Usage` when the event cannot be put back, `Busy` or `Io` as the write goes.
     pub fn restore(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let i = self.trash_index(k)?;
@@ -1366,6 +1435,10 @@ impl Store {
     }
 
     /// Deletes for good (from the items or the trash).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` or `Ambiguous` for the id, `Changed` when the file changed since it was read, `Busy` or `Io` as the delete goes.
     pub fn purge(&mut self, k: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         // The trash first (an id or its start), then the events.
@@ -1400,6 +1473,10 @@ impl Store {
     }
 
     /// Moves an event to another calendar (its file moves too).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown event or calendar, `Usage` when it cannot move, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn move_to_cal(&mut self, uid: &str, cal: &str, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let i = self.index(uid)?;
@@ -1445,6 +1522,10 @@ impl Store {
     /// Keeps one file of a conflict; the others go to the trash (marked with
     /// their deletion time, so they are emptied after 30 days like any other).
     /// A lone conflict-named file is renamed to a normal name.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown conflict, `Io` when a file cannot be read, moved or written, `Busy` when the lock stays busy.
     pub fn keep_conflict(&mut self, keep: &Path, now: i64) -> Result<(), WriteError> {
         let _l = self.lock()?;
         let c = self
@@ -1518,6 +1599,10 @@ impl Store {
     /// copy: lines Day does not know stay as they are). Replaces the event
     /// with that UID in `cal`, or adds it there (the same UID in another
     /// calendar is another event and stays as it is). Returns the UID.
+    ///
+    /// # Errors
+    ///
+    /// `Usage` unless the text holds exactly one event, `NotFound` for an unknown calendar, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn write_raw(&mut self, cal: &str, text: &str, now: i64) -> Result<String, WriteError> {
         let evs = read(text).map_err(WriteError::Usage)?;
         let uid = match evs.as_slice() {
@@ -1589,6 +1674,10 @@ impl Store {
     /// a conflict copy beside the event and puts the server's `text` in its
     /// place, in one locked step. `Changed` when the file is no longer `local`
     /// (an edit here meanwhile is never overwritten).
+    ///
+    /// # Errors
+    ///
+    /// `Usage` unless the text holds exactly one event, `NotFound` for an unknown uid, `Changed` when the file changed, `Busy` or `Io` as the write goes.
     pub fn replace_keeping(
         &mut self,
         cal: &str,
@@ -1636,8 +1725,12 @@ impl Store {
 
     /// Keeps a text beside its event as a conflict copy (sync: both sides
     /// changed; §14.6 shows it and "keep this one" chooses).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an unknown event, `Busy` when the lock stays busy, `Io` when the copy cannot be written.
     pub fn write_conflict_copy(&mut self, k: &str, text: &str, now: i64) -> Result<(), WriteError> {
-        let _l = self.lock()?;
+        let lock = self.lock()?;
         let it = self.items[self.index(k)?].clone();
         let uid = it.event.uid.as_str();
         let dir = it.file.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -1647,7 +1740,7 @@ impl Store {
             &dir.join(format!("{}.sync-conflict-{stamp}.ics", safe_file_name(uid))),
         );
         write_atomic(&f, text)?;
-        drop(_l);
+        drop(lock);
         self.read_all();
         Ok(())
     }
@@ -1660,6 +1753,10 @@ impl Store {
 
     /// Puts back an earlier text of an event's file (undo), only when the
     /// file is still what this store last wrote.
+    ///
+    /// # Errors
+    ///
+    /// `Changed` when the file changed since it was read, `NotFound` for an unknown uid, `Io` when the text is not one event or cannot be written, `Busy` when the lock stays busy.
     pub fn put_back(
         &mut self,
         uid: &str,
@@ -1920,7 +2017,7 @@ mod tests {
         s.create(&b, ev.clone(), NOW).unwrap();
         let mut s = Store::load(Roots::under(&base));
         assert_eq!(s.items.len(), 2);
-        assert!(s.conflicts.is_empty());
+        assert_eq!(s.conflicts.len(), 0);
         assert_eq!(s.occurrences(NOW, NOW + 30 * 86_400_000, &[]).len(), 2);
         assert_eq!(s.key_for(&a, "x@google.com"), key(&a, "x@google.com"));
         // A change needs the calendar; reading takes either copy.
@@ -1968,7 +2065,7 @@ mod tests {
     fn create_read_edit_trash_restore() {
         let base = tmp();
         let mut s = Store::load(Roots::under(&base));
-        assert!(s.cals.is_empty());
+        assert_eq!(s.cals.len(), 0);
         let cal = s.ensure_calendar("내 일정").unwrap();
         let uid = s
             .create(&cal, timed("회의", "2026-12-03", 15), NOW)
@@ -1990,15 +2087,15 @@ mod tests {
         .unwrap();
         assert_eq!(s.item(&uid).unwrap().event.seq, 1);
         s.remove(&uid, Scope::All, NOW + 2).unwrap();
-        assert!(s.items.is_empty());
+        assert_eq!(s.items.len(), 0);
         assert_eq!(s.trash.len(), 1);
         let s3 = Store::load(Roots::under(&base));
         assert_eq!(s3.trash.len(), 1);
         assert!(s3.trash[0].event.deleted.is_some());
         s.restore(&uid, NOW + 3).unwrap();
         assert_eq!(s.items.len(), 1);
-        assert!(s.trash.is_empty());
-        assert!(Store::load(Roots::under(&base)).trash.is_empty());
+        assert_eq!(s.trash.len(), 0);
+        assert_eq!(Store::load(Roots::under(&base)).trash.len(), 0);
         let _ = fs::remove_dir_all(base);
     }
 
@@ -2125,7 +2222,7 @@ mod tests {
         assert_eq!(s2.conflicts[0].others.len(), 1);
         let mut s2 = s2;
         s2.keep_conflict(&f, NOW).unwrap();
-        assert!(s2.conflicts.is_empty());
+        assert_eq!(s2.conflicts.len(), 0);
         assert!(!copy.exists());
         let _ = fs::remove_dir_all(base);
     }
@@ -2183,7 +2280,7 @@ mod tests {
                             let mut st = Store::load(roots.clone());
                             let ev = timed(&format!("t{t}-{i}"), "2026-12-03", 9);
                             match st.create(&cal, ev, NOW) {
-                                Err(WriteError::Busy) => continue,
+                                Err(WriteError::Busy) => {}
                                 r => {
                                     r.unwrap();
                                     break;
@@ -2202,7 +2299,7 @@ mod tests {
     }
 
     #[test]
-    fn agy_review_cases() {
+    fn a_file_with_two_series_is_never_written() {
         let base = tmp();
         let roots = Roots::under(&base);
         let mut s = Store::load(roots.clone());
@@ -2231,6 +2328,15 @@ mod tests {
         assert!(dir.join("two.ics").exists());
         fs::remove_file(dir.join("two.ics")).unwrap();
         s.reload();
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn agy_review_cases() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let mut s = Store::load(roots.clone());
+        let cal = s.ensure_calendar("c").unwrap();
         // Moving one occurrence with "all" shifts the series, keeping its first date.
         let mut ev = timed("w", "2026-12-03", 15);
         ev.rule = Some(Rule::weekly(&[3]));
@@ -2305,6 +2411,15 @@ mod tests {
         s.put_back(&uid, &t1, a2, NOW + 7).unwrap();
         s.put_back(&uid, &t0, a1, NOW + 8).unwrap();
         assert_eq!(s.item(&uid).unwrap().event.title, "outside");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn two_trashed_events_with_one_file_name_both_stay() {
+        let base = tmp();
+        let roots = Roots::under(&base);
+        let mut s = Store::load(roots.clone());
+        let cal = s.ensure_calendar("c").unwrap();
         // Two trashed events with the same file name both stay in the trash.
         let u1 = s.create(&cal, timed("t1", "2026-12-05", 9), NOW).unwrap();
         s.remove(&u1, Scope::All, NOW).unwrap();

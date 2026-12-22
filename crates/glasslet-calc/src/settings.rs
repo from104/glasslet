@@ -100,12 +100,16 @@ pub fn setting_rows(app: &App) -> Vec<SettingRow> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
     let mut v = vec![
-        on_off("init", "Initialize panel at start (Alt+I)", p.init_panel),
+        on_off(
+            "init",
+            "Initialize panel at start (Alt+I)",
+            p.behaviour.init_panel,
+        ),
         gap(),
         on_off(
             "per-mode",
             "Apply number format per calculator (Alt+N)",
-            p.per_mode,
+            p.behaviour.per_mode,
         ),
         on_off("grouping", "Show digit grouping (,)", f.use_grouping),
         choices(
@@ -126,9 +130,9 @@ pub fn setting_rows(app: &App) -> Vec<SettingRow> {
         on_off(
             "added-label",
             "Show button added label (;)",
-            p.show_added_label,
+            p.look.show_added_label,
         ),
-        on_off("animations", "Screen transitions", p.animations),
+        on_off("animations", "Screen transitions", p.look.animations),
         // Calc's own look, as Alt+D sets it (each app keeps its own).
         valued("look", "Light or dark (Alt+D)", t(look_word())),
     ];
@@ -246,7 +250,7 @@ pub fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
     let p = &app.prefs;
     let f = p.format_for(app.mode());
     let on = |b: bool| t(if b { "On" } else { "Off" }).to_string();
-    let scope = if p.per_mode {
+    let scope = if p.behaviour.per_mode {
         format!(" ({})", app.mode().name())
     } else {
         String::new()
@@ -255,7 +259,11 @@ pub fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         ("lang", "Language", lang_label(&p.language)),
         ("tint", "Tint", p.tint_name().to_string()),
         ("look", "Light or dark", t(look_word()).into()),
-        ("per-mode", "Number format per mode", on(p.per_mode)),
+        (
+            "per-mode",
+            "Number format per mode",
+            on(p.behaviour.per_mode),
+        ),
         ("grouping", "Group digits", on(f.use_grouping) + &scope),
         (
             "group-unit",
@@ -275,11 +283,11 @@ pub fn settings_rows(app: &App) -> Vec<(&'static str, &'static str, String)> {
         (
             "added-label",
             "Show shift labels on keys (;)",
-            on(p.show_added_label),
+            on(p.look.show_added_label),
         ),
         ("opacity", "Glass opacity", format!("{}%", p.glass_opacity)),
-        ("top", "Always on top", on(p.always_on_top)),
-        ("init", "Start at 0", on(p.init_panel)),
+        ("top", "Always on top", on(p.window_flags.always_on_top)),
+        ("init", "Start at 0", on(p.behaviour.init_panel)),
         (
             "export",
             "Export settings and history",
@@ -384,7 +392,7 @@ fn format_setting(app: &mut App, id: &str, index: Option<usize>) -> bool {
         "places" if index.is_some() => {
             app.prefs.format_mut(mode).decimal_level = to_int::<i8>(index.unwrap_or(0)) - 1;
         }
-        "per-mode" => app.prefs.per_mode = !app.prefs.per_mode,
+        "per-mode" => app.prefs.behaviour.per_mode = !app.prefs.behaviour.per_mode,
         "grouping" => {
             let f = app.prefs.format_mut(mode);
             f.use_grouping = !f.use_grouping;
@@ -446,10 +454,10 @@ fn toggle_setting(app: &mut App, id: &str) -> bool {
         "show-radix" => app.prefs.radix.show = !app.prefs.radix.show,
         "radix-type" => app.prefs.radix.prefix = !app.prefs.radix.prefix,
         "font" => app.prefs.record_font_size = (app.prefs.record_font_size + 1) % 3,
-        "animations" => app.prefs.animations = !app.prefs.animations,
+        "animations" => app.prefs.look.animations = !app.prefs.look.animations,
         "haptics" => app.prefs.haptics = !app.prefs.haptics,
-        "added-label" => app.prefs.show_added_label = !app.prefs.show_added_label,
-        "top" => app.prefs.always_on_top = !app.prefs.always_on_top,
+        "added-label" => app.prefs.look.show_added_label = !app.prefs.look.show_added_label,
+        "top" => app.prefs.window_flags.always_on_top = !app.prefs.window_flags.always_on_top,
         "look" => look_next(),
         "opacity" => {
             use glasslet_calc_core::format::GLASS_OPACITY;
@@ -459,7 +467,7 @@ fn toggle_setting(app: &mut App, id: &str) -> bool {
                 .unwrap_or(0);
             app.prefs.glass_opacity = GLASS_OPACITY[(i + 1) % GLASS_OPACITY.len()];
         }
-        "init" => app.prefs.init_panel = !app.prefs.init_panel,
+        "init" => app.prefs.behaviour.init_panel = !app.prefs.behaviour.init_panel,
         _ => return false,
     }
     true

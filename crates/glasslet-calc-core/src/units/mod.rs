@@ -59,11 +59,11 @@ fn lit(s: &str) -> BigDecimal {
 }
 
 impl Unit {
-    fn to_base(&self, x: &BigDecimal) -> Result<BigDecimal, CalcError> {
-        Ok(match self.scale {
+    fn to_base(&self, x: &BigDecimal) -> BigDecimal {
+        match self.scale {
             Scale::Linear(f) => x * lit(f),
             Scale::Affine(a, b) => (x - lit(b)) / lit(a),
-        })
+        }
     }
 
     fn base_to_unit(&self, x: &BigDecimal) -> Result<BigDecimal, CalcError> {
@@ -82,6 +82,10 @@ impl Unit {
 
 /// Convert `x` between two units of a category. The caller rounds to 64
 /// digits like any other result.
+///
+/// # Errors
+///
+/// `Undefined` for an unknown category or unit, `DivideByZero` for a unit with a zero factor, or the error of the arithmetic.
 pub fn convert(
     category: &str,
     from: &str,
@@ -96,7 +100,7 @@ pub fn convert(
     if from == to {
         return Ok(x.clone());
     }
-    t.base_to_unit(&f.to_base(x)?)
+    t.base_to_unit(&f.to_base(x))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,11 +213,16 @@ pub fn find_category(query: &str) -> Option<&'static Category> {
 /// Resolve `(from, to)` into a matching `(Category, Unit, Unit)`, preferring
 /// exact case-sensitive matches, then ASCII symbol aliases (`C` -> `°C`,
 /// `m2` -> `m²`), then unique case-insensitive matches.
+///
+/// # Errors
+///
+/// `LookupError` when the category or a unit is unknown, the units are of different categories, or the category is ambiguous.
 pub fn resolve_pair(
     category_hint: Option<&str>,
     from: &str,
     to: &str,
 ) -> Result<(&'static Category, &'static Unit, &'static Unit), LookupError> {
+    type Matcher = fn(&'static Category, &str) -> Option<&'static Unit>;
     if let Some(cat_q) = category_hint {
         let c = find_category(cat_q).ok_or_else(|| LookupError::UnknownCategory(cat_q.into()))?;
         let f = find_unit_ci(c, from).ok_or_else(|| LookupError::UnknownUnit(from.into()))?;
@@ -221,7 +230,6 @@ pub fn resolve_pair(
         return Ok((c, f, t));
     }
 
-    type Matcher = fn(&'static Category, &str) -> Option<&'static Unit>;
     for matcher in [
         find_unit_exact as Matcher,
         find_unit_alias as Matcher,

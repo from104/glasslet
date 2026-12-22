@@ -3,8 +3,9 @@
 //! The phrase uses only the rule, not its start date, so a rule without
 //! BY* parts reads as just its period ("매월" / "Monthly").
 
-use crate::rule::{Freq, LeapMode, Rule};
+use crate::rule::{Freq, LeapMode, LunarRule, Rule};
 use glasslet_num::to_index;
+use std::fmt::Write as _;
 
 const KO_DAY: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const EN_DAY: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -26,19 +27,19 @@ pub(crate) fn describe(r: &Rule, lang: &str) -> String {
     let ko = lang == "ko";
     let mut s = if ko { korean(r) } else { english(r) };
     if let Some(u) = r.until {
-        s += &if ko {
-            format!(", {u}까지")
+        let _ = if ko {
+            write!(s, ", {u}까지")
         } else {
-            format!(", until {u}")
+            write!(s, ", until {u}")
         };
     }
     if let Some(c) = r.count {
-        s += &if ko {
-            format!(", {c}번")
+        let _ = if ko {
+            write!(s, ", {c}번")
         } else if c == 1 {
-            ", once".to_string()
+            write!(s, ", once")
         } else {
-            format!(", {c} times")
+            write!(s, ", {c} times")
         };
     }
     s
@@ -163,8 +164,7 @@ fn ko_weekday_set(days: &[u8]) -> String {
 
 fn en_weekday_set(days: &[u8]) -> Option<String> {
     match days {
-        [0, 1, 2, 3, 4] => None,
-        [5, 6] => None,
+        [0, 1, 2, 3, 4] | [5, 6] => None,
         _ => Some(
             days.iter()
                 .map(|&w| EN_DAY[usize::from(w)])
@@ -247,61 +247,67 @@ fn korean(r: &Rule) -> String {
     }
 }
 
+fn en_lunar(r: &Rule, l: &LunarRule, n: u32) -> String {
+    let leap = if l.leap == LeapMode::Both {
+        " (incl. leap month)"
+    } else {
+        ""
+    };
+    match (r.freq, l.month) {
+        (Freq::Yearly, Some(m)) if n == 1 => format!("Lunar yearly {m}.{}{leap}", l.day),
+        (Freq::Yearly, Some(m)) => format!("Lunar every {n} years {m}.{}{leap}", l.day),
+        (Freq::Yearly, None) if n == 1 => {
+            format!("Lunar yearly on the {}{leap}", en_ordinal(l.day.into()))
+        }
+        (Freq::Yearly, None) => format!(
+            "Lunar every {n} years on the {}{leap}",
+            en_ordinal(l.day.into())
+        ),
+        _ if n == 1 => format!("Lunar monthly on the {}{leap}", en_ordinal(l.day.into())),
+        _ => format!(
+            "Lunar every {n} months on the {}{leap}",
+            en_ordinal(l.day.into())
+        ),
+    }
+}
+
+fn en_weekly(r: &Rule, n: u32) -> String {
+    let days = weekdays(r);
+    let set = en_weekday_set(&days);
+    match (n, days.len()) {
+        (1, 7) => "Every day".into(),
+        (1, 0) => "Weekly".into(),
+        (1, 1) => format!("Every {}", EN_DAY_LONG[usize::from(days[0])]),
+        (1, _) => set.unwrap_or_else(|| {
+            if days[0] == 0 {
+                "Weekdays".into()
+            } else {
+                "Weekends".into()
+            }
+        }),
+        (_, 0) => format!("Every {n} weeks"),
+        _ => {
+            let set = set.unwrap_or_else(|| {
+                if days[0] == 0 {
+                    "weekdays".into()
+                } else {
+                    "weekends".into()
+                }
+            });
+            format!("Every {n} weeks on {set}")
+        }
+    }
+}
+
 fn english(r: &Rule) -> String {
     let n = interval(r);
     if let Some(l) = &r.lunar {
-        let leap = if l.leap == LeapMode::Both {
-            " (incl. leap month)"
-        } else {
-            ""
-        };
-        return match (r.freq, l.month) {
-            (Freq::Yearly, Some(m)) if n == 1 => format!("Lunar yearly {m}.{}{leap}", l.day),
-            (Freq::Yearly, Some(m)) => format!("Lunar every {n} years {m}.{}{leap}", l.day),
-            (Freq::Yearly, None) if n == 1 => {
-                format!("Lunar yearly on the {}{leap}", en_ordinal(l.day.into()))
-            }
-            (Freq::Yearly, None) => format!(
-                "Lunar every {n} years on the {}{leap}",
-                en_ordinal(l.day.into())
-            ),
-            _ if n == 1 => format!("Lunar monthly on the {}{leap}", en_ordinal(l.day.into())),
-            _ => format!(
-                "Lunar every {n} months on the {}{leap}",
-                en_ordinal(l.day.into())
-            ),
-        };
+        return en_lunar(r, l, n);
     }
     match r.freq {
         Freq::Daily if n == 1 => "Every day".into(),
         Freq::Daily => format!("Every {n} days"),
-        Freq::Weekly => {
-            let days = weekdays(r);
-            let set = en_weekday_set(&days);
-            match (n, days.len()) {
-                (1, 7) => "Every day".into(),
-                (1, 0) => "Weekly".into(),
-                (1, 1) => format!("Every {}", EN_DAY_LONG[usize::from(days[0])]),
-                (1, _) => set.unwrap_or_else(|| {
-                    if days[0] == 0 {
-                        "Weekdays".into()
-                    } else {
-                        "Weekends".into()
-                    }
-                }),
-                (_, 0) => format!("Every {n} weeks"),
-                _ => {
-                    let set = set.unwrap_or_else(|| {
-                        if days[0] == 0 {
-                            "weekdays".into()
-                        } else {
-                            "weekends".into()
-                        }
-                    });
-                    format!("Every {n} weeks on {set}")
-                }
-            }
-        }
+        Freq::Weekly => en_weekly(r, n),
         Freq::Monthly => {
             let head = if n == 1 {
                 "Monthly".to_string()

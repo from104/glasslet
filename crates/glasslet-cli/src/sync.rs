@@ -187,8 +187,12 @@ fn status(p: &Paths, opts: &GlobalOpts) {
         if s.signed_in { "yes" } else { "no" },
         onoff(c.memos),
         onoff(c.settings),
-        onoff(c.todo),
-        if c.gtasks { " (Google Tasks)" } else { "" }
+        onoff(c.todo_sync.todo),
+        if c.todo_sync.gtasks {
+            " (Google Tasks)"
+        } else {
+            ""
+        }
     );
     let paused = sync_pause::until(&p.state_root, glasslet_shell::time::now_ms());
     if let Some(end) = paused {
@@ -219,7 +223,7 @@ fn status(p: &Paths, opts: &GlobalOpts) {
     }
     print_out(
         opts,
-        &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo, "gtasks": c.gtasks, "scopes": c.scopes, "paused_until_ms": paused, "parts": Value::Object(parts_js)}),
+        &json!({"v": 1, "google": c.google, "email": c.email, "signed_in": s.signed_in, "client_file": s.has_client, "memos": c.memos, "settings": c.settings, "todo": c.todo_sync.todo, "gtasks": c.todo_sync.gtasks, "scopes": c.scopes, "paused_until_ms": paused, "parts": Value::Object(parts_js)}),
         &plain,
     );
 }
@@ -255,7 +259,7 @@ fn set_part(p: &Paths, part: &str, args: &[String], opts: &GlobalOpts) -> CliRes
     Config::update(p, |c| match part {
         "memos" => c.memos = on,
         "settings" => c.settings = on,
-        _ => c.todo = on,
+        _ => c.todo_sync.todo = on,
     })
     .map_err(CliError::err)?;
     print_out(
@@ -286,7 +290,8 @@ fn uses(c: &Config, a: &account::Account) -> Vec<&'static str> {
     {
         u.push("Calendar");
     }
-    if (c.drive == a.id && c.gtasks) || (c.drive != a.id && a.tasks && a.has(account::SCOPE_TASKS))
+    if (c.drive == a.id && c.todo_sync.gtasks)
+        || (c.drive != a.id && a.tasks && a.has(account::SCOPE_TASKS))
     {
         u.push("Google Tasks");
     }

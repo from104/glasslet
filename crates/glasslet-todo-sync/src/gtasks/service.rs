@@ -430,7 +430,7 @@ pub fn run(
         r.errors.push(e);
         return r;
     }
-    if c.gtasks {
+    if c.todo_sync.gtasks {
         r = run_one(p, roots, None, remote.as_deref_mut(), t, now, allow_deletes);
     }
     for (id, email) in others {
@@ -688,7 +688,7 @@ pub(super) fn set_off_for(p: &Paths, acct: Option<&str>, note: &str) -> Result<(
     Config::update(p, |c| {
         let id = acct.map_or_else(|| c.drive.clone(), str::to_string);
         match acct {
-            None => c.gtasks = false,
+            None => c.todo_sync.gtasks = false,
             Some(_) => {
                 if let Some(a) = c.accounts.iter_mut().find(|a| a.id == id) {
                     a.tasks = false;
@@ -858,7 +858,7 @@ pub fn set_on(p: &Paths, on: bool, only: &[String]) -> Result<(), String> {
                 return Err("the sign-in has no Google Tasks access yet".into());
             }
         }
-        c.gtasks = on;
+        c.todo_sync.gtasks = on;
         Ok(())
     })??;
     let dir = state_dir(p);
@@ -960,7 +960,7 @@ pub fn status(p: &Paths) -> Status {
         .and_then(|r| load_quiet(&r))
         .unwrap_or_default();
     Status {
-        on: c.google && c.gtasks,
+        on: c.google && c.todo_sync.gtasks,
         scope: c.drive_account().is_some_and(|a| a.has(SCOPE)),
         last_ok: st.last_ok,
         last_error: st.last_error,

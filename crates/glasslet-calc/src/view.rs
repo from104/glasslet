@@ -191,7 +191,7 @@ pub fn refresh(ui: &AppWindow, app: &App, error: Option<&str>, notice: Option<&s
 /// Before the new mode shows, keep the old face for the swipe.
 fn keep_old_face(ui: &AppWindow, app: &App) {
     let old_mode = ui.get_mode();
-    if app.prefs.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
+    if app.prefs.look.animations && !old_mode.is_empty() && old_mode != app.mode().name() {
         ui.set_ghost_face(FaceData {
             line: ui.get_field_label(),
             op_icon: ui.get_op_icon(),
@@ -327,7 +327,7 @@ fn currency_bar(app: &App) -> Vec<ConvButton> {
 fn key_faces(app: &App) -> Vec<KeyDef> {
     let calc = &app.calc;
     let mode = app.mode();
-    let added = app.prefs.show_added_label;
+    let added = app.prefs.look.show_added_label;
     let base = keys::layout(mode, false);
     let top = keys::layout(mode, true);
     let act = app.act.take();
@@ -415,10 +415,10 @@ fn show_page(ui: &AppWindow, app: &App) {
 
 /// The glass and its motion.
 fn show_look(ui: &AppWindow, app: &App) {
-    ui.set_on_top(app.prefs.always_on_top);
+    ui.set_on_top(app.prefs.window_flags.always_on_top);
     ui.set_glass_alpha(f32::from(app.prefs.glass_opacity) / 100.0);
-    ui.set_motion(app.prefs.animations);
-    glasslet_shell::shown::set_animations(app.prefs.animations);
+    ui.set_motion(app.prefs.look.animations);
+    glasslet_shell::shown::set_animations(app.prefs.look.animations);
 }
 
 /// The shift, the memory and the calculation so far.
@@ -500,7 +500,7 @@ fn show_history(ui: &AppWindow, app: &App) {
     ui.set_records(ModelRc::new(VecModel::from(items)));
     ui.set_record_total(to_int::<i32>(calc.records().len()));
     ui.set_record_font_size(i32::from(app.prefs.record_font_size));
-    ui.set_history_open(app.prefs.history_open);
+    ui.set_history_open(app.prefs.window_flags.history_open);
     ui.set_tint_index(app.prefs.tint);
     ui.set_can_undo(calc.can_undo_delete());
 }

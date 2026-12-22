@@ -83,7 +83,7 @@ fn a_new_pc_takes_the_settings_and_keeps_its_window() {
     let (a, n) = (Pc::new(&b, "a"), Pc::new(&b, "n"));
     a.set(|p| {
         p.tint = 3;
-        p.key_hints = true;
+        p.look.key_hints = true;
         p.window_pos = Some((10, 20));
         p.language = "ko".into();
     });
@@ -102,7 +102,7 @@ fn a_new_pc_takes_the_settings_and_keeps_its_window() {
     n.sync(&d);
     let np = n.prefs();
     assert_eq!(np.tint, 3, "the new PC's default must not win");
-    assert!(np.key_hints);
+    assert!(np.look.key_hints);
     assert_eq!(np.language, "ko");
     assert_eq!(np.window_pos, Some((500, 600)));
     // Quiet after that, both sides.
@@ -118,12 +118,12 @@ fn both_pcs_keep_what_each_changed() {
     a.set(|p| p.tint = 1);
     a.sync(&d);
     c.sync(&d);
-    a.set(|p| p.key_hints = true);
+    a.set(|p| p.look.key_hints = true);
     c.set(|p| p.show_tips = false);
     a.sync(&d);
     c.sync(&d);
     a.sync(&d);
-    assert!(a.prefs().key_hints && c.prefs().key_hints);
+    assert!(a.prefs().look.key_hints && c.prefs().look.key_hints);
     assert!(!a.prefs().show_tips && !c.prefs().show_tips);
     assert_eq!(a.prefs().tint, 1);
     // An app that does not know a key (older) does not delete it elsewhere.
@@ -342,7 +342,7 @@ fn two_uploads_at_once_lose_no_key() {
     c.sync(&d);
     // Both change a different key; a's upload lands, then c's lands over
     // the version before it (c never saw a's).
-    a.set(|p| p.key_hints = true);
+    a.set(|p| p.look.key_hints = true);
     let before_c = std::fs::read_to_string(c.cfg.join("calc/settings.json")).unwrap();
     a.sync(&d);
     {
@@ -369,6 +369,12 @@ fn two_uploads_at_once_lose_no_key() {
     a.sync(&d);
     c.sync(&d);
     a.sync(&d);
-    assert!(a.prefs().key_hints && !a.prefs().show_tips, "a lost a key");
-    assert!(c.prefs().key_hints && !c.prefs().show_tips, "c lost a key");
+    assert!(
+        a.prefs().look.key_hints && !a.prefs().show_tips,
+        "a lost a key"
+    );
+    assert!(
+        c.prefs().look.key_hints && !c.prefs().show_tips,
+        "c lost a key"
+    );
 }

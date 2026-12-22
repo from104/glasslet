@@ -188,7 +188,7 @@ fn look_key(app: &mut App, ui: &AppWindow, id: &str) -> bool {
             look_next();
         }
         "pin" => {
-            app.prefs.always_on_top = !app.prefs.always_on_top;
+            app.prefs.window_flags.always_on_top = !app.prefs.window_flags.always_on_top;
             apply_window(app, ui);
             // The pin in the glass bar shows the state (기현님: no toast).
         }
@@ -215,13 +215,13 @@ fn format_key(app: &mut App, id: &str) -> bool {
             };
         }
         "toggle-added-label" => {
-            app.prefs.show_added_label = !app.prefs.show_added_label;
+            app.prefs.look.show_added_label = !app.prefs.look.show_added_label;
         }
         "toggle-init" => {
-            app.prefs.init_panel = !app.prefs.init_panel;
+            app.prefs.behaviour.init_panel = !app.prefs.behaviour.init_panel;
         }
         "toggle-per-mode" => {
-            app.prefs.per_mode = !app.prefs.per_mode;
+            app.prefs.behaviour.per_mode = !app.prefs.behaviour.per_mode;
         }
         "font-" => {
             app.prefs.record_font_size = app.prefs.record_font_size.saturating_sub(1);
@@ -510,7 +510,7 @@ pub fn run_key(a: &mut App, ui: &AppWindow, id: &str) -> bool {
         && (if long {
             !before.on
         } else {
-            before.on && !a.prefs.show_added_label
+            before.on && !a.prefs.look.show_added_label
         })
     {
         let mode = a.mode();

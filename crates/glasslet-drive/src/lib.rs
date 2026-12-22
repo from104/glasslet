@@ -12,7 +12,7 @@ pub mod account;
 pub mod fake;
 pub mod remote;
 
-pub use account::{Config, Paths, Status};
+pub use account::{Config, Paths, Status, TodoSync};
 pub use glasslet_google;
 pub use remote::{RFile, Remote};
 

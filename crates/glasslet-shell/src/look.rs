@@ -78,7 +78,7 @@ fn windows_high_contrast() -> bool {
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
     let mut hc = HIGHCONTRASTW {
-        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        cbSize: glasslet_num::to_int::<u32>(std::mem::size_of::<HIGHCONTRASTW>()),
         dwFlags: 0,
         lpszDefaultScheme: std::ptr::null_mut(),
     };

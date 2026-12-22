@@ -365,115 +365,131 @@ fn settle(t: RawTime, date: Option<Date>, now: Civil) -> (Hm, Option<Hm>) {
     }
 }
 
+/// What the scan of `parse_when` has found so far.
+#[derive(Default)]
+struct Found {
+    spans: Vec<Range<usize>>,
+    date: Option<Date>,
+    time: Option<RawTime>,
+    half: Option<bool>,
+}
+
+/// A date or a time that takes two words ("다음주 월요일", "3시 30분").
+/// Returns whether the word at `i` and the next one were used.
+fn scan_two_words(ws: &[Word<'_>], i: usize, now: Civil, found: &mut Found) -> bool {
+    let w = ws[i];
+    let b = bare(w.s);
+    let next = ws.get(i + 1).map(|n| bare(n.s));
+    if found.date.is_none() {
+        let week = match b {
+            "다음주" | "담주" => Some(7),
+            "이번주" => Some(0),
+            "다다음주" => Some(14),
+            _ if b.eq_ignore_ascii_case("next") => Some(7),
+            _ if b.eq_ignore_ascii_case("this") => Some(0),
+            _ => None,
+        };
+        let date = if let (Some(off), Some(n)) = (week, next)
+            && let Some(wd) = weekday(n, true)
+        {
+            let monday = now.date.add_days(-i64::from(now.date.weekday()));
+            Some(monday.add_days(off + i64::from(wd)))
+        } else if let Some(n) = next
+            // "3일 후", "2주 뒤", "in 3 days"
+            && matches!(n, "후" | "뒤" | "있다가")
+            && let Some(d) = date_word(&format!("+{b}"), now.date)
+        {
+            Some(d)
+        } else if let (Some(m), Some(n)) = (b.strip_suffix('월').and_then(num), next)
+            // "12월 24일", "dec 24"
+            && let Some(d) = n.strip_suffix('일').and_then(num)
+            && let Some(x) = month_day(m, d, now.date)
+        {
+            Some(x)
+        } else if let Some(mi) = en_month(b)
+            && let Some(d) = next.and_then(num)
+            && let Some(x) = month_day(to_int::<u32>(mi) + 1, d, now.date)
+        {
+            Some(x)
+        } else {
+            None
+        };
+        if date.is_some() {
+            found.date = date;
+            found.spans.extend([w.range(), ws[i + 1].range()]);
+            return true;
+        }
+    }
+    if found.time.is_none() {
+        // "3시 30분"
+        if let (Some(h), Some(n)) = (b.strip_suffix('시').and_then(num), next)
+            && let Some(m) = n.strip_suffix('분').and_then(num)
+            && h <= 24
+            && m < 60
+        {
+            found.time = time_word(&format!("{h}시{m}분"));
+            found.spans.extend([w.range(), ws[i + 1].range()]);
+            return true;
+        }
+    }
+    false
+}
+
+/// A one-word part: an 오전/오후 marker, a date or a time.
+fn scan_one_word(ws: &[Word<'_>], i: usize, now: Civil, found: &mut Found) {
+    let w = ws[i];
+    let b = bare(w.s);
+    let next = ws.get(i + 1).map(|n| bare(n.s));
+    if found.half.is_none()
+        && found.time.is_none()
+        && let Some(p) = meridiem(b)
+        && next.and_then(time_word).is_some()
+    {
+        found.half = Some(p);
+        found.spans.push(w.range());
+        return;
+    }
+    if found.date.is_none() {
+        if let Some(d) = date_word(b, now.date) {
+            found.date = Some(d);
+            found.spans.push(w.range());
+            return;
+        }
+        if let Some(wd) = weekday(b, false) {
+            let ahead = (i64::from(wd) - i64::from(now.date.weekday())).rem_euclid(7);
+            found.date = Some(now.date.add_days(ahead));
+            found.spans.push(w.range());
+            return;
+        }
+    }
+    if found.time.is_none()
+        && let Some(t) = time_word(b)
+    {
+        found.time = Some(t);
+        found.spans.push(w.range());
+    }
+}
+
 /// Reads a date and/or a time from `text` (see the module notes).
+#[must_use]
 pub fn parse_when(text: &str, now: Civil) -> Option<When> {
     let ws = words(text);
-    let mut spans: Vec<Range<usize>> = Vec::new();
-    let mut date: Option<Date> = None;
-    let mut time: Option<RawTime> = None;
-    let mut half: Option<bool> = None;
+    let mut found = Found::default();
     let mut i = 0;
     while i < ws.len() {
-        let w = ws[i];
-        let b = bare(w.s);
-        let next = ws.get(i + 1).map(|n| bare(n.s));
-        // Two words first.
-        if date.is_none() {
-            let week = match b {
-                "다음주" | "담주" => Some(7),
-                "이번주" => Some(0),
-                "다다음주" => Some(14),
-                _ if b.eq_ignore_ascii_case("next") => Some(7),
-                _ if b.eq_ignore_ascii_case("this") => Some(0),
-                _ => None,
-            };
-            if let (Some(off), Some(n)) = (week, next)
-                && let Some(wd) = weekday(n, true)
-            {
-                let monday = now.date.add_days(-i64::from(now.date.weekday()));
-                date = Some(monday.add_days(off + i64::from(wd)));
-                spans.extend([w.range(), ws[i + 1].range()]);
-                i += 2;
-                continue;
-            }
-            // "3일 후", "2주 뒤", "in 3 days"
-            if let Some(n) = next
-                && matches!(n, "후" | "뒤" | "있다가")
-                && let Some(d) = date_word(&format!("+{b}"), now.date)
-            {
-                date = Some(d);
-                spans.extend([w.range(), ws[i + 1].range()]);
-                i += 2;
-                continue;
-            }
-            // "12월 24일", "dec 24"
-            if let (Some(m), Some(n)) = (b.strip_suffix('월').and_then(num), next)
-                && let Some(d) = n.strip_suffix('일').and_then(num)
-                && let Some(x) = month_day(m, d, now.date)
-            {
-                date = Some(x);
-                spans.extend([w.range(), ws[i + 1].range()]);
-                i += 2;
-                continue;
-            }
-            if let Some(mi) = en_month(b)
-                && let Some(d) = next.and_then(num)
-                && let Some(x) = month_day(to_int::<u32>(mi) + 1, d, now.date)
-            {
-                date = Some(x);
-                spans.extend([w.range(), ws[i + 1].range()]);
-                i += 2;
-                continue;
-            }
-        }
-        if time.is_none() {
-            // "3시 30분"
-            if let (Some(h), Some(n)) = (b.strip_suffix('시').and_then(num), next)
-                && let Some(m) = n.strip_suffix('분').and_then(num)
-                && h <= 24
-                && m < 60
-            {
-                time = time_word(&format!("{h}시{m}분"));
-                spans.extend([w.range(), ws[i + 1].range()]);
-                i += 2;
-                continue;
-            }
-        }
-        if half.is_none()
-            && time.is_none()
-            && let Some(p) = meridiem(b)
-            && next.and_then(time_word).is_some()
-        {
-            half = Some(p);
-            spans.push(w.range());
+        if scan_two_words(&ws, i, now, &mut found) {
+            i += 2;
+        } else {
+            scan_one_word(&ws, i, now, &mut found);
             i += 1;
-            continue;
         }
-        if date.is_none() {
-            if let Some(d) = date_word(b, now.date) {
-                date = Some(d);
-                spans.push(w.range());
-                i += 1;
-                continue;
-            }
-            if let Some(wd) = weekday(b, false) {
-                let ahead = (i64::from(wd) - i64::from(now.date.weekday())).rem_euclid(7);
-                date = Some(now.date.add_days(ahead));
-                spans.push(w.range());
-                i += 1;
-                continue;
-            }
-        }
-        if time.is_none()
-            && let Some(t) = time_word(b)
-        {
-            time = Some(t);
-            spans.push(w.range());
-            i += 1;
-            continue;
-        }
-        i += 1;
     }
+    let Found {
+        mut spans,
+        date,
+        mut time,
+        half,
+    } = found;
     if date.is_none() && time.is_none() {
         return None;
     }
@@ -576,6 +592,148 @@ fn minutes_word(s: &str) -> Option<u32> {
     Some(total)
 }
 
+/// The two ends of a range around the word `i` and the words it covers.
+fn range_ends(ws: &[Word<'_>], i: usize) -> (Option<(String, String)>, Vec<Range<usize>>) {
+    let w = &ws[i];
+    let b = bare(w.s);
+    if b == "~" {
+        if i > 0 && i + 1 < ws.len() {
+            (
+                Some((bare(ws[i - 1].s).to_string(), bare(ws[i + 1].s).to_string())),
+                vec![ws[i - 1].range(), w.range(), ws[i + 1].range()],
+            )
+        } else {
+            (None, vec![])
+        }
+    } else if let Some((a, c)) = b.split_once('~') {
+        if c.is_empty() {
+            (
+                ws.get(i + 1)
+                    .map(|n| (a.to_string(), bare(n.s).to_string())),
+                vec![
+                    w.range(),
+                    ws.get(i + 1).map(Word::range).unwrap_or(w.range()),
+                ],
+            )
+        } else {
+            (Some((a.to_string(), c.to_string())), vec![w.range()])
+        }
+    } else if b == "~" && i > 0 && i + 1 < ws.len() {
+        (
+            Some((bare(ws[i - 1].s).to_string(), bare(ws[i + 1].s).to_string())),
+            vec![ws[i - 1].range(), w.range(), ws[i + 1].range()],
+        )
+    } else if let Some((a, c)) = b
+        .split_once('-')
+        .filter(|(a, c)| a.contains(':') && c.contains(':'))
+    {
+        (Some((a.to_string(), c.to_string())), vec![w.range()])
+    } else {
+        (None, vec![])
+    }
+}
+
+/// A length or a range from the ends found by `range_ends`; none when they are no times or dates.
+fn span_of_pair(
+    ws: &[Word<'_>],
+    i: usize,
+    now: Civil,
+    (start_text, end_text): (String, String),
+    used: Vec<Range<usize>>,
+) -> Option<Span> {
+    let b = bare(ws[i].s);
+    // 오전/오후 right before the range: "오후 3시~5시".
+    let half = if i > 0 && b != "~" {
+        meridiem(bare(ws[i - 1].s))
+    } else if i > 1 {
+        meridiem(bare(ws[i - 2].s))
+    } else {
+        None
+    };
+    let (a, c) = match half {
+        Some(pm) => (
+            format!("{start_text}{}", if pm { "pm" } else { "am" }),
+            end_text,
+        ),
+        None => (start_text, end_text),
+    };
+    let used = if half.is_some() {
+        std::iter::once(if b == "~" {
+            ws[i - 2].range()
+        } else {
+            ws[i - 1].range()
+        })
+        .chain(used)
+        .collect()
+    } else {
+        used
+    };
+    time_range(&a, &c, &used, now)
+        .or_else(|| date_range(&a, &c, &used, now))
+        .or_else(|| days_of_month(&a, &c, &used, now))
+}
+
+/// "3시~5시": the start's half of the day decides the end's.
+fn time_range(from: &str, to: &str, used: &[Range<usize>], now: Civil) -> Option<Span> {
+    let start =
+        time_word(from).or_else(|| time_word(from.trim_end_matches("pm").trim_end_matches("am")));
+    let (Some(start), Some(end)) = (start, time_word(to)) else {
+        return None;
+    };
+    let (settled, _) = settle(start, None, Civil { h: 0, m: 0, ..now });
+    let from_time = if start.free && (1..=6).contains(&start.h) {
+        settled
+    } else if start.free {
+        (start.h, start.m)
+    } else {
+        settled
+    };
+    let mut to_time = (end.h, end.m);
+    // The end follows the start's half of the day: 3시~5시 = 15–17.
+    if end.free && from_time.0 >= 12 && to_time.0 < 12 {
+        to_time.0 += 12;
+    }
+    if to_time <= from_time && to_time.0 < 12 && end.free {
+        to_time.0 += 12;
+    }
+    Some(Span {
+        kind: SpanKind::Times(from_time, to_time),
+        spans: used.to_vec(),
+        ambiguous: start.free || end.free,
+    })
+}
+
+/// "12/24~12/26": two dates; an end before the start is next year's.
+fn date_range(from: &str, to: &str, used: &[Range<usize>], now: Civil) -> Option<Span> {
+    let (Some(start), Some(end)) = (date_word(from, now.date), date_word(to, now.date)) else {
+        return None;
+    };
+    let end = if end < start {
+        Date::new(end.y + 1, end.m, end.d).unwrap_or(end)
+    } else {
+        end
+    };
+    Some(Span {
+        kind: SpanKind::Dates(start, end),
+        spans: used.to_vec(),
+        ambiguous: false,
+    })
+}
+
+/// "12/24~26": the end is a day of the same month.
+fn days_of_month(from: &str, to: &str, used: &[Range<usize>], now: Civil) -> Option<Span> {
+    let (Some(start), Some(day)) = (date_word(from, now.date), num(to.trim_end_matches('일')))
+    else {
+        return None;
+    };
+    let end = Date::new(start.y, start.m, to_int::<u8>(day)).filter(|e| *e >= start)?;
+    Some(Span {
+        kind: SpanKind::Dates(start, end),
+        spans: used.to_vec(),
+        ambiguous: false,
+    })
+}
+
 /// Reads a length ("1시간", "1시간 30분") or a range ("3시~5시", "14:00-16:00",
 /// "12/24~12/26") from `text`.
 #[must_use]
@@ -584,112 +742,11 @@ pub fn parse_span(text: &str, now: Civil) -> Option<Span> {
     for (i, w) in ws.iter().enumerate() {
         let b = bare(w.s);
         // A range in one word, or "A ~ B" in three.
-        let (pair, used): (Option<(String, String)>, Vec<Range<usize>>) = if b == "~" {
-            if i > 0 && i + 1 < ws.len() {
-                (
-                    Some((bare(ws[i - 1].s).to_string(), bare(ws[i + 1].s).to_string())),
-                    vec![ws[i - 1].range(), w.range(), ws[i + 1].range()],
-                )
-            } else {
-                (None, vec![])
-            }
-        } else if let Some((a, c)) = b.split_once('~') {
-            if c.is_empty() {
-                (
-                    ws.get(i + 1)
-                        .map(|n| (a.to_string(), bare(n.s).to_string())),
-                    vec![
-                        w.range(),
-                        ws.get(i + 1).map(Word::range).unwrap_or(w.range()),
-                    ],
-                )
-            } else {
-                (Some((a.to_string(), c.to_string())), vec![w.range()])
-            }
-        } else if b == "~" && i > 0 && i + 1 < ws.len() {
-            (
-                Some((bare(ws[i - 1].s).to_string(), bare(ws[i + 1].s).to_string())),
-                vec![ws[i - 1].range(), w.range(), ws[i + 1].range()],
-            )
-        } else if let Some((a, c)) = b
-            .split_once('-')
-            .filter(|(a, c)| a.contains(':') && c.contains(':'))
+        let (pair, used) = range_ends(&ws, i);
+        if let Some(ends) = pair
+            && let Some(span) = span_of_pair(&ws, i, now, ends, used)
         {
-            (Some((a.to_string(), c.to_string())), vec![w.range()])
-        } else {
-            (None, vec![])
-        };
-        if let Some((a, c)) = pair {
-            // 오전/오후 right before the range: "오후 3시~5시".
-            let half = if i > 0 && b != "~" {
-                meridiem(bare(ws[i - 1].s))
-            } else if i > 1 {
-                meridiem(bare(ws[i - 2].s))
-            } else {
-                None
-            };
-            let (a, c) = match half {
-                Some(p) => (format!("{a}{}", if p { "pm" } else { "am" }), c),
-                None => (a, c),
-            };
-            let used = if half.is_some() {
-                std::iter::once(if b == "~" {
-                    ws[i - 2].range()
-                } else {
-                    ws[i - 1].range()
-                })
-                .chain(used)
-                .collect()
-            } else {
-                used
-            };
-            let x = time_word(&a)
-                .or_else(|| time_word(a.trim_end_matches("pm").trim_end_matches("am")));
-            if let (Some(x), Some(y)) = (x, time_word(&c)) {
-                let (s, _) = settle(x, None, Civil { h: 0, m: 0, ..now });
-                let s = if x.free && (1..=6).contains(&x.h) {
-                    s
-                } else if x.free {
-                    (x.h, x.m)
-                } else {
-                    s
-                };
-                let mut e = (y.h, y.m);
-                // The end follows the start's half of the day: 3시~5시 = 15–17.
-                if y.free && s.0 >= 12 && e.0 < 12 {
-                    e.0 += 12;
-                }
-                if e <= s && e.0 < 12 && y.free {
-                    e.0 += 12;
-                }
-                return Some(Span {
-                    kind: SpanKind::Times(s, e),
-                    spans: used,
-                    ambiguous: x.free || y.free,
-                });
-            }
-            if let (Some(x), Some(y)) = (date_word(&a, now.date), date_word(&c, now.date)) {
-                let y = if y < x {
-                    Date::new(y.y + 1, y.m, y.d).unwrap_or(y)
-                } else {
-                    y
-                };
-                return Some(Span {
-                    kind: SpanKind::Dates(x, y),
-                    spans: used,
-                    ambiguous: false,
-                });
-            }
-            // "12/24~26": the end is a day of the same month.
-            if let (Some(x), Some(d)) = (date_word(&a, now.date), num(c.trim_end_matches('일')))
-                && let Some(y) = Date::new(x.y, x.m, to_int::<u8>(d)).filter(|y| *y >= x)
-            {
-                return Some(Span {
-                    kind: SpanKind::Dates(x, y),
-                    spans: used,
-                    ambiguous: false,
-                });
-            }
+            return Some(span);
         }
         if let Some(m) = minutes_word(b) {
             // "1시간 30분"

@@ -170,7 +170,6 @@ fn rows(text: &str) -> Vec<Vec<String>> {
                 cell.push('"');
             }
             (true, '"') => quoted = false,
-            (true, c) => cell.push(c),
             (false, '"') if cell.is_empty() => quoted = true,
             (false, ',') => row.push(std::mem::take(&mut cell)),
             (false, '\r') => {}
@@ -178,7 +177,7 @@ fn rows(text: &str) -> Vec<Vec<String>> {
                 row.push(std::mem::take(&mut cell));
                 rows.push(std::mem::take(&mut row));
             }
-            (false, c) => cell.push(c),
+            (_, c) => cell.push(c),
         }
     }
     if !cell.is_empty() || !row.is_empty() {
@@ -200,6 +199,10 @@ impl std::fmt::Display for CsvError {
 /// Parse a `QCalc` or Glasslet history CSV (newest first). Columns are found
 /// by header name, so their order does not matter. Rows without a result
 /// are skipped.
+///
+/// # Errors
+///
+/// When the text has no header row or lacks the columns a record needs.
 pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
     let mut rows = rows(text).into_iter();
     let header = rows.next().ok_or(CsvError)?;
@@ -244,6 +247,10 @@ pub fn from_csv(text: &str) -> Result<Vec<Record>, CsvError> {
 /// Parse a `QCalc` or Glasslet history CSV (newest first), keeping positive
 /// unique `id` values when present and otherwise assigning sequential ids
 /// oldest-first (`1..=n`).
+///
+/// # Errors
+///
+/// When the text has no header row or lacks the columns a record needs.
 pub fn from_csv_with_ids(text: &str) -> Result<Vec<Record>, CsvError> {
     let mut rows_iter = rows(text).into_iter();
     let header = rows_iter.next().ok_or(CsvError)?;
@@ -318,7 +325,7 @@ pub fn merge_records(base: &[Record], local: &[Record], disk: &[Record]) -> Vec<
     for d in disk {
         if let Some(b) = base_by_id.get(&d.id) {
             match local_by_id.get(&d.id) {
-                None => continue, // deleted locally
+                None => {} // deleted locally
                 Some(l) => {
                     let mut r = d.clone();
                     if l.memo != b.memo {
@@ -420,6 +427,10 @@ pub fn trash_to_json(entries: &[TrashEntry]) -> String {
 }
 
 /// Parse a versioned `trash/history.json` document.
+///
+/// # Errors
+///
+/// When the text is not JSON, has another schema version or lacks the list of entries.
 pub fn trash_from_json(text: &str) -> Result<Vec<TrashEntry>, TrashError> {
     let v: Value = serde_json::from_str(text).map_err(|_| TrashError)?;
     let ver = v

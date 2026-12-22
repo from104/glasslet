@@ -119,7 +119,12 @@ impl App {
             );
         }
         app.calc.set_memory(app.prefs.memory.as_deref());
-        if let Some(c) = app.prefs.current.clone().filter(|_| !app.prefs.init_panel) {
+        if let Some(c) = app
+            .prefs
+            .current
+            .clone()
+            .filter(|_| !app.prefs.behaviour.init_panel)
+        {
             app.calc.load_number(&c);
         }
         if app.prefs.shift_locked {
@@ -142,7 +147,7 @@ impl App {
             return false;
         };
         let gui_memory = self.calc.memory();
-        let gui_current = (!self.prefs.init_panel).then(|| self.calc.current_number());
+        let gui_current = (!self.prefs.behaviour.init_panel).then(|| self.calc.current_number());
         self.prefs.memory = gui_memory;
         self.prefs.shift_locked = self.shift.locked;
         self.prefs.current = gui_current;

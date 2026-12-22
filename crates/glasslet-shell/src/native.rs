@@ -32,6 +32,8 @@ pub fn on_event(
     window: &slint::Window,
     mut hook: impl FnMut(&slint::Window, &Event) -> bool + 'static,
 ) {
+    use slint::winit_030::EventResult;
+    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         qt::on_event(window, move |w, e| {
@@ -47,8 +49,6 @@ pub fn on_event(
         });
         return;
     }
-    use slint::winit_030::EventResult;
-    use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
     let mut mods = crate::window::OsModifiers::default();
     let mut at = (0.0f32, 0.0f32);
     window.on_winit_window_event(move |w, ev| {
@@ -197,12 +197,12 @@ pub fn start_system_move(window: &slint::Window) -> bool {
 
 /// Always on top of other windows, or not.
 pub fn set_on_top(window: &slint::Window, on: bool) {
+    use slint::winit_030::winit::window::WindowLevel;
     #[cfg(all(target_os = "linux", feature = "qt"))]
     if qt::is_qt(window) {
         qt::set_on_top(window, on);
         return;
     }
-    use slint::winit_030::winit::window::WindowLevel;
     window.with_winit_window(|w| {
         w.set_window_level(if on {
             WindowLevel::AlwaysOnTop
@@ -635,18 +635,20 @@ mod win {
         fn CloseHandle(h: isize) -> i32;
     }
 
+    use glasslet_num::to_int;
+
     fn rect(r: &RectW) -> Rect {
         (
             r.left,
             r.top,
-            (r.right - r.left).max(0) as u32,
-            (r.bottom - r.top).max(0) as u32,
+            to_int::<u32>((r.right - r.left).max(0)),
+            to_int::<u32>((r.bottom - r.top).max(0)),
         )
     }
 
     unsafe extern "system" fn monitor(m: isize, _dc: isize, _r: *mut RectW, data: isize) -> i32 {
         let mut info = MonitorInfo {
-            size: std::mem::size_of::<MonitorInfo>() as u32,
+            size: to_int::<u32>(std::mem::size_of::<MonitorInfo>()),
             monitor: RectW {
                 left: 0,
                 top: 0,
@@ -663,7 +665,7 @@ mod win {
         };
         // SAFETY: `data` is the Vec passed by work_areas, alive for the call.
         let out = unsafe { &mut *(data as *mut Vec<Rect>) };
-        if unsafe { GetMonitorInfoW(m, &mut info) } != 0 {
+        if unsafe { GetMonitorInfoW(m, &raw mut info) } != 0 {
             out.push(rect(&info.work));
         }
         1
@@ -672,14 +674,7 @@ mod win {
     pub fn work_areas() -> Vec<Rect> {
         let mut out: Vec<Rect> = Vec::new();
         // SAFETY: the callback only writes into `out`, which outlives the call.
-        unsafe {
-            EnumDisplayMonitors(
-                0,
-                std::ptr::null(),
-                monitor,
-                &mut out as *mut Vec<Rect> as isize,
-            )
-        };
+        unsafe { EnumDisplayMonitors(0, std::ptr::null(), monitor, (&raw mut out) as isize) };
         out
     }
 
@@ -688,15 +683,15 @@ mod win {
         const QUERY_LIMITED: u32 = 0x1000;
         let mut pid = 0u32;
         // SAFETY: plain queries on a window handle EnumWindows gave.
-        unsafe { GetWindowThreadProcessId(h, &mut pid) };
+        unsafe { GetWindowThreadProcessId(h, &raw mut pid) };
         let p = unsafe { OpenProcess(QUERY_LIMITED, 0, pid) };
         if p == 0 {
             return None;
         }
         let mut buf = [0u16; 512];
-        let mut len = buf.len() as u32;
+        let mut len = to_int::<u32>(buf.len());
         // SAFETY: `buf` holds `len` u16s; the handle is closed right after.
-        let ok = unsafe { QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut len) } != 0;
+        let ok = unsafe { QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &raw mut len) } != 0;
         unsafe { CloseHandle(p) };
         ok.then(|| {
             String::from_utf16_lossy(&buf[..len as usize])
@@ -726,7 +721,7 @@ mod win {
                 right: 0,
                 bottom: 0,
             };
-            if unsafe { GetWindowRect(h, &mut r) } != 0 {
+            if unsafe { GetWindowRect(h, &raw mut r) } != 0 {
                 walk.out.push(rect(&r));
             }
         }
@@ -739,7 +734,7 @@ mod win {
             out: Vec::new(),
         };
         // SAFETY: the callback only writes into `walk`, which outlives the call.
-        unsafe { EnumWindows(window, &mut walk as *mut Walk as isize) };
+        unsafe { EnumWindows(window, (&raw mut walk) as isize) };
         walk.out
     }
 }

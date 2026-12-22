@@ -202,6 +202,7 @@ pub fn tray_host() -> bool {
 
 /// Windows always has a notification area.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
+#[must_use]
 pub fn tray_host() -> bool {
     cfg!(windows)
 }

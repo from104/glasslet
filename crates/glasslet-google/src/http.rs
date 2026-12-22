@@ -4,6 +4,7 @@
 //! codes returned, not raised.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +67,11 @@ impl Resp {
 
 /// Sends requests. A test can swap the transport.
 pub trait Transport {
+    /// Sends one request and returns the status, headers and body.
+    ///
+    /// # Errors
+    ///
+    /// `NetError` on a failed request or an unexpected status.
     fn send(
         &self,
         method: &str,
@@ -223,6 +229,10 @@ pub fn join(base: &str, href: &str) -> String {
 
 /// Sends, following up to 5 redirects with the same method and body, only
 /// within the same site (the sign-in goes with every request).
+///
+/// # Errors
+///
+/// `Insecure` for a plain `http://` address that is not on this machine, `NetError` on a failed request.
 pub fn send_follow(
     t: &dyn Transport,
     method: &str,
@@ -310,7 +320,7 @@ pub fn pct(s: &str) -> String {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out

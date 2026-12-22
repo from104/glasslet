@@ -126,6 +126,10 @@ fn temp_path_for(path: &Path) -> PathBuf {
 /// Write via a unique temporary file and rename, so a crash never leaves half
 /// a file. Retries briefly if another process momentarily holds the target open
 /// (common on Windows with sync folders or antivirus).
+///
+/// # Errors
+///
+/// When the folder cannot be created or the file cannot be written after the retries.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -206,6 +210,10 @@ const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
 impl DirLock {
     /// Acquire `<dir>/.lock`, waiting up to 3 seconds if another process holds
     /// it and recovering stale locks left behind by crashed processes.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created, or the lock stays held beyond 3 seconds.
     pub fn acquire(dir: &Path) -> io::Result<Self> {
         Self::acquire_with_timeout(dir, LOCK_TIMEOUT)
     }
@@ -213,6 +221,10 @@ impl DirLock {
     /// Acquire `<dir>/.lock`, waiting at most `timeout`. Returns `Ok(None)` if
     /// the lock stays held by a live process beyond `timeout`, so a GUI thread
     /// never blocks for long and never writes without holding the lock.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created or the lock cannot be taken, other than by timeout.
     pub fn try_acquire_for(dir: &Path, timeout: Duration) -> io::Result<Option<Self>> {
         match Self::acquire_with_timeout(dir, timeout) {
             Ok(lock) => Ok(Some(lock)),
@@ -222,6 +234,10 @@ impl DirLock {
     }
 
     /// Acquire `<dir>/.lock` with a caller-chosen timeout.
+    ///
+    /// # Errors
+    ///
+    /// `TimedOut` when the lock stays held beyond `timeout`, or when the folder or lock file cannot be made.
     pub fn acquire_with_timeout(dir: &Path, timeout: Duration) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let path = dir.join(".lock");
@@ -358,6 +374,10 @@ pub fn app_config_dir(app: &str, legacy: &[&str]) -> Option<PathBuf> {
 /// Glasslet still finds them. The copy is made in a side folder and renamed
 /// into place, so an interrupted copy is redone next time instead of
 /// leaving half the files. Returns how many files were copied.
+///
+/// # Errors
+///
+/// When a folder cannot be created or a file cannot be copied.
 pub fn copy_legacy(root: &Path, app: &str, legacy: &[&str]) -> io::Result<usize> {
     let dir = root.join(app);
     if dir.exists() {

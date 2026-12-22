@@ -159,7 +159,7 @@ struct Parser<'a> {
     scope: &'a Scope<'a>,
 }
 
-fn w(n: BigDecimal) -> R<BigDecimal> {
+fn w(n: &BigDecimal) -> R<BigDecimal> {
     // Keep intermediate values bounded like every other result.
     let n = round(n);
     let (int, scale) = n.as_bigint_and_exponent();
@@ -188,9 +188,9 @@ impl Parser<'_> {
         let mut v = self.term()?;
         loop {
             if self.eat('+') {
-                v = w(v + self.term()?)?;
+                v = w(&(v + self.term()?))?;
             } else if self.eat('-') {
-                v = w(v - self.term()?)?;
+                v = w(&(v - self.term()?))?;
             } else {
                 return Ok(v);
             }
@@ -209,18 +209,18 @@ impl Parser<'_> {
         let mut v = self.unary()?;
         loop {
             if self.eat('*') {
-                v = w(v * self.unary()?)?;
+                v = w(&(v * self.unary()?))?;
             } else if self.eat('/') {
                 let d = self.unary()?;
                 if d.is_zero() {
                     return Err(CalcError::DivideByZero.into());
                 }
-                v = w(v / d)?;
+                v = w(&(v / d))?;
             } else if self.peek() == Some(&Tok::Op('%')) && self.next_is_operand(1) {
                 self.pos += 1;
-                v = w(math::rem(&v, &self.unary()?)?)?;
+                v = w(&(math::rem(&v, &self.unary()?)?))?;
             } else if self.starts_operand() && !matches!(self.peek(), Some(Tok::Num(_))) {
-                v = w(v * self.power()?)?;
+                v = w(&(v * self.power()?))?;
             } else {
                 return Ok(v);
             }
@@ -248,7 +248,7 @@ impl Parser<'_> {
         let base = self.postfix()?;
         if self.eat('^') {
             let exp = self.unary()?;
-            return w(math::pow(&base, &exp)?);
+            return w(&(math::pow(&base, &exp)?));
         }
         Ok(base)
     }
@@ -260,13 +260,13 @@ impl Parser<'_> {
                 v = math::factorial(&v)?;
             } else if self.peek() == Some(&Tok::Op('%')) && !self.next_is_operand(1) {
                 self.pos += 1;
-                v = w(v / BigDecimal::from(100))?;
+                v = w(&(v / BigDecimal::from(100)))?;
             } else if let Some(Tok::Ident(u)) = self.peek() {
                 match u.as_str() {
                     "deg" => self.pos += 1,
                     "rad" => {
                         self.pos += 1;
-                        v = w(v * BigDecimal::from(180) / math::constant(math::Constant::Pi))?;
+                        v = w(&(v * BigDecimal::from(180) / math::constant(math::Constant::Pi)))?;
                     }
                     _ => return Ok(v),
                 }
@@ -355,14 +355,14 @@ fn gcd(a: BigDecimal, b: BigDecimal) -> BigDecimal {
     a
 }
 
-fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
+fn call(name: &str, args: &[BigDecimal]) -> R<BigDecimal> {
     let Some(&(_, min, max, _)) = FUNCTIONS.iter().find(|f| f.0 == name) else {
         return Err(FormulaError::UnknownSymbol(name.into()));
     };
-    if a.len() < min || a.len() > max {
+    if args.len() < min || args.len() > max {
         return Err(FormulaError::Syntax);
     }
-    let x = &a[0];
+    let x = &args[0];
     let ln = |v: &BigDecimal| math::ln(v).map_err(FormulaError::from);
     let v = match name {
         "sqrt" => {
@@ -372,12 +372,12 @@ fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
             x.sqrt().unwrap_or_default()
         }
         "cbrt" => math::root(x, &BigDecimal::from(3))?,
-        "nthRoot" => math::root(x, &a[1])?,
+        "nthRoot" => math::root(x, &args[1])?,
         "abs" => x.abs(),
         "ceil" => x.with_scale_round(0, RoundingMode::Ceiling),
         "floor" => math::floor(x),
         "round" => {
-            let places = a
+            let places = args
                 .get(1)
                 .map(int_arg)
                 .transpose()?
@@ -386,8 +386,8 @@ fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
             x.with_scale_round(places, RoundingMode::HalfUp)
         }
         "exp" => math::exp(x)?,
-        "log" if a.len() == 2 => {
-            let b = ln(&a[1])?;
+        "log" if args.len() == 2 => {
+            let b = ln(&args[1])?;
             if b.is_zero() {
                 return Err(CalcError::DivideByZero.into());
             }
@@ -399,41 +399,45 @@ fn call(name: &str, a: &[BigDecimal]) -> R<BigDecimal> {
         "factorial" => math::factorial(x)?,
         "gcd" => {
             let mut g = int_arg(x)?;
-            for v in &a[1..] {
+            for v in &args[1..] {
                 g = gcd(g, int_arg(v)?);
             }
             g
         }
         "lcm" => {
             let mut l = int_arg(x)?;
-            for v in &a[1..] {
+            for v in &args[1..] {
                 let v = int_arg(v)?;
                 if l.is_zero() || v.is_zero() {
                     l = BigDecimal::zero();
                 } else {
                     let g = gcd(l.clone(), v.clone());
-                    l = w(&l / g * v)?;
+                    l = w(&(&l / g * v))?;
                 }
             }
             l
         }
-        "max" => a.iter().max().cloned().unwrap_or_default(),
-        "min" => a.iter().min().cloned().unwrap_or_default(),
-        "mod" => math::rem(x, &a[1])?,
-        "pow" => math::pow(x, &a[1])?,
+        "max" => args.iter().max().cloned().unwrap_or_default(),
+        "min" => args.iter().min().cloned().unwrap_or_default(),
+        "mod" => math::rem(x, &args[1])?,
+        "pow" => math::pow(x, &args[1])?,
         "sin" => math::sin_deg(x),
         "cos" => math::cos_deg(x),
         "tan" => math::tan_deg(x)?,
         "asin" => math::asin_deg(x)?,
         "acos" => math::acos_deg(x)?,
         "atan" => math::atan_deg(x),
-        "atan2" => math::atan2_deg(x, &a[1])?,
+        "atan2" => math::atan2_deg(x, &args[1])?,
         _ => return Err(FormulaError::UnknownSymbol(name.into())),
     };
-    w(v)
+    w(&v)
 }
 
 /// Evaluate a formula. The result is rounded to 64 digits.
+///
+/// # Errors
+///
+/// `Syntax` or `Paren` for a malformed formula, `UnknownSymbol` for an unbound name, `Calc` for an arithmetic error.
 pub fn evaluate(src: &str, scope: &Scope) -> R<BigDecimal> {
     let toks = lex(src)?;
     if toks.is_empty() {
@@ -460,7 +464,7 @@ pub fn evaluate(src: &str, scope: &Scope) -> R<BigDecimal> {
             FormulaError::Syntax
         });
     }
-    w(v)
+    w(&v)
 }
 
 // ---- the expression builder (key by key) --------------------------------
@@ -757,6 +761,10 @@ impl Input {
     }
 
     /// Evaluate into the calculator, record it, and start a new formula.
+    ///
+    /// # Errors
+    ///
+    /// As the free function `evaluate`, with the scope taken from the calculator.
     pub fn evaluate(&mut self, calc: &mut crate::Calculator) -> Result<(), FormulaError> {
         let expr = self.expr.trim().to_string();
         if expr.is_empty() {
@@ -772,7 +780,7 @@ impl Input {
         };
         let value = evaluate(&expr, &scope)?;
         let resolved = resolve(&expr, &scope);
-        calc.formula_result(&resolved, value);
+        calc.formula_result(&resolved, &value);
         self.last = resolved;
         self.expr.clear();
         self.hist = None;

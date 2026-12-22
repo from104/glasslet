@@ -135,6 +135,34 @@ fn scientific_or_plain(n: &BigDecimal) -> String {
     format!("{sign}{head}{dot}{tail}e{m:+}")
 }
 
+/// How the keys and screens look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LookFlags {
+    /// `QCalc` `showButtonAddedLabel`: each key also shows its shift-layer
+    /// label, small above the main one.
+    pub show_added_label: bool,
+    /// Glasslet's own: each key shows its keyboard letter.
+    pub key_hints: bool,
+    /// Screen transitions (Glasslet's own; on by default).
+    pub animations: bool,
+}
+
+/// How the calculator treats numbers and its panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BehaviourFlags {
+    /// `QCalc` `numberFormatPerCalculator`: each mode keeps its own format.
+    pub per_mode: bool,
+    /// `QCalc` `initPanel`: start with 0 instead of the last number.
+    pub init_panel: bool,
+}
+
+/// The window's own state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowFlags {
+    pub always_on_top: bool,
+    pub history_open: bool,
+}
+
 /// Everything Glasslet remembers between runs, apart from the history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prefs {
@@ -148,24 +176,16 @@ pub struct Prefs {
     /// Where the window was (physical pixels, top left), where the platform
     /// can tell (not native Wayland).
     pub window_pos: Option<(i32, i32)>,
-    pub history_open: bool,
     /// The formula being typed and not yet sent, so a restart keeps it.
     pub formula_draft: String,
     pub mode: Mode,
     pub radix: RadixPrefs,
     pub unit: UnitPrefs,
     pub currency: CurrencyPrefs,
-    /// `QCalc` `numberFormatPerCalculator`: each mode keeps its own format.
-    pub per_mode: bool,
+    pub behaviour: BehaviourFlags,
     pub mode_formats: BTreeMap<String, NumberFormat>,
-    pub always_on_top: bool,
-    /// `QCalc` `initPanel`: start with 0 instead of the last number.
-    pub init_panel: bool,
-    /// `QCalc` `showButtonAddedLabel`: each key also shows its shift-layer
-    /// label, small above the main one.
-    pub show_added_label: bool,
-    /// Glasslet's own: each key shows its keyboard letter.
-    pub key_hints: bool,
+    pub window_flags: WindowFlags,
+    pub look: LookFlags,
     /// `QCalc` `hapticsMode`: a buzz on copy and paste (phones).
     pub haptics: bool,
     /// The number on the display when the app closed.
@@ -174,8 +194,6 @@ pub struct Prefs {
     pub glass_opacity: u8,
     /// `system` or a language code (`QCalc` `useSystemLocale`, `locale`).
     pub language: String,
-    /// Screen transitions (Glasslet's own; on by default).
-    pub animations: bool,
     /// `QCalc` `showTips`: the tips dialog at start.
     pub show_tips: bool,
 }
@@ -190,7 +208,7 @@ impl Prefs {
     /// The number format for a mode, own or shared.
     #[must_use]
     pub fn format_for(&self, mode: Mode) -> NumberFormat {
-        if self.per_mode
+        if self.behaviour.per_mode
             && let Some(f) = self.mode_formats.get(mode.name())
         {
             return *f;
@@ -200,7 +218,7 @@ impl Prefs {
 
     /// The format that settings change in this mode.
     pub fn format_mut(&mut self, mode: Mode) -> &mut NumberFormat {
-        if self.per_mode && FORMAT_MODES.contains(&mode.name()) {
+        if self.behaviour.per_mode && FORMAT_MODES.contains(&mode.name()) {
             let shared = self.format;
             return self
                 .mode_formats
@@ -223,7 +241,7 @@ fn read_format(f: &Value, into: &mut NumberFormat) {
     }
 }
 
-fn format_json(f: &NumberFormat) -> Value {
+fn format_json(f: NumberFormat) -> Value {
     json!({ "useGrouping": f.use_grouping, "groupingUnit": f.grouping_unit, "decimalPlaces": f.decimal_level })
 }
 
@@ -347,23 +365,29 @@ impl Default for Prefs {
             tint: DEFAULT_TINT,
             window: None,
             window_pos: None,
-            history_open: false,
             formula_draft: String::new(),
             mode: Mode::Standard,
             radix: RadixPrefs::default(),
             unit: UnitPrefs::default(),
             currency: CurrencyPrefs::default(),
-            per_mode: false,
+            behaviour: BehaviourFlags {
+                per_mode: false,
+                init_panel: false,
+            },
             mode_formats: BTreeMap::new(),
-            always_on_top: false,
-            init_panel: false,
-            show_added_label: true,
-            key_hints: false,
+            window_flags: WindowFlags {
+                always_on_top: false,
+                history_open: false,
+            },
+            look: LookFlags {
+                show_added_label: true,
+                key_hints: false,
+                animations: true,
+            },
             haptics: true,
             current: None,
             glass_opacity: 90,
             language: "system".into(),
-            animations: true,
             show_tips: true,
         }
     }
@@ -401,35 +425,17 @@ impl Prefs {
     /// Read a Glasslet settings file or a `QCalc` settings export. Missing
     /// keys keep their current value. Records inside (`QCalc` `calc.records`)
     /// come back separately, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When the text is not JSON or holds none of the `settings` and `glasslet` keys.
     pub fn merge_json(&mut self, text: &str) -> Result<Option<Vec<Record>>, SettingsError> {
         let v: Value = serde_json::from_str(text).map_err(|_| SettingsError)?;
         if !v.is_object() || !(v.get("settings").is_some() || v.get("glasslet").is_some()) {
             return Err(SettingsError);
         }
-        // QCalc with numberFormatPerCalculator keeps the standard calculator's
-        // format under settings.calc.
         if let Some(st) = v.get("settings") {
-            read_format(st, &mut self.format);
-            if let Some(b) = st.get("numberFormatPerCalculator").and_then(Value::as_bool) {
-                self.per_mode = b;
-            }
-            for m in FORMAT_MODES {
-                if let Some(f) = st.get(m).filter(|f| f.is_object()) {
-                    let mut nf = self.format;
-                    read_format(f, &mut nf);
-                    self.mode_formats.insert(m.into(), nf);
-                }
-            }
-            for (key, slot) in [
-                ("alwaysOnTop", &mut self.always_on_top),
-                ("initPanel", &mut self.init_panel),
-                ("showButtonAddedLabel", &mut self.show_added_label),
-                ("hapticsMode", &mut self.haptics),
-            ] {
-                if let Some(b) = st.get(key).and_then(Value::as_bool) {
-                    *slot = b;
-                }
-            }
+            self.merge_settings(st);
         }
         let system = get(&v, &["settings", "useSystemLocale"]).and_then(Value::as_bool);
         let locale = get(&v, &["settings", "locale"]).and_then(Value::as_str);
@@ -467,144 +473,188 @@ impl Prefs {
             self.mode = m;
         }
         if let Some(r) = v.get("radix") {
-            let rp = &mut self.radix;
-            if let Some(w) =
-                int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&to_int::<u32>(*w)))
-            {
-                rp.word_size = to_int::<u32>(w);
-            }
-            if let Some(x) = r
-                .get("sourceRadix")
-                .and_then(Value::as_str)
-                .and_then(radix::from_name)
-            {
-                rp.source = x;
-            }
-            if let Some(x) = r
-                .get("targetRadix")
-                .and_then(Value::as_str)
-                .and_then(radix::from_name)
-            {
-                rp.target = x;
-            }
-            if let Some(b) = r.get("showRadix").and_then(Value::as_bool) {
-                rp.show = b;
-            }
-            if let Some(t) = r.get("radixType").and_then(Value::as_str) {
-                rp.prefix = t == "prefix";
-            }
+            self.merge_radix(r);
         }
         if let Some(u) = v.get("unit") {
-            if let Some(c) = u
-                .get("selectedCategory")
-                .and_then(Value::as_str)
-                .filter(|c| units::category(c).is_some())
-            {
-                self.unit.category = c.into();
-            }
-            let map = |key: &str| -> Option<BTreeMap<String, String>> {
-                Some(
-                    u.get(key)?
-                        .as_object()?
-                        .iter()
-                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
-                        .collect(),
-                )
-            };
-            if let Some(m) = map("sourceUnits") {
-                self.unit.source = m;
-            }
-            if let Some(m) = map("targetUnits") {
-                self.unit.target = m;
-            }
-            if let Some(b) = u.get("showUnit").and_then(Value::as_bool) {
-                self.unit.show = b;
-            }
-            if let Some(list) = strings(u.get("favoriteCategories")) {
-                self.unit.favorite_categories = list
-                    .into_iter()
-                    .filter(|c| units::category(c).is_some())
-                    .collect();
-            }
-            if let Some(m) = u.get("favoriteUnits").and_then(Value::as_object) {
-                self.unit.favorite_units = m
-                    .iter()
-                    .filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?)))
-                    .collect();
-            }
+            self.merge_unit(u);
         }
         if let Some(c) = v.get("currency") {
-            let known = |k: &str| {
-                c.get(k)
-                    .and_then(Value::as_str)
-                    .filter(|id| crate::currency::info(id).is_some())
-            };
-            if let Some(id) = known("sourceCurrency") {
-                self.currency.source = id.into();
-            }
-            if let Some(id) = known("targetCurrency") {
-                self.currency.target = id.into();
-            }
-            if let Some(b) = c.get("showSymbol").and_then(Value::as_bool) {
-                self.currency.show_symbol = b;
-            }
-            if let Some(list) = strings(c.get("favoriteCurrencies")) {
-                self.currency.favorites = list
-                    .into_iter()
-                    .filter(|id| crate::currency::info(id).is_some())
-                    .collect();
-            }
+            self.merge_currency(c);
         }
         if let Some(g) = v.get("glasslet") {
-            // A name since the six tints; an index into the old thirteen before.
-            let old = |i: i64| {
-                glasslet_shell::tint::OLD_CALC_TINTS
-                    .get(usize::try_from(i).ok()?)
-                    .copied()
-            };
-            let name = g
-                .get("tint")
-                .and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
-            if let Some(i) = name.and_then(glasslet_shell::tint::index) {
-                self.tint = to_int::<i32>(i);
-            }
-            if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
-                self.window = Some((
-                    to_int::<u32>(w.clamp(200, 10_000)),
-                    to_int::<u32>(h.clamp(200, 10_000)),
-                ));
-            }
-            if let (Some(x), Some(y)) = (int(g.get("x")), int(g.get("y"))) {
-                self.window_pos = Some((
-                    to_int::<i32>(x.clamp(-100_000, 100_000)),
-                    to_int::<i32>(y.clamp(-100_000, 100_000)),
-                ));
-            }
-            if let Some(b) = g.get("animations").and_then(Value::as_bool) {
-                self.animations = b;
-            }
-            if let Some(b) = g.get("keyHints").and_then(Value::as_bool) {
-                self.key_hints = b;
-            }
-            if let Some(b) = g.get("showTips").and_then(Value::as_bool) {
-                self.show_tips = b;
-            }
-            if let Some(o) = int(g.get("glassOpacity"))
-                .filter(|o| (30..=100).contains(o))
-                .map(|o| o.max(50))
-            {
-                self.glass_opacity = to_int::<u8>(o);
-            }
-            if let Some(s) = g.get("formulaDraft").and_then(Value::as_str) {
-                self.formula_draft = s.to_string();
-            }
-            if let Some(b) = g.get("historyOpen").and_then(Value::as_bool) {
-                self.history_open = b;
-            }
+            self.merge_glasslet(g);
         }
         Ok(get(&v, &["calc", "records"])
             .and_then(Value::as_array)
             .map(|a| records_from_json(a)))
+    }
+
+    /// The `settings` object: number formats, the switches and the language.
+    fn merge_settings(&mut self, st: &Value) {
+        // QCalc with numberFormatPerCalculator keeps the standard calculator's
+        // format under settings.calc.
+        read_format(st, &mut self.format);
+        if let Some(b) = st.get("numberFormatPerCalculator").and_then(Value::as_bool) {
+            self.behaviour.per_mode = b;
+        }
+        for m in FORMAT_MODES {
+            if let Some(f) = st.get(m).filter(|f| f.is_object()) {
+                let mut nf = self.format;
+                read_format(f, &mut nf);
+                self.mode_formats.insert(m.into(), nf);
+            }
+        }
+        for (key, slot) in [
+            ("alwaysOnTop", &mut self.window_flags.always_on_top),
+            ("initPanel", &mut self.behaviour.init_panel),
+            ("showButtonAddedLabel", &mut self.look.show_added_label),
+            ("hapticsMode", &mut self.haptics),
+        ] {
+            if let Some(b) = st.get(key).and_then(Value::as_bool) {
+                *slot = b;
+            }
+        }
+    }
+
+    fn merge_radix(&mut self, r: &Value) {
+        let rp = &mut self.radix;
+        if let Some(w) =
+            int(r.get("wordSize")).filter(|w| radix::WORD_SIZES.contains(&to_int::<u32>(*w)))
+        {
+            rp.word_size = to_int::<u32>(w);
+        }
+        if let Some(x) = r
+            .get("sourceRadix")
+            .and_then(Value::as_str)
+            .and_then(radix::from_name)
+        {
+            rp.source = x;
+        }
+        if let Some(x) = r
+            .get("targetRadix")
+            .and_then(Value::as_str)
+            .and_then(radix::from_name)
+        {
+            rp.target = x;
+        }
+        if let Some(b) = r.get("showRadix").and_then(Value::as_bool) {
+            rp.show = b;
+        }
+        if let Some(t) = r.get("radixType").and_then(Value::as_str) {
+            rp.prefix = t == "prefix";
+        }
+    }
+
+    fn merge_unit(&mut self, u: &Value) {
+        if let Some(c) = u
+            .get("selectedCategory")
+            .and_then(Value::as_str)
+            .filter(|c| units::category(c).is_some())
+        {
+            self.unit.category = c.into();
+        }
+        let map = |key: &str| -> Option<BTreeMap<String, String>> {
+            Some(
+                u.get(key)?
+                    .as_object()?
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect(),
+            )
+        };
+        if let Some(m) = map("sourceUnits") {
+            self.unit.source = m;
+        }
+        if let Some(m) = map("targetUnits") {
+            self.unit.target = m;
+        }
+        if let Some(b) = u.get("showUnit").and_then(Value::as_bool) {
+            self.unit.show = b;
+        }
+        if let Some(list) = strings(u.get("favoriteCategories")) {
+            self.unit.favorite_categories = list
+                .into_iter()
+                .filter(|c| units::category(c).is_some())
+                .collect();
+        }
+        if let Some(m) = u.get("favoriteUnits").and_then(Value::as_object) {
+            self.unit.favorite_units = m
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?)))
+                .collect();
+        }
+    }
+
+    fn merge_currency(&mut self, c: &Value) {
+        let known = |k: &str| {
+            c.get(k)
+                .and_then(Value::as_str)
+                .filter(|id| crate::currency::info(id).is_some())
+        };
+        if let Some(id) = known("sourceCurrency") {
+            self.currency.source = id.into();
+        }
+        if let Some(id) = known("targetCurrency") {
+            self.currency.target = id.into();
+        }
+        if let Some(b) = c.get("showSymbol").and_then(Value::as_bool) {
+            self.currency.show_symbol = b;
+        }
+        if let Some(list) = strings(c.get("favoriteCurrencies")) {
+            self.currency.favorites = list
+                .into_iter()
+                .filter(|id| crate::currency::info(id).is_some())
+                .collect();
+        }
+    }
+
+    /// Glasslet's own `glasslet` object.
+    fn merge_glasslet(&mut self, g: &Value) {
+        // A name since the six tints; an index into the old thirteen before.
+        let old = |i: i64| {
+            glasslet_shell::tint::OLD_CALC_TINTS
+                .get(usize::try_from(i).ok()?)
+                .copied()
+        };
+        let name = g
+            .get("tint")
+            .and_then(|t| t.as_str().or_else(|| old(t.as_i64()?)));
+        if let Some(i) = name.and_then(glasslet_shell::tint::index) {
+            self.tint = to_int::<i32>(i);
+        }
+        if let (Some(w), Some(h)) = (int(g.get("width")), int(g.get("height"))) {
+            self.window = Some((
+                to_int::<u32>(w.clamp(200, 10_000)),
+                to_int::<u32>(h.clamp(200, 10_000)),
+            ));
+        }
+        if let (Some(x), Some(y)) = (int(g.get("x")), int(g.get("y"))) {
+            self.window_pos = Some((
+                to_int::<i32>(x.clamp(-100_000, 100_000)),
+                to_int::<i32>(y.clamp(-100_000, 100_000)),
+            ));
+        }
+        if let Some(b) = g.get("animations").and_then(Value::as_bool) {
+            self.look.animations = b;
+        }
+        if let Some(b) = g.get("keyHints").and_then(Value::as_bool) {
+            self.look.key_hints = b;
+        }
+        if let Some(b) = g.get("showTips").and_then(Value::as_bool) {
+            self.show_tips = b;
+        }
+        if let Some(o) = int(g.get("glassOpacity"))
+            .filter(|o| (30..=100).contains(o))
+            .map(|o| o.max(50))
+        {
+            self.glass_opacity = to_int::<u8>(o);
+        }
+        if let Some(s) = g.get("formulaDraft").and_then(Value::as_str) {
+            self.formula_draft = s.to_string();
+        }
+        if let Some(b) = g.get("historyOpen").and_then(Value::as_bool) {
+            self.window_flags.history_open = b;
+        }
     }
 
     /// The settings file. With `records`, the history goes inside too, as a
@@ -628,13 +678,13 @@ impl Prefs {
         }
         let mut g = Map::new();
         g.insert("tint".into(), json!(self.tint_name()));
-        g.insert("historyOpen".into(), json!(self.history_open));
+        g.insert("historyOpen".into(), json!(self.window_flags.history_open));
         if !self.formula_draft.is_empty() {
             g.insert("formulaDraft".into(), json!(self.formula_draft));
         }
         g.insert("glassOpacity".into(), json!(self.glass_opacity));
-        g.insert("keyHints".into(), json!(self.key_hints));
-        g.insert("animations".into(), json!(self.animations));
+        g.insert("keyHints".into(), json!(self.look.key_hints));
+        g.insert("animations".into(), json!(self.look.animations));
         g.insert("showTips".into(), json!(self.show_tips));
         if let Some((x, y)) = self.window_pos {
             g.insert("x".into(), json!(x));
@@ -652,14 +702,14 @@ impl Prefs {
                 "groupingUnit": self.format.grouping_unit,
                 "decimalPlaces": self.format.decimal_level,
                 "recordFontSize": self.record_font_size,
-                "numberFormatPerCalculator": self.per_mode,
-                "calc": format_json(&self.mode_formats.get("calc").copied().unwrap_or(self.format)),
-                "unit": format_json(&self.mode_formats.get("unit").copied().unwrap_or(self.format)),
-                "currency": format_json(&self.mode_formats.get("currency").copied().unwrap_or(self.format)),
-                "radix": format_json(&self.mode_formats.get("radix").copied().unwrap_or(self.format)),
-                "alwaysOnTop": self.always_on_top,
-                "initPanel": self.init_panel,
-                "showButtonAddedLabel": self.show_added_label,
+                "numberFormatPerCalculator": self.behaviour.per_mode,
+                "calc": format_json(self.mode_formats.get("calc").copied().unwrap_or(self.format)),
+                "unit": format_json(self.mode_formats.get("unit").copied().unwrap_or(self.format)),
+                "currency": format_json(self.mode_formats.get("currency").copied().unwrap_or(self.format)),
+                "radix": format_json(self.mode_formats.get("radix").copied().unwrap_or(self.format)),
+                "alwaysOnTop": self.window_flags.always_on_top,
+                "initPanel": self.behaviour.init_panel,
+                "showButtonAddedLabel": self.look.show_added_label,
                 "hapticsMode": self.haptics,
                 "useSystemLocale": self.language == "system",
                 "locale": if self.language == "system" { crate::i18n::system_lang() } else { self.language.as_str() },
@@ -885,7 +935,7 @@ mod tests {
           "calc":{"useGrouping":false,"groupingUnit":3,"decimalPlaces":0}}}"#;
         let mut p = Prefs::default();
         assert_eq!(p.merge_json(qcalc).unwrap(), None);
-        assert!(p.per_mode);
+        assert!(p.behaviour.per_mode);
         let calc = p.format_for(Mode::Standard);
         assert!(!calc.use_grouping);
         assert_eq!(calc.decimal_level, 0);
@@ -893,7 +943,7 @@ mod tests {
         p.format_mut(Mode::Unit).grouping_unit = 4;
         assert_eq!(p.format_for(Mode::Unit).grouping_unit, 4);
         assert_eq!(p.format.grouping_unit, 3);
-        p.per_mode = false;
+        p.behaviour.per_mode = false;
         assert!(p.format_for(Mode::Standard).use_grouping);
     }
 
@@ -929,7 +979,6 @@ mod tests {
             tint: 2,
             window: Some((720, 680)),
             window_pos: Some((-40, 120)),
-            history_open: true,
             formula_draft: "2*(3+".into(),
             mode: Mode::Radix,
             radix: RadixPrefs {
@@ -953,7 +1002,10 @@ mod tests {
                 show_symbol: false,
                 favorites: vec!["KRW".into()],
             },
-            per_mode: true,
+            behaviour: BehaviourFlags {
+                per_mode: true,
+                init_panel: true,
+            },
             mode_formats: FORMAT_MODES
                 .iter()
                 .map(|m| {
@@ -967,15 +1019,19 @@ mod tests {
                     )
                 })
                 .collect(),
-            always_on_top: true,
-            init_panel: true,
-            show_added_label: false,
-            key_hints: true,
+            window_flags: WindowFlags {
+                always_on_top: true,
+                history_open: true,
+            },
+            look: LookFlags {
+                show_added_label: false,
+                key_hints: true,
+                animations: false,
+            },
             haptics: true,
             current: Some("12.5".into()),
             glass_opacity: 65,
             language: "ko".into(),
-            animations: false,
             show_tips: false,
         };
         let r = Record {

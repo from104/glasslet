@@ -176,7 +176,7 @@ fn first_line(id: &str) -> String {
 pub fn others_due(app: &Shared, now: i64) {
     let due: Vec<Ringing> = {
         let a = app.borrow();
-        if !a.settings.ring_here {
+        if !a.settings.pc.ring_here {
             return;
         }
         let window = i64::from(a.settings.late_min) * 60_000;

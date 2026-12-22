@@ -205,17 +205,17 @@ impl Record {
 
 /// Round a decimal to Glasslet's 64 significant digits.
 #[must_use]
-pub fn round_precision(n: BigDecimal) -> BigDecimal {
+pub fn round_precision(n: &BigDecimal) -> BigDecimal {
     round(n)
 }
 
 /// Canonical plain string of a 64-digit rounded decimal.
 #[must_use]
 pub fn plain_number(n: &BigDecimal) -> String {
-    plain(&round(n.clone()))
+    plain(&round(n))
 }
 
-pub(crate) fn round(n: BigDecimal) -> BigDecimal {
+pub(crate) fn round(n: &BigDecimal) -> BigDecimal {
     let prec = NonZeroU64::new(PRECISION).expect("non-zero precision");
     n.with_precision_round(prec, RoundingMode::HalfUp)
         .normalized()
@@ -233,7 +233,7 @@ fn magnitude(n: &BigDecimal) -> i64 {
 
 /// Reject results too large to show or to keep computing with; a tiny
 /// result flushes to zero.
-fn checked(n: BigDecimal) -> Result<BigDecimal, CalcError> {
+fn checked(n: &BigDecimal) -> Result<BigDecimal, CalcError> {
     let n = round(n);
     let m = magnitude(&n);
     if m > MAX_EXPONENT {
@@ -265,7 +265,7 @@ fn binary(
     b: &BigDecimal,
     word: u32,
 ) -> Result<BigDecimal, CalcError> {
-    checked(match op {
+    checked(&match op {
         BinaryOp::Add => a + b,
         BinaryOp::Sub => a - b,
         BinaryOp::Mul => a * b,
@@ -283,7 +283,7 @@ fn binary(
 }
 
 fn unary(op: UnaryOp, n: &BigDecimal, word: u32) -> Result<BigDecimal, CalcError> {
-    checked(match op {
+    checked(&match op {
         UnaryOp::Square => n.square(),
         UnaryOp::Sqrt => {
             if n.is_negative() {
@@ -418,6 +418,10 @@ impl Calculator {
     // ---- input -----------------------------------------------------------
 
     /// Type a digit 0–15; digits the radix lacks are an error.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidDigit` when the current radix lacks the digit.
     pub fn add_digit(&mut self, digit: u8) -> Result<(), CalcError> {
         let d = char::from_digit(u32::from(digit), self.radix)
             .ok_or(CalcError::InvalidDigit)?
@@ -626,6 +630,11 @@ impl Calculator {
 
     // ---- operations ------------------------------------------------------
 
+    /// Applies a binary operator to the entered number, or chains it.
+    ///
+    /// # Errors
+    ///
+    /// With the error of the pending operation, such as `DivideByZero` or `Overflow`.
     pub fn binary(&mut self, op: BinaryOp) -> Result<(), CalcError> {
         if matches!(op, BinaryOp::Bit(_)) {
             self.bit_ready(Notice::BitReady);
@@ -642,6 +651,11 @@ impl Calculator {
         Ok(())
     }
 
+    /// Completes the pending operation.
+    ///
+    /// # Errors
+    ///
+    /// With the error of the pending operation, such as `DivideByZero` or `Overflow`.
     pub fn equal(&mut self) -> Result<(), CalcError> {
         if matches!(self.operator, Some(BinaryOp::Bit(_))) && !self.buffer_reset {
             self.bit_ready(Notice::BitDone);
@@ -659,6 +673,11 @@ impl Calculator {
         Ok(())
     }
 
+    /// Applies a unary operator to the current number.
+    ///
+    /// # Errors
+    ///
+    /// With the error of the operator, such as `NegativeRoot`, `NegativeFactorial` or `Undefined`.
     pub fn unary(&mut self, op: UnaryOp) -> Result<(), CalcError> {
         if op == UnaryOp::Not {
             self.bit_ready(Notice::BitDone);
@@ -680,6 +699,10 @@ impl Calculator {
 
     /// `op` then `n` then `=` in one key, e.g. `×10` on the unit and
     /// currency shift layers (executeWithNumber).
+    ///
+    /// # Errors
+    ///
+    /// With the error of `binary` or of the pending operation.
     pub fn binary_with_number(&mut self, op: BinaryOp, n: i64) -> Result<(), CalcError> {
         self.binary(op)?;
         self.current = BigDecimal::from(n);
@@ -688,7 +711,7 @@ impl Calculator {
     }
 
     /// A formula's value becomes the result, recorded with its text.
-    pub fn formula_result(&mut self, formula: &str, value: BigDecimal) {
+    pub fn formula_result(&mut self, formula: &str, value: &BigDecimal) {
         let value = round(value);
         self.push_record(Record {
             kind: RecordKind::Formula(formula.to_string()),
@@ -704,13 +727,17 @@ impl Calculator {
     /// Put a constant in the display. It acts like a result, so the next
     /// digit starts a new number (`QCalc` appended to π instead).
     pub fn set_constant(&mut self, c: Constant) {
-        self.current = round(math::constant(c));
+        self.current = round(&math::constant(c));
         self.buffer_reset = true;
         self.sync_to_buffer();
     }
 
     /// MS MR MC M+ M− M× M÷ on the current number. Every one but MC leaves
     /// the display as a result, so typing starts a new number.
+    ///
+    /// # Errors
+    ///
+    /// `NoMemory` when recalling or combining with nothing saved, or the error of the arithmetic.
     pub fn memory_op(&mut self, op: MemoryOp) -> Result<(), CalcError> {
         if op == MemoryOp::Save {
             self.memory = Some(self.current.clone());
@@ -765,6 +792,10 @@ impl Calculator {
     }
 
     /// `%` only acts after `×` or `÷` (CalculatorOperationHandler.percent).
+    ///
+    /// # Errors
+    ///
+    /// With the error of the pending operation, such as `DivideByZero`.
     pub fn percent(&mut self) -> Result<(), CalcError> {
         let Some(op @ (BinaryOp::Mul | BinaryOp::Div)) = self.operator else {
             return Ok(());
@@ -783,7 +814,7 @@ impl Calculator {
             .take()
             .unwrap_or_else(|| (self.previous.clone(), self.current.clone()));
         let hundred = BigDecimal::from(100);
-        let result = checked(match op {
+        let result = checked(&match op {
             BinaryOp::Div => &self.previous * &hundred,
             _ => &self.previous / &hundred,
         })?;
@@ -969,6 +1000,10 @@ impl Record {
 
 /// The text the main display shows for a number: up to [`DISPLAY_DIGITS`]
 /// significant digits, grouped; scientific (`1.2345e+40`) when it cannot fit.
+///
+/// # Panics
+///
+/// Never in practice: the only `expect` is on a non-zero constant.
 #[must_use]
 pub fn display_number(raw: &str) -> String {
     let n = parse(raw);

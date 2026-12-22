@@ -131,6 +131,10 @@ impl Rates {
     }
 
     /// `amount` of `from` in `to`.
+    ///
+    /// # Errors
+    ///
+    /// When the currency has no rate or its rate is zero.
     pub fn convert(
         &self,
         amount: &BigDecimal,

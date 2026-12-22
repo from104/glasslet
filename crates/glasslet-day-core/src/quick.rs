@@ -127,20 +127,20 @@ fn blank(text: &str, ranges: &[Range<usize>]) -> String {
 
 /// Reads a quick-add line.
 #[must_use]
-pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
+pub fn parse(text: &str, now: Civil, defaults: &Defaults) -> Quick {
     let mut chips = Vec::new();
     let mut used: Vec<Range<usize>> = Vec::new();
     let mut cal = None;
     let mut tags = Vec::new();
-    for (k, name, r) in marks(text) {
-        if k == '@' && cal.is_none() {
+    for (kind, name, range) in marks(text) {
+        if kind == '@' && cal.is_none() {
             cal = Some(name.clone());
-            chips.push((Chip::Cal(name), vec![r.clone()]));
-            used.push(r);
-        } else if k == '#' {
+            chips.push((Chip::Cal(name), vec![range.clone()]));
+            used.push(range);
+        } else if kind == '#' {
             tags.push(name.clone());
-            chips.push((Chip::Tag(name), vec![r.clone()]));
-            used.push(r);
+            chips.push((Chip::Tag(name), vec![range.clone()]));
+            used.push(range);
         }
     }
     let span = parse_span(&blank(text, &used), now);
@@ -157,15 +157,15 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
     // 18:00 is tomorrow); on another chosen day, that day.
     let date = when
         .as_ref()
-        .filter(|w| w.date_given || (w.time.is_some() && d.date == now.date))
-        .map_or(d.date, |w| w.date);
+        .filter(|w| w.date_given || (w.time.is_some() && defaults.date == now.date))
+        .map_or(defaults.date, |w| w.date);
     let time =
         when.as_ref()
             .and_then(|w| w.time)
             .or(if when.as_ref().is_some_and(|w| w.date_given) {
                 None
             } else {
-                d.time
+                defaults.time
             });
     let len = |m: u32| i64::from(m) * 60;
     let (start, end) = match span.as_ref().map(|s| &s.kind) {
@@ -192,7 +192,7 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
         None => match time {
             Some(t) => {
                 let a = Wall::new(date, t.0, t.1);
-                (Moment::At(a), Moment::At(a.add_secs(len(d.minutes))))
+                (Moment::At(a), Moment::At(a.add_secs(len(defaults.minutes))))
             }
             None => (Moment::Day(date), Moment::Day(date.add_days(1))),
         },
@@ -207,7 +207,7 @@ pub fn parse(text: &str, now: Civil, d: &Defaults) -> Quick {
                 .filter_map(|(dt, t)| {
                     t.map(|t| {
                         Moment::At(Wall::new(
-                            if w.date_given || d.date == now.date {
+                            if w.date_given || defaults.date == now.date {
                                 *dt
                             } else {
                                 date

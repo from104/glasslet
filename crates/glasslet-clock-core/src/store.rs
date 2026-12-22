@@ -114,6 +114,11 @@ impl Alarms {
     }
 }
 
+/// Loads the alarms; none when the file is missing.
+///
+/// # Errors
+///
+/// When the file cannot be read, or is not JSON (it is set aside, see `reminders::LoadError`).
 pub fn load_alarms(p: &Paths) -> Result<Alarms, LoadError> {
     let items = reminders::load(&p.reminders, "clock")?;
     let mut out = Alarms::default();
@@ -127,6 +132,10 @@ pub fn load_alarms(p: &Paths) -> Result<Alarms, LoadError> {
 }
 
 /// Save the alarms with each one's coming ringing in `at`.
+///
+/// # Errors
+///
+/// When the reminders file cannot be written.
 pub fn save_alarms(
     p: &Paths,
     alarms: &Alarms,
@@ -191,6 +200,10 @@ fn save_trash(p: &Paths, t: &[(Alarm, i64)], now: i64) -> std::io::Result<()> {
 }
 
 /// Put alarms in the trash (30 days).
+///
+/// # Errors
+///
+/// When the trash file cannot be written.
 pub fn trash(p: &Paths, gone: &[Alarm], now: i64) -> std::io::Result<()> {
     let mut t = load_trash(p);
     t.extend(gone.iter().map(|a| (a.clone(), now)));
@@ -198,6 +211,10 @@ pub fn trash(p: &Paths, gone: &[Alarm], now: i64) -> std::io::Result<()> {
 }
 
 /// Take alarms back out of the trash by id (or its start).
+///
+/// # Errors
+///
+/// When the trash file cannot be written.
 pub fn untrash(p: &Paths, ids: &[String], now: i64) -> std::io::Result<Vec<Alarm>> {
     let t = load_trash(p);
     let (back, keep): (Vec<_>, Vec<_>) = t
@@ -391,6 +408,11 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// Writes the state file.
+    ///
+    /// # Errors
+    ///
+    /// When the state file cannot be written.
     pub fn save(&self, p: &Paths) -> std::io::Result<()> {
         glasslet_shell::paths::write_atomic(&p.state_file(), &self.to_text())
     }
@@ -445,6 +467,11 @@ pub fn load_presets(p: &Paths) -> Vec<i64> {
         .unwrap_or_else(|| DEFAULT_PRESETS.to_vec())
 }
 
+/// Writes the timer presets.
+///
+/// # Errors
+///
+/// When the presets file cannot be written.
 pub fn save_presets(p: &Paths, presets: &[i64]) -> std::io::Result<()> {
     glasslet_shell::paths::write_atomic(
         &p.presets(),
@@ -482,6 +509,11 @@ pub fn load_cities(p: &Paths) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Writes the world clock cities.
+///
+/// # Errors
+///
+/// When the cities file cannot be written.
 pub fn save_cities(p: &Paths, zones: &[String]) -> std::io::Result<()> {
     glasslet_shell::paths::write_atomic(
         &p.cities(),
@@ -534,7 +566,7 @@ mod tests {
         assert_eq!(load_trash(&p).len(), 1);
         let restored = untrash(&p, &["abc".into()], 2000).unwrap();
         assert_eq!(restored[0].id, "abc");
-        assert!(load_trash(&p).is_empty());
+        assert_eq!(load_trash(&p).len(), 0);
     }
 
     #[test]

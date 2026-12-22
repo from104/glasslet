@@ -534,8 +534,99 @@ fn until_in_zone(rrule: &str, z: &Zone) -> Option<Date> {
     Some(from_ms(to_ms(w, &Zone::Utc), z).date)
 }
 
+/// One VEVENT that is no override, as an event.
+fn read_event(
+    c: &Component,
+    uid: &str,
+    (start, end, zone): (Moment, Moment, Zone),
+    cal_extra: &[Node],
+) -> Event {
+    let text = |n: &str| c.prop(n).map(super::ics::Prop::text).unwrap_or_default();
+    let mut ev = Event::new(uid, &text("SUMMARY"), start, end, zone.clone());
+    ev.cal_extra = cal_extra.to_vec();
+    ev.location = text("LOCATION");
+    ev.note = text("DESCRIPTION");
+    ev.seq = c
+        .prop("SEQUENCE")
+        .and_then(|p| p.value.trim().parse().ok())
+        .unwrap_or(0);
+    ev.modified = c
+        .prop("LAST-MODIFIED")
+        .map(|p| p.value.trim().to_string())
+        .unwrap_or_default();
+    ev.orig_uid = c
+        .prop("X-GLASSLET-ORIG-UID")
+        .map(|p| p.value.trim().to_string());
+    ev.deleted = c
+        .prop("X-GLASSLET-DELETED")
+        .map(|p| p.value.trim().to_string());
+    ev.lunar = c
+        .prop("X-GLASSLET-LUNAR")
+        .and_then(|p| lunar_rule(&p.value));
+    if let Some(r) = c.prop("RRULE") {
+        match Rule::parse(&r.value) {
+            Ok(mut rule) => {
+                if let Some(u) = until_in_zone(&r.value, &ev.zone) {
+                    rule.until = Some(u);
+                }
+                ev.rule = Some(rule);
+            }
+            Err(_) => ev.rule_raw = Some(r.value.clone()),
+        }
+    }
+    for p in c.props() {
+        match p.name.as_str() {
+            "EXDATE" => ev.exdates.extend(moments(p, &ev.zone)),
+            "RDATE"
+                if p.param("VALUE")
+                    .is_none_or(|v| !v.eq_ignore_ascii_case("PERIOD")) =>
+            {
+                ev.rdates.extend(moments(p, &ev.zone));
+            }
+            "CATEGORIES" => ev.tags.extend(split_list(&p.value)),
+            "X-GLASSLET-LINK" => ev.links.push(p.value.trim().to_string()),
+            _ => {}
+        }
+    }
+    // A lunar series keeps its RDATEs for other apps only.
+    if ev.lunar.is_some() {
+        ev.rdates.clear();
+    }
+    ev.reminders = c
+        .comps()
+        .filter(|s| s.name == "VALARM")
+        .filter_map(alarm)
+        .collect();
+    ev.extra = unknown(c, KNOWN, true);
+    ev
+}
+
+/// Puts the overrides in their series; one without its series becomes an event of its own.
+fn join_overrides(out: &mut Vec<Event>, pending: Vec<(String, Override, Zone, Zone, Prop)>) {
+    for (uid, mut o, rz, oz, rp) in pending {
+        if let Some(ev) = out.iter_mut().find(|e| e.uid == uid) {
+            o.rid = in_zone(o.rid, &rz, &ev.zone);
+            o.start = in_zone(o.start, &oz, &ev.zone);
+            o.end = in_zone(o.end, &oz, &ev.zone);
+            ev.overrides.push(o);
+        } else {
+            // A changed occurrence without its series (an invitation for one
+            // date): an event of its own, its RECURRENCE-ID kept as it was.
+            let mut ev = Event::new(&uid, &o.title, o.start, o.end, oz);
+            ev.location = o.location;
+            ev.note = o.note;
+            ev.extra = std::iter::once(Node::Prop(rp)).chain(o.extra).collect();
+            out.push(ev);
+        }
+    }
+}
+
 /// Reads the events of one .ics text (one series per UID; overrides join
 /// their series). Files with several UIDs give several events.
+///
+/// # Errors
+///
+/// When the text is not valid iCalendar (see `ics::parse`).
 pub fn read(text: &str) -> Result<Vec<Event>, String> {
     let top = crate::ics::parse(text)?;
     let mut out: Vec<Event> = Vec::new();
@@ -588,81 +679,10 @@ pub fn read(text: &str) -> Result<Vec<Event>, String> {
                 ));
                 continue;
             }
-            let mut ev = Event::new(&uid, &text("SUMMARY"), start, end, zone.clone());
-            ev.cal_extra.clone_from(&cal_extra);
-            ev.location = text("LOCATION");
-            ev.note = text("DESCRIPTION");
-            ev.seq = c
-                .prop("SEQUENCE")
-                .and_then(|p| p.value.trim().parse().ok())
-                .unwrap_or(0);
-            ev.modified = c
-                .prop("LAST-MODIFIED")
-                .map(|p| p.value.trim().to_string())
-                .unwrap_or_default();
-            ev.orig_uid = c
-                .prop("X-GLASSLET-ORIG-UID")
-                .map(|p| p.value.trim().to_string());
-            ev.deleted = c
-                .prop("X-GLASSLET-DELETED")
-                .map(|p| p.value.trim().to_string());
-            ev.lunar = c
-                .prop("X-GLASSLET-LUNAR")
-                .and_then(|p| lunar_rule(&p.value));
-            if let Some(r) = c.prop("RRULE") {
-                match Rule::parse(&r.value) {
-                    Ok(mut rule) => {
-                        if let Some(u) = until_in_zone(&r.value, &ev.zone) {
-                            rule.until = Some(u);
-                        }
-                        ev.rule = Some(rule);
-                    }
-                    Err(_) => ev.rule_raw = Some(r.value.clone()),
-                }
-            }
-            for p in c.props() {
-                match p.name.as_str() {
-                    "EXDATE" => ev.exdates.extend(moments(p, &ev.zone)),
-                    "RDATE"
-                        if p.param("VALUE")
-                            .is_none_or(|v| !v.eq_ignore_ascii_case("PERIOD")) =>
-                    {
-                        ev.rdates.extend(moments(p, &ev.zone));
-                    }
-                    "CATEGORIES" => ev.tags.extend(split_list(&p.value)),
-                    "X-GLASSLET-LINK" => ev.links.push(p.value.trim().to_string()),
-                    _ => {}
-                }
-            }
-            // A lunar series keeps its RDATEs for other apps only.
-            if ev.lunar.is_some() {
-                ev.rdates.clear();
-            }
-            ev.reminders = c
-                .comps()
-                .filter(|s| s.name == "VALARM")
-                .filter_map(alarm)
-                .collect();
-            ev.extra = unknown(c, KNOWN, true);
-            out.push(ev);
+            out.push(read_event(c, &uid, (start, end, zone), &cal_extra));
         }
     }
-    for (uid, mut o, rz, oz, rp) in pending {
-        if let Some(ev) = out.iter_mut().find(|e| e.uid == uid) {
-            o.rid = in_zone(o.rid, &rz, &ev.zone);
-            o.start = in_zone(o.start, &oz, &ev.zone);
-            o.end = in_zone(o.end, &oz, &ev.zone);
-            ev.overrides.push(o);
-        } else {
-            // A changed occurrence without its series (an invitation for one
-            // date): an event of its own, its RECURRENCE-ID kept as it was.
-            let mut ev = Event::new(&uid, &o.title, o.start, o.end, oz);
-            ev.location = o.location;
-            ev.note = o.note;
-            ev.extra = std::iter::once(Node::Prop(rp)).chain(o.extra).collect();
-            out.push(ev);
-        }
-    }
+    join_overrides(&mut out, pending);
     Ok(out)
 }
 
@@ -698,27 +718,27 @@ fn moment_prop(name: &str, m: Moment, z: &Zone) -> Prop {
 }
 
 /// The RRULE text, with UNTIL as a UTC date-time for timed series (RFC 5545).
-fn rrule_text(r: &Rule, start: Moment, z: &Zone) -> String {
-    let s = r.to_rrule();
-    let s = s.strip_prefix("RRULE:").unwrap_or(&s).to_string();
-    match (r.until, start) {
+fn rrule_text(rule: &Rule, start: Moment, zone: &Zone) -> String {
+    let text = rule.to_rrule();
+    let text = text.strip_prefix("RRULE:").unwrap_or(&text).to_string();
+    match (rule.until, start) {
         (Some(u), Moment::At(w)) => {
             // The last allowed start is that day at the series' time.
             let last = Wall { date: u, ..w };
-            let utc = from_ms(to_ms(last, z), &Zone::Utc);
-            let until = ics_wall(utc, !matches!(z, Zone::Floating));
-            s.split(';')
-                .map(|p| {
-                    if p.starts_with("UNTIL=") {
+            let utc = from_ms(to_ms(last, zone), &Zone::Utc);
+            let until = ics_wall(utc, !matches!(zone, Zone::Floating));
+            text.split(';')
+                .map(|part| {
+                    if part.starts_with("UNTIL=") {
                         format!("UNTIL={until}")
                     } else {
-                        p.to_string()
+                        part.to_string()
                     }
                 })
                 .collect::<Vec<_>>()
                 .join(";")
         }
-        _ => s,
+        _ => text,
     }
 }
 
@@ -957,7 +977,7 @@ mod tests {
         assert!(text.contains("X-GLASSLET-REMIND:-1d@09:00"));
         let back = read(&text).unwrap().remove(0);
         assert_eq!(back.lunar, e.lunar);
-        assert!(back.rdates.is_empty());
+        assert_eq!(back.rdates.len(), 0);
         assert_eq!(back.reminders, e.reminders);
         assert!(back.all_day());
     }

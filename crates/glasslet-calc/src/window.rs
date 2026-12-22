@@ -22,7 +22,7 @@ pub fn apply_window(_app: &mut App, _ui: &AppWindow) {}
 #[cfg(not(target_os = "android"))]
 pub fn apply_window(app: &mut App, ui: &AppWindow) {
     use glasslet_shell::window::{kde_blur_behind, x11_keep_contents};
-    let want = app.prefs.always_on_top;
+    let want = app.prefs.window_flags.always_on_top;
     if app.on_top_applied != Some(want) {
         // Before the window exists there is nothing to set yet.
         if glasslet_shell::native::exists(ui.window()) {

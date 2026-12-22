@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 fn main() {
     // The desktop Todo's own window, with the shared glass parts.
     let config = slint_build::CompilerConfiguration::new()
@@ -27,11 +29,12 @@ fn translations() -> std::path::PathBuf {
         if let (Some(en), Some(ko)) = (c.next(), c.next())
             && !ko.is_empty()
         {
-            po.push_str(&format!(
+            let _ = write!(
+                po,
                 "msgid \"{}\"\nmsgstr \"{}\"\n\n",
                 esc(en),
                 esc(ko)
-            ));
+            );
         }
     }
     let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");

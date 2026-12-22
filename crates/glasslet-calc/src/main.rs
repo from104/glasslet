@@ -99,7 +99,7 @@ fn run(ui: &AppWindow) -> Result<(), slint::PlatformError> {
                 && let Ok(mut a) = app.try_borrow_mut()
             {
                 a.unsaved.files = true;
-                a.save();
+                a.save_now();
             }
         }
     });
@@ -159,7 +159,7 @@ fn run(ui: &AppWindow) -> Result<(), slint::PlatformError> {
     let _sync = wire::start_sync(ui, &app);
     let r = ui.run();
     // Android ends the loop when the app leaves (Back); keep what changed.
-    app.borrow_mut().save();
+    app.borrow_mut().save_now();
     app.borrow_mut().settings_sync.finish_before_quit();
     r
 }

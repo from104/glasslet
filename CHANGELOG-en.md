@@ -22,6 +22,7 @@ Checked on: (filled in after the tests)
 - Memo: the message for a sync setting that could not be changed was not translated into Korean.
 - Day: closed in week, 4-day or day view, it opened in month view the next time. It now opens in the last view.
 - Calc: the key named at "Radix display" in the settings is corrected (Ctrl+Alt+\ → Ctrl+\).
+- Calc: with a busy disk the window froze for 2 to 3 seconds after a key. The save that runs for nearly every key now has its own thread. Quitting still waits for it.
 - Calc: on a screen under 1020 px high the window opened at 680 and then shrank to 604 or stayed at 680 (seen on Linux Wayland). It now opens at the height that fits the screen. With several screens of different heights it opens within the limit of the largest (before, it could take the limit of another screen).
 - Day: moving an event to another calendar of a Google account failed every sync with 403 "Forbidden". It now moves with Google's `events.move` instead of creating a new event with the same iCalUID. A refused move neither creates nor deletes anything that round, so the event on the server is not lost. A change made on Google before the move comes down with it.
 - Day: an account added or reconnected elsewhere (`glasslet-cli day account add`, another window) while the window was open was not seen, so nothing synced until Day was reopened. The window now checks accounts.json every 5 seconds.

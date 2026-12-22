@@ -102,10 +102,9 @@ impl Settings {
                 .and_then(Value::as_f64)
                 .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             on_top: b("onTop", false),
-            view: if s("view", &d.view) == "list" {
-                "list".into()
-            } else {
-                "month".into()
+            view: match s("view", &d.view) {
+                v if v == "list" || crate::view::is_grid(&v) => v,
+                _ => "month".into(),
             },
             hidden: o
                 .get("hidden")
@@ -242,5 +241,17 @@ mod tests {
         let back = Settings::parse(&s.to_text());
         assert_eq!(back, s);
         assert_eq!(Settings::parse("nope"), Settings::default());
+    }
+
+    #[test]
+    fn every_view_comes_back() {
+        for v in ["month", "week", "4day", "day", "list"] {
+            let s = Settings {
+                view: v.into(),
+                ..Settings::default()
+            };
+            assert_eq!(Settings::parse(&s.to_text()).view, v);
+        }
+        assert_eq!(Settings::parse(r#"{"view":"year"}"#).view, "month");
     }
 }

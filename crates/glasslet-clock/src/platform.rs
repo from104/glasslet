@@ -7,7 +7,7 @@
 pub use glasslet_shell::{desktop, drag, look, native, open_url, window};
 
 #[cfg(target_os = "android")]
-pub use glasslet_mobile_shell::desktop::{notices as desktop, drag, native, window};
+pub use glasslet_mobile_shell::desktop::{drag, native, notices as desktop, window};
 #[cfg(target_os = "android")]
 pub use glasslet_mobile_shell::look;
 

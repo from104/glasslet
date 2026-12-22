@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -75,7 +76,7 @@ fn stdout(o: &Output) -> String {
 fn calc_formula_examples_and_json() {
     let d = TempDir::new("formula");
     let o = run(d.path(), &["calc", "2^64+1"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "18446744073709551617");
 
     let o = run(d.path(), &["calc", "0.1 + 0.2", "--json"]);
@@ -90,11 +91,11 @@ fn calc_formula_examples_and_json() {
     assert_eq!(stdout(&o), "-255");
 
     let o = run(d.path(), &["calc", "-pi"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert!(stdout(&o).starts_with("-3.141592653589793"));
 
     let o = run(d.path(), &["calc", "-sin(30)"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "-0.5");
 
     // Genuine unknown short options still fail with exit code 2.
@@ -117,12 +118,12 @@ fn calc_unit_conversions_and_aliases() {
         d.path(),
         &["calc", "unit", "10", "km", "mi", "--places", "4"],
     );
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "6.2137");
 
     // Negative temperature with ASCII aliases (C -> °C, F -> °F).
     let o = run(d.path(), &["calc", "unit", "-40", "C", "F", "--json"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
     assert_eq!(v["category"], "temp");
     assert_eq!(v["from"], "°C");
@@ -142,7 +143,7 @@ fn calc_currency_offline_and_json() {
         d.path(),
         &["calc", "cur", "100", "USD", "KRW", "--offline", "--json"],
     );
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
     assert_eq!(v["from"], "USD");
     assert_eq!(v["to"], "KRW");
@@ -161,7 +162,7 @@ fn calc_radix_and_bit_ops() {
     let d = TempDir::new("radix");
     // Exact example from SUITE-PLAN.md: `calc radix ff --to 2`
     let o = run(d.path(), &["calc", "radix", "ff", "--to", "2"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "11111111");
 
     let o = run(d.path(), &["calc", "radix", "0xFF", "--to", "10", "--json"]);
@@ -182,19 +183,19 @@ fn calc_radix_and_bit_ops() {
 
     // `--` passthrough and negative hex literals work cleanly.
     let o = run(d.path(), &["calc", "radix", "--", "-1"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert!(stdout(&o).contains("dec: -1"));
 
     let o = run(d.path(), &["calc", "radix", "--to", "2", "--", "-1"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "-1");
 
     let o = run(d.path(), &["calc", "radix", "-ff", "--to", "10"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "-255");
 
     let o = run(d.path(), &["calc", "radix", "--to", "10", "--", "-f"]);
-    assert!(o.status.success(), "{:?}", o);
+    assert!(o.status.success(), "{o:?}");
     assert_eq!(stdout(&o), "-15");
 }
 
@@ -206,7 +207,7 @@ fn calc_history_trash_restore_and_purge() {
         d.path(),
         &["calc", "12 + 3", "--save", "--memo", "first", "--json"],
     );
-    assert!(o1.status.success(), "{:?}", o1);
+    assert!(o1.status.success(), "{o1:?}");
     let v1: Value = serde_json::from_str(&stdout(&o1)).unwrap();
     assert_eq!(v1["id"], 1);
 
@@ -214,7 +215,7 @@ fn calc_history_trash_restore_and_purge() {
         d.path(),
         &["calc", "@ * 2", "--save", "--memo", "second", "--json"],
     );
-    assert!(o2.status.success(), "{:?}", o2);
+    assert!(o2.status.success(), "{o2:?}");
     let v2: Value = serde_json::from_str(&stdout(&o2)).unwrap();
     assert_eq!(v2["result"], "30");
     assert_eq!(v2["id"], 2);
@@ -392,7 +393,7 @@ fn clock_alarm_add_ls_rm_restore() {
     );
     let ls: Value =
         serde_json::from_slice(&clock(t.path(), &["--json", "alarm", "ls"]).stdout).unwrap();
-    assert!(ls["items"].as_array().unwrap().is_empty());
+    assert_eq!(ls["items"].as_array().unwrap().len(), 0);
     assert_eq!(
         clock(t.path(), &["alarm", "restore", &id]).status.code(),
         Some(0)
@@ -455,6 +456,23 @@ fn json(o: &Output) -> Value {
     serde_json::from_str(&stdout(o)).unwrap_or_else(|e| panic!("not JSON ({e}): {}", stdout(o)))
 }
 
+/// What `day ls` shows from 2030-01-01 to 2030-01-24.
+fn day_items(d: &Path) -> Vec<Value> {
+    let v = json(&run(
+        d,
+        &[
+            "--json",
+            "day",
+            "ls",
+            "--from",
+            "2030-01-01",
+            "--to",
+            "2030-01-24",
+        ],
+    ));
+    v["items"].as_array().unwrap().clone()
+}
+
 #[test]
 fn day_add_ls_edit_rm_restore() {
     let t = TempDir::new("day-crud");
@@ -488,19 +506,7 @@ fn day_add_ls_edit_rm_restore() {
             .starts_with("2030-01-10T15:00:00")
     );
     // Weekly: three Thursdays in the window, `end` exclusive, ids with occurrences.
-    let v = json(&run(
-        d,
-        &[
-            "--json",
-            "day",
-            "ls",
-            "--from",
-            "2030-01-01",
-            "--to",
-            "2030-01-24",
-        ],
-    ));
-    let items = v["items"].as_array().unwrap();
+    let items = day_items(d);
     assert_eq!(items.len(), 3);
     assert_eq!(items[0]["id"], format!("{uid}@2030-01-10T15:00"));
     assert!(items[0]["cal"]["name"].as_str().is_some());
@@ -529,70 +535,20 @@ fn day_add_ls_edit_rm_restore() {
             .status
             .success()
     );
-    let v = json(&run(
-        d,
-        &[
-            "--json",
-            "day",
-            "ls",
-            "--from",
-            "2030-01-01",
-            "--to",
-            "2030-01-24",
-        ],
-    ));
-    let titles: Vec<&str> = v["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["title"].as_str().unwrap())
-        .collect();
+    let items = day_items(d);
+    let titles: Vec<&str> = items.iter().map(|i| i["title"].as_str().unwrap()).collect();
     assert_eq!(titles, vec!["주간 회의", "주간 회의"]);
     assert!(
-        v["items"][1]["start"]
+        items[1]["start"]
             .as_str()
             .unwrap()
             .starts_with("2030-01-24T17:00")
     );
     // Trash and back.
     assert!(run(d, &["day", "rm", &uid]).status.success());
-    assert_eq!(
-        json(&run(
-            d,
-            &[
-                "--json",
-                "day",
-                "ls",
-                "--from",
-                "2030-01-01",
-                "--to",
-                "2030-01-24"
-            ]
-        ))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
+    assert_eq!(day_items(d).len(), 0);
     assert!(run(d, &["day", "restore", &uid]).status.success());
-    assert_eq!(
-        json(&run(
-            d,
-            &[
-                "--json",
-                "day",
-                "ls",
-                "--from",
-                "2030-01-01",
-                "--to",
-                "2030-01-24"
-            ]
-        ))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(day_items(d).len(), 2);
 }
 
 #[test]
@@ -786,6 +742,11 @@ fn ok(o: &Output) -> Value {
     json(o)
 }
 
+/// How many items a `--json` list command shows.
+fn count(d: &Path, args: &[&str]) -> usize {
+    ok(&run(d, args))["items"].as_array().unwrap().len()
+}
+
 #[test]
 fn todo_add_parse_ls_show_and_json_keys() {
     let t = TempDir::new("todo-add");
@@ -852,40 +813,15 @@ fn todo_add_parse_ls_show_and_json_keys() {
     assert_eq!(v["item"]["due"], "2030-01-11");
     assert_eq!(v["item"]["list"]["id"], "tasks");
     // ls: by list (초성 and name), by tag, by period; show by a prefix.
-    assert_eq!(
-        ok(&run(d, &["--json", "todo", "ls"]))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    assert_eq!(
-        ok(&run(d, &["--json", "todo", "ls", "--list", "ㅇㅁ"]))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(count(d, &["--json", "todo", "ls"]), 2);
+    assert_eq!(count(d, &["--json", "todo", "ls", "--list", "ㅇㅁ"]), 1);
     assert_eq!(
         ok(&run(d, &["--json", "todo", "ls", "--tag", "보고"]))["items"][0]["id"],
         id.as_str()
     );
+    let day = "2030-01-11";
     assert_eq!(
-        ok(&run(
-            d,
-            &[
-                "--json",
-                "todo",
-                "ls",
-                "--from",
-                "2030-01-11",
-                "--to",
-                "2030-01-11"
-            ]
-        ))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
+        count(d, &["--json", "todo", "ls", "--from", day, "--to", day]),
         1
     );
     assert_eq!(
@@ -900,13 +836,7 @@ fn todo_add_parse_ls_show_and_json_keys() {
         run(d, &["todo", "ls", "--list", "없는목록"]).status.code(),
         Some(1)
     );
-    assert_eq!(
-        ok(&run(d, &["--json", "todo", "list", "ls"]))["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    assert_eq!(count(d, &["--json", "todo", "list", "ls"]), 2);
 }
 
 #[test]
@@ -1121,6 +1051,24 @@ fn todo_done_undone_repeat_skip_and_expect_due() {
             .starts_with("2030-02-03T10:00")
     );
     assert_eq!(run(d, &["todo", "skip", "nope"]).status.code(), Some(1));
+}
+
+#[test]
+fn todo_due_shows_finished_ones_too() {
+    let t = TempDir::new("todo-due");
+    let d = t.path();
+    okp(&run(
+        d,
+        &[
+            "todo",
+            "add",
+            "주간 보고",
+            "--due",
+            "2030-02-03 10:00",
+            "--repeat",
+            "매주 일",
+        ],
+    ));
     // due: what Day shows, finished ones too.
     let v = ok(&run(
         d,
@@ -1159,9 +1107,9 @@ fn todo_done_undone_repeat_skip_and_expect_due() {
 }
 
 #[test]
-fn todo_edit_order_trash_and_lists() {
-    let t = TempDir::new("todo-edit");
-    let d = t.path();
+fn todo_edit_and_order() {
+    let dir = TempDir::new("todo-edit");
+    let d = dir.path();
     let a = ok(&run(d, &["--json", "todo", "add", "a", "--tag", "x"]))["item"]["id"]
         .as_str()
         .unwrap()
@@ -1217,11 +1165,17 @@ fn todo_edit_order_trash_and_lists() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|i| i["id"].as_str().unwrap().to_string())
+        .map(|item| item["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(ids, vec![a.clone(), b.clone()]);
     assert_eq!(run(d, &["todo", "order", &a]).status.code(), Some(2));
-    // Lists.
+}
+
+#[test]
+fn todo_lists_add_rename_tint_rm_restore() {
+    let dir = TempDir::new("todo-lists");
+    let d = dir.path();
+    let b = todo_id(d, &["--json", "todo", "add", "b"]);
     let l = ok(&run(
         d,
         &["--json", "todo", "list", "add", "집", "--tint", "ocean"],
@@ -1260,6 +1214,14 @@ fn todo_edit_order_trash_and_lists() {
         Some(2),
         "not the default list"
     );
+}
+
+#[test]
+fn todo_trash_restore_and_purge() {
+    let dir = TempDir::new("todo-trash");
+    let d = dir.path();
+    let a = todo_id(d, &["--json", "todo", "add", "A"]);
+    let b = todo_id(d, &["--json", "todo", "add", "b"]);
     // Trash: rm, restore by a prefix, purge.
     okp(&run(d, &["todo", "rm", &a]));
     let v = ok(&run(d, &["--json", "todo", "trash", "ls"]));
@@ -1343,8 +1305,8 @@ fn todo_data_dir_and_day_links() {
 /// and `day todo` encodes the event id.
 #[test]
 fn todo_review_fixes() {
-    let t = TempDir::new("todo-review");
-    let d = t.path();
+    let dir = TempDir::new("todo-review");
+    let d = dir.path();
     let a = ok(&run(
         d,
         &[
@@ -1362,9 +1324,11 @@ fn todo_review_fixes() {
         .unwrap()
         .to_string();
     // One bad id: nothing is deleted.
-    let o = run(d, &["todo", "rm", &a, "NOSUCH"]);
-    assert!(!o.status.success());
-    assert!(ok(&run(d, &["--json", "todo", "show", &a]))["item"]["id"] == a.as_str());
+    assert!(!run(d, &["todo", "rm", &a, "NOSUCH"]).status.success());
+    assert_eq!(
+        ok(&run(d, &["--json", "todo", "show", &a]))["item"]["id"],
+        a.as_str()
+    );
     // A reminder needs a due, also in a dry run; an empty title is refused.
     let v = ok(&run(
         d,
@@ -1382,7 +1346,7 @@ fn todo_review_fixes() {
     let v = ok(&run(d, &["--json", "todo", "rm", "--purge", &a[..20]]));
     assert_eq!(v["removed"][0], a.as_str());
     // doctor: a corrupt done file and a corrupt reminders file.
-    let b = ok(&run(d, &["--json", "todo", "add", "둘"]))["item"]["id"]
+    let second = ok(&run(d, &["--json", "todo", "add", "둘"]))["item"]["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -1412,13 +1376,13 @@ fn todo_review_fixes() {
             "--at",
             "2030-01-11 10:00",
             "--link",
-            &format!("glasslet:todo/{b}"),
+            &format!("glasslet:todo/{second}"),
         ],
     ))["item"]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let v = ok(&run(d, &["--json", "todo", "show", &b]));
+    let v = ok(&run(d, &["--json", "todo", "show", &second]));
     assert!(
         v["item"]["linked_from"]
             .as_array()
@@ -1457,11 +1421,11 @@ fn todo_titles(d: &Path, extra: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn todo_subtasks_indent_move_star_and_tree_ls() {
-    let t = TempDir::new("todo-sub");
-    let d = t.path();
+fn todo_subtasks_indent_move_and_tree_ls() {
+    let dir = TempDir::new("todo-sub");
+    let d = dir.path();
     // A new task goes to the top: C, B, A in turn make A, B, C.
-    let c = todo_id(d, &["--json", "todo", "add", "C"]);
+    todo_id(d, &["--json", "todo", "add", "C"]);
     let b = todo_id(d, &["--json", "todo", "add", "B"]);
     let a = todo_id(d, &["--json", "todo", "add", "A"]);
     assert_eq!(
@@ -1476,7 +1440,7 @@ fn todo_subtasks_indent_move_star_and_tree_ls() {
     assert_eq!(v["item"]["parent"], a.as_str());
     assert_eq!(v["item"]["list"]["id"], "tasks");
     let a1 = v["item"]["id"].as_str().unwrap().to_string();
-    let a2 = todo_id(d, &["--json", "todo", "add", "A2", "--parent", &a]);
+    todo_id(d, &["--json", "todo", "add", "A2", "--parent", &a]);
     assert_eq!(todo_titles(d, &[]), ["A", "A1", "A2", "B", "C"]);
     let plain = stdout(&run(d, &["todo", "ls"]));
     assert!(plain.contains("\n    ○ A1"), "{plain}");
@@ -1524,15 +1488,26 @@ fn todo_subtasks_indent_move_star_and_tree_ls() {
         false
     );
     assert_eq!(todo_titles(d, &[]), ["A", "A1", "A2", "B", "C"]);
+}
+
+#[test]
+fn todo_move_to_a_parent_star_and_sort() {
+    let dir = TempDir::new("todo-move");
+    let d = dir.path();
+    let last = todo_id(d, &["--json", "todo", "add", "C"]);
+    let b = todo_id(d, &["--json", "todo", "add", "B"]);
+    let a = todo_id(d, &["--json", "todo", "add", "A"]);
+    let a1 = todo_id(d, &["--json", "todo", "add", "A1", "--parent", &a]);
+    let a2 = todo_id(d, &["--json", "todo", "add", "A2", "--parent", &a]);
     // move --parent / --no-parent, and a place among the siblings.
     assert_eq!(
-        ok(&run(d, &["--json", "todo", "move", &c, "--parent", &b]))["item"]["parent"],
+        ok(&run(d, &["--json", "todo", "move", &last, "--parent", &b]))["item"]["parent"],
         b.as_str()
     );
     assert_eq!(
         ok(&run(
             d,
-            &["--json", "todo", "move", &c, "--no-parent", "--top"]
+            &["--json", "todo", "move", &last, "--no-parent", "--top"]
         ))["item"]["parent"],
         Value::Null
     );
@@ -1597,7 +1572,7 @@ fn todo_subtasks_indent_move_star_and_tree_ls() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|i| i["parent"] == a.as_str())
+            .filter(|item| item["parent"] == a.as_str())
             .count(),
         2
     );
@@ -1816,15 +1791,9 @@ fn memo_locked_title_warns_and_can_be_sealed() {
     assert!(json(&o).get("warnings").is_none());
 }
 
-/// Keys apart (MEMO-LOCK-KEYS): a password board takes many memos with
-/// one password, each key opens only its own memos, one recovery key.
-#[test]
-fn memo_password_board_and_keys() {
-    let dir = TempDir::new("memo-keys");
-    let d = dir.path();
-    let pwf = d.join("pw.txt");
-    std::fs::write(&pwf, "금고암호\n").unwrap();
-    let pwf = pwf.to_str().unwrap();
+/// A locked memo with the password "one" (its id, and the recovery key made
+/// then), and the board 금고 with its own password.
+fn password_board(d: &Path) -> (String, String) {
     // A first key elsewhere, with its own password.
     let o = run(d, &["--json", "memo", "new", "a", "--title", "일반"]);
     let a = json(&o)["memo"]["id"].as_str().unwrap().to_string();
@@ -1868,26 +1837,16 @@ fn memo_password_board_and_keys() {
         .flatten()
         .any(|e| e.file_name() == "recovery-pin");
     assert!(pin);
-    // A file line is never a new key's password.
-    std::fs::write(d.join("pw.txt"), "one\n").unwrap();
-    let o = run(
-        d,
-        &[
-            "memo",
-            "lock",
-            "--board",
-            "금고",
-            "--new-key",
-            "--password-file",
-            pwf,
-        ],
-    );
-    assert_eq!(o.status.code(), Some(2), "{o:?}");
-    std::fs::write(d.join("pw.txt"), "금고암호\n").unwrap();
+    (a, rec)
+}
+
+/// Notes into the board 금고, all sealed.
+fn import_secrets(d: &Path, pwf: &str) {
     // 23 secrets in one import, one password.
-    let lines: String = (0..23)
-        .map(|i| format!("{{\"text\":\"번호 {i}\",\"title\":\"비밀 {i}\"}}\n"))
-        .collect();
+    let lines = (0..23).fold(String::new(), |mut s, i| {
+        let _ = writeln!(s, "{{\"text\":\"번호 {i}\",\"title\":\"비밀 {i}\"}}");
+        s
+    });
     let o = run_stdin(
         d,
         &[
@@ -1906,7 +1865,7 @@ fn memo_password_board_and_keys() {
     let data = d.join("memo-data").join("금고");
     let files: Vec<String> = std::fs::read_dir(&data)
         .unwrap()
-        .filter_map(|e| e.ok())
+        .filter_map(Result::ok)
         .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
         .map(|e| std::fs::read_to_string(e.path()).unwrap())
         .collect();
@@ -1915,6 +1874,35 @@ fn memo_password_board_and_keys() {
         assert!(f.starts_with("<!-- glasslet-lock v2"));
         assert!(!f.contains("번호") && !f.contains("비밀"), "{f}");
     }
+}
+
+/// Keys apart (MEMO-LOCK-KEYS): a password board takes many memos with
+/// one password, each key opens only its own memos, one recovery key.
+#[test]
+fn memo_password_board_and_keys() {
+    let dir = TempDir::new("memo-keys");
+    let d = dir.path();
+    let pwf = d.join("pw.txt");
+    std::fs::write(&pwf, "금고암호\n").unwrap();
+    let pwf = pwf.to_str().unwrap();
+    let (a, rec) = password_board(d);
+    // A file line is never a new key's password.
+    std::fs::write(d.join("pw.txt"), "one\n").unwrap();
+    let o = run(
+        d,
+        &[
+            "memo",
+            "lock",
+            "--board",
+            "금고",
+            "--new-key",
+            "--password-file",
+            pwf,
+        ],
+    );
+    assert_eq!(o.status.code(), Some(2), "{o:?}");
+    std::fs::write(d.join("pw.txt"), "금고암호\n").unwrap();
+    import_secrets(d, pwf);
     let o = run(d, &["--json", "memo", "key", "ls"]);
     let keys = json(&o)["items"].as_array().unwrap().clone();
     assert_eq!(keys.len(), 2, "{keys:?}");

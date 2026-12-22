@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 fn main() {
     // The desktop Day's own windows, with the shared glass parts.
     let day_ui =
@@ -35,11 +37,7 @@ fn translations() -> std::path::PathBuf {
         if let (Some(en), Some(ko)) = (c.next(), c.next())
             && !ko.is_empty()
         {
-            po.push_str(&format!(
-                "msgid \"{}\"\nmsgstr \"{}\"\n\n",
-                esc(en),
-                esc(ko)
-            ));
+            let _ = write!(po, "msgid \"{}\"\nmsgstr \"{}\"\n\n", esc(en), esc(ko));
         }
     }
     let root = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("lang");

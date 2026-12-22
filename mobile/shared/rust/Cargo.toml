@@ -6,13 +6,15 @@
 name = "glasslet-mobile-shell"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT"
 publish = false
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 # Memo's keys from the phone's lock are wiped after use.
 zeroize = "1.9.2"
-slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "backend-android-activity-06", "unstable-fontique-013"] }
+slint = { git = "https://github.com/fidderr/slint", rev = "4cffa749dc", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "unstable-fontique-013"] }
 glasslet-shell = { path = "../../../crates/glasslet-shell", default-features = false }
 jni = "0.21"
 # Android keeps its time zones in one concatenated file: without this
@@ -26,3 +28,11 @@ log = "0.4"
 # As the root workspace.
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+
+# Its own workspace, so clippy checks it (tools/warnings.sh); the apps use it by path.
+[workspace]
+
+[patch."https://github.com/fidderr/slint"]
+i-slint-common = { path = "../../../vendor/slint-android/i-slint-common" }
+i-slint-core = { path = "../../../vendor/slint-android/i-slint-core" }
+i-slint-compiler = { path = "../../../vendor/slint-android/i-slint-compiler" }

@@ -4,9 +4,10 @@ use glasslet_num::to_int;
 use glasslet_todo_core::store::{DAY_MS, TRASH_DAYS};
 use slint::{ComponentHandle, SharedString};
 
+use crate::app::{App, Shared, now_ms, ui_words, werr};
 use crate::i18n::{t, tf};
 use crate::view::{self, model};
-use crate::{DocRow, SettingRow, Shared, TaskRow, UiTxt, now_ms, ui_words, werr};
+use crate::{DocRow, SettingRow, TaskRow, UiTxt};
 
 /// The keys (the help page shows this table, so help and code agree).
 pub const KEYS: [(&str, &str); 32] = [
@@ -69,11 +70,11 @@ pub fn show(app: &Shared, page: &str) {
     // What the page covers is put away: typed text written, the panel
     // closed, move mode and pop-ups ended.
     crate::tree_ui::flush_inline(app);
-    if !crate::flush_detail(app) {
+    if !crate::detail::flush_detail(app) {
         return;
     }
     if app.borrow().moving.is_some() {
-        crate::end_move(app);
+        crate::order::end_move(app);
     }
     app.borrow_mut().detail = None;
     match page {
@@ -123,6 +124,48 @@ const REMINDS: [&str; 4] = ["", "0m", "-10m", "-1h"];
 
 pub fn settings_rows(app: &Shared) {
     let a = app.borrow();
+    let mut rows = app_rows(&a);
+    // A phone's data folder is the app's own (nothing to open or choose).
+    if !crate::platform::MOBILE {
+        rows.push(srow("", "", 0, false, ""));
+        rows.push(srow(
+            "folder",
+            "Data folder",
+            5,
+            false,
+            &a.roots.todo.display().to_string(),
+        ));
+    }
+    rows.extend(google_rows(&a));
+    // Kept values stay reachable after signing out.
+    if !crate::platform::MOBILE {
+        let wide = |id: &str, label: String| SettingRow {
+            id: id.into(),
+            label: label.into(),
+            kind: 6,
+            on: false,
+            value: SharedString::new(),
+            options: slint::ModelRc::default(),
+            index: 0,
+            enabled: true,
+        };
+        rows.push(wide(
+            "sync-kept",
+            tf("Open kept values ({})", &[&a.sync.aside.to_string()]),
+        ));
+    }
+    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
+    rows.push(SettingRow {
+        id: "made-with".into(),
+        kind: 10,
+        value: concat!("Glasslet Todo ", env!("CARGO_PKG_VERSION")).into(),
+        ..Default::default()
+    });
+    a.ui.set_settings(model(rows));
+}
+
+/// Todo's own settings and the Suite's shared ones.
+fn app_rows(a: &App) -> Vec<SettingRow> {
     let s = &a.settings;
     let lang = match s.lang.as_str() {
         "ko" => 1,
@@ -139,7 +182,7 @@ pub fn settings_rows(app: &Shared) {
         |l| l.name.clone(),
     );
     let remind = to_int::<i32>(REMINDS.iter().position(|r| *r == s.remind).unwrap_or(0));
-    let rows = vec![
+    vec![
         group("lang", "Language", &["System", "한국어", "English"], lang),
         group(
             "look",
@@ -182,31 +225,23 @@ pub fn settings_rows(app: &Shared) {
             &["12/24", "2026-12-24"],
             i32::from(a.shared.date_style == "ymd"),
         ),
-    ];
-    let mut rows = rows;
-    // A phone's data folder is the app's own (nothing to open or choose).
-    if !crate::platform::MOBILE {
-        rows.push(srow("", "", 0, false, ""));
-        rows.push(srow(
-            "folder",
-            "Data folder",
-            5,
-            false,
-            &a.roots.todo.display().to_string(),
-        ));
-    }
-    // Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
-    // then the tasks part (TODO-SYNC-DESIGN §14) and the Google Tasks mirror.
+    ]
+}
+
+/// Google Drive sync: the Suite's shared block (SUITE-SYNC-DESIGN §8),
+/// then the tasks part (TODO-SYNC-DESIGN §14) and the Google Tasks mirror.
+fn google_rows(a: &App) -> Vec<SettingRow> {
     let sy = &a.sync;
-    let (lang, now) = (crate::i18n::lang(), crate::now_ms());
+    let (lang, now) = (crate::i18n::lang(), crate::app::now_ms());
     let ss = &a.settings_sync;
     let w = |en| glasslet_settings_sync::panel::word(lang, en);
     let sync_row = |r: glasslet_settings_sync::panel::Row| {
         srow(&r.id, &r.label, r.kind_code(), r.on, &r.value)
     };
+    let mut rows: Vec<SettingRow> = Vec::new();
     rows.extend(ss.head(lang, now, sy.auth).into_iter().map(sync_row));
     if ss.panel.available() || ss.panel.signed_in() {
-        rows.push(srow("sync-tasks", &w("Sync tasks"), 1, sy.on, ""));
+        rows.push(srow("sync-tasks", &w("Sync tasks"), 1, sy.parts.tasks, ""));
         rows.push(srow(
             "sync-tasks-status",
             &w("Tasks"),
@@ -215,13 +250,13 @@ pub fn settings_rows(app: &Shared) {
             &crate::sync::summary(sy),
         ));
     }
-    if sy.google {
+    if sy.parts.google {
         // The Google Tasks mirror (§12, §13): what shows there and what stays here.
         rows.push(srow(
             "sync-gtasks",
             "Also show in Google Tasks",
             1,
-            crate::sync::switch_shown(sy, "", sy.gtasks) || sy.signing_in,
+            crate::sync::switch_shown(sy, "", sy.parts.gtasks) || sy.signing_in,
             "",
         ));
         rows.push(srow(
@@ -238,7 +273,7 @@ pub fn settings_rows(app: &Shared) {
             false,
             t("tags, stars, repeat rules, reminders, due times"),
         ));
-        if sy.gtasks || !sy.gtasks_note.is_empty() {
+        if sy.parts.gtasks || !sy.gtasks_note.is_empty() {
             rows.push(srow(
                 "sync-gtasks-status",
                 "Google Tasks",
@@ -267,31 +302,7 @@ pub fn settings_rows(app: &Shared) {
         ));
     }
     rows.extend(ss.tail(lang).into_iter().map(sync_row));
-    // Kept values stay reachable after signing out.
-    if !crate::platform::MOBILE {
-        let wide = |id: &str, label: String| SettingRow {
-            id: id.into(),
-            label: label.into(),
-            kind: 6,
-            on: false,
-            value: SharedString::new(),
-            options: slint::ModelRc::default(),
-            index: 0,
-            enabled: true,
-        };
-        rows.push(wide(
-            "sync-kept",
-            tf("Open kept values ({})", &[&sy.aside.to_string()]),
-        ));
-    }
-    // Slint's royalty-free license: "Made with Slint" where the app tells about itself.
-    rows.push(SettingRow {
-        id: "made-with".into(),
-        kind: 10,
-        value: concat!("Glasslet Todo ", env!("CARGO_PKG_VERSION")).into(),
-        ..Default::default()
-    });
-    a.ui.set_settings(model(rows));
+    rows
 }
 
 pub fn setting(app: &Shared, id: &str) {
@@ -310,110 +321,110 @@ pub fn setting(app: &Shared, id: &str) {
         Some((k, i)) => (k, i.parse::<i32>().ok()),
         None => (id, None),
     };
-    {
-        let mut a = app.borrow_mut();
-        let next = |cur: i32, n: i32| idx.unwrap_or((cur + 1) % n);
-        match key {
-            "lang" => {
-                let cur = match a.settings.lang.as_str() {
-                    "ko" => 1,
-                    "en" => 2,
-                    _ => 0,
-                };
-                a.settings.lang =
-                    ["", "ko", "en"][to_int::<usize>(next(cur, 3).clamp(0, 2))].into();
-                let l = crate::i18n::set_lang(&a.settings.lang);
-                let _ = slint::select_bundled_translation(l);
-                ui_words(a.ui.global::<UiTxt>());
-            }
-            "look" => crate::platform::look::set_mode(next(crate::platform::look::current().0, 3)),
-            "motion" => {
-                a.settings.motion = !a.settings.motion;
-                a.ui.set_motion(a.settings.motion);
-                glasslet_shell::shown::set_animations(a.settings.motion);
-            }
-            "linger" => a.settings.no_linger = !a.settings.no_linger,
-            "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,
-            "remind" => {
-                let cur = to_int::<i32>(
-                    REMINDS
-                        .iter()
-                        .position(|r| *r == a.settings.remind)
-                        .unwrap_or(0),
-                );
-                a.settings.remind = REMINDS[to_int::<usize>(next(cur, 4).clamp(0, 3))].into();
-            }
-            "week" => {
-                let cur = i32::from(a.shared.week_start == 0);
-                a.shared.week_start = if next(cur, 2) == 1 { 0 } else { 6 };
-                let _ = a.shared.save(&a.config_root);
-            }
-            "h24" => {
-                let cur = i32::from(!a.shared.h24);
-                a.shared.h24 = next(cur, 2) == 0;
-                let _ = a.shared.save(&a.config_root);
-            }
-            "datestyle" => {
-                let cur = i32::from(a.shared.date_style == "ymd");
-                a.shared.date_style = if next(cur, 2) == 1 { "ymd" } else { "md" }.into();
-                let _ = a.shared.save(&a.config_root);
-            }
-            "sync-account" | "sync-settings" => {
-                drop(a);
-                crate::sync::press(app, key);
-                return;
-            }
-            "sync-tasks" => {
-                drop(a);
-                crate::sync::toggle_tasks(app);
-                return;
-            }
-            "sync-gtasks" => {
-                drop(a);
-                crate::sync::toggle_gtasks(app);
-                return;
-            }
-            "gtasks-acct" => {
-                drop(a);
-                if let Some(acct) = id.split_once(':').map(|x| x.1) {
-                    crate::sync::toggle_gtasks_for(app, acct);
-                }
-                return;
-            }
-            "sync-now" => {
-                drop(a);
-                crate::sync::start(app, true, false, false);
-                return;
-            }
-            "sync-kept" => {
-                drop(a);
-                crate::sync::open_kept(app);
-                return;
-            }
-            "deflist" => {
-                drop(a);
-                let items = {
-                    let a = app.borrow();
-                    a.store
-                        .lists
-                        .iter()
-                        .map(|e| crate::MenuEntry {
-                            id: e.list.id.clone().into(),
-                            label: e.list.name.clone().into(),
-                            ..Default::default()
-                        })
-                        .collect()
-                };
-                crate::show_popup(app, "deflist", "", items, None);
-                return;
-            }
-            _ => return,
-        }
-        a.save_settings();
+    if pressed(app, key, id) || !change(&mut app.borrow_mut(), key, idx) {
+        return;
     }
-    crate::words(app);
+    crate::app::words(app);
     settings_rows(app);
     view::refresh(app);
+}
+
+/// The rows that do something other than change a setting. False: not one
+/// of them.
+fn pressed(app: &Shared, key: &str, id: &str) -> bool {
+    match key {
+        "sync-account" | "sync-settings" => {
+            crate::sync::press(app, key);
+        }
+        "sync-tasks" => {
+            crate::sync::toggle_tasks(app);
+        }
+        "sync-gtasks" => {
+            crate::sync::toggle_gtasks(app);
+        }
+        "gtasks-acct" => {
+            if let Some(acct) = id.split_once(':').map(|x| x.1) {
+                crate::sync::toggle_gtasks_for(app, acct);
+            }
+        }
+        "sync-now" => {
+            crate::sync::start(app, true, false, false);
+        }
+        "sync-kept" => {
+            crate::sync::open_kept(app);
+        }
+        "deflist" => {
+            let items = {
+                let a = app.borrow();
+                a.store
+                    .lists
+                    .iter()
+                    .map(|e| crate::MenuEntry {
+                        id: e.list.id.clone().into(),
+                        label: e.list.name.clone().into(),
+                        ..Default::default()
+                    })
+                    .collect()
+            };
+            crate::menus::show_popup(app, "deflist", "", items, None);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Changes the setting `key` (to `idx`, else to its next value) and saves.
+/// False: no such setting.
+fn change(a: &mut App, key: &str, idx: Option<i32>) -> bool {
+    let next = |cur: i32, n: i32| idx.unwrap_or((cur + 1) % n);
+    match key {
+        "lang" => {
+            let cur = match a.settings.lang.as_str() {
+                "ko" => 1,
+                "en" => 2,
+                _ => 0,
+            };
+            a.settings.lang = ["", "ko", "en"][to_int::<usize>(next(cur, 3).clamp(0, 2))].into();
+            let l = crate::i18n::set_lang(&a.settings.lang);
+            let _ = slint::select_bundled_translation(l);
+            ui_words(&a.ui.global::<UiTxt>());
+        }
+        "look" => crate::platform::look::set_mode(next(crate::platform::look::current().0, 3)),
+        "motion" => {
+            a.settings.motion = !a.settings.motion;
+            a.ui.set_motion(a.settings.motion);
+            glasslet_shell::shown::set_animations(a.settings.motion);
+        }
+        "linger" => a.settings.no_linger = !a.settings.no_linger,
+        "newpos" => a.settings.new_bottom = next(i32::from(a.settings.new_bottom), 2) == 1,
+        "remind" => {
+            let cur = to_int::<i32>(
+                REMINDS
+                    .iter()
+                    .position(|r| *r == a.settings.remind)
+                    .unwrap_or(0),
+            );
+            a.settings.remind = REMINDS[to_int::<usize>(next(cur, 4).clamp(0, 3))].into();
+        }
+        "week" => {
+            let cur = i32::from(a.shared.week_start == 0);
+            a.shared.week_start = if next(cur, 2) == 1 { 0 } else { 6 };
+            let _ = a.shared.save(&a.config_root);
+        }
+        "h24" => {
+            let cur = i32::from(!a.shared.h24);
+            a.shared.h24 = next(cur, 2) == 0;
+            let _ = a.shared.save(&a.config_root);
+        }
+        "datestyle" => {
+            let cur = i32::from(a.shared.date_style == "ymd");
+            a.shared.date_style = if next(cur, 2) == 1 { "ymd" } else { "md" }.into();
+            let _ = a.shared.save(&a.config_root);
+        }
+        _ => return false,
+    }
+    a.save_settings();
+    true
 }
 
 /// The suite's About page (`glasslet_shell::about`).
@@ -526,14 +537,14 @@ pub fn trash_act(app: &Shared, act: &str, id: &str) {
             match r {
                 Ok(()) => {
                     let mut a = app.borrow_mut();
-                    let s = crate::Step {
+                    let s = crate::ops::Step {
                         undo: vec![match id.strip_prefix("list:") {
-                            Some(l) => crate::Op::ListRemove(l.into()),
-                            None => crate::Op::Delete(id.into()),
+                            Some(l) => crate::ops::Op::ListRemove(l.into()),
+                            None => crate::ops::Op::Delete(id.into()),
                         }],
                         redo: vec![match id.strip_prefix("list:") {
-                            Some(l) => crate::Op::ListRestore(l.into()),
-                            None => crate::Op::Restore(id.into()),
+                            Some(l) => crate::ops::Op::ListRestore(l.into()),
+                            None => crate::ops::Op::Restore(id.into()),
                         }],
                     };
                     a.push_step(s);

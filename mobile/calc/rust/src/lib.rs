@@ -1,11 +1,10 @@
 //! Glasslet Calc for Android: the desktop app (crates/glasslet-calc) with
 //! its platform.rs Android side.
 #[path = "../../../../crates/glasslet-calc/src/main.rs"]
-#[allow(dead_code)]
 mod calc;
 
 #[unsafe(no_mangle)]
-fn android_main(app: slint::android::AndroidApp) {
+extern "Rust" fn android_main(app: slint::android::AndroidApp) {
     glasslet_mobile_shell::init(&app);
     // logcat and the log file (glasslet_shell::logfile), once init has set the folders.
     let cat = android_logger::AndroidLogger::new(

@@ -1,7 +1,8 @@
 //! `glasslet-cli memo …`: Memo's sync (MEMO-SYNC-DESIGN §9), boards, and
 //! the memos themselves (`memo_notes`).
 
-use std::path::PathBuf;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use glasslet_memo_sync::service::{self, Paths};
@@ -120,7 +121,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             "--data-dir does not apply to memo sync (it syncs Memo's own folder)",
         )),
         Some("sync") => sync(&args[1..], opts),
-        Some("board") => board(&args[1..], opts, root()?),
+        Some("board") => board(&args[1..], opts, &root()?),
         Some("hide") => hide(&args[1..], opts),
         None | Some("-h" | "--help" | "help") => {
             println!("{}", crate::memo_notes::HELP);
@@ -157,7 +158,7 @@ fn hide(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
 /// `memo board …`: list boards, delete one (to the trash, as the app does:
 /// the app takes the change in, and the next Drive sync deletes it on
 /// other PCs). A board with memos asks for `--yes` (exit 3 without it).
-fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
+fn board(args: &[String], opts: &GlobalOpts, root: &Path) -> CliResult<()> {
     let mut rest = args.to_vec();
     let sub = if rest.is_empty() {
         "list".to_string()
@@ -171,7 +172,7 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
         }
         "list" | "ls" => {
             no_more(&rest)?;
-            let store = glasslet_memo_core::Store::open(&root)
+            let store = glasslet_memo_core::Store::open(root)
                 .map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
             let rows: Vec<(String, usize, usize)> = store
                 .boards
@@ -195,11 +196,11 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
             Ok(())
         }
         "new" | "add" => {
-            let mut c = crate::memo_notes::Ctx::open(opts, &root)?;
+            let mut c = crate::memo_notes::Ctx::open(opts, root)?;
             crate::memo_notes::board_new(&mut c, &rest)
         }
         "rename" => {
-            let mut c = crate::memo_notes::Ctx::open(opts, &root)?;
+            let mut c = crate::memo_notes::Ctx::open(opts, root)?;
             crate::memo_notes::board_rename(&mut c, &rest)
         }
         "delete" | "rm" | "remove" => {
@@ -216,7 +217,7 @@ fn board(args: &[String], opts: &GlobalOpts, root: PathBuf) -> CliResult<()> {
                 .join("/")
                 .trim_matches('/')
                 .to_string();
-            let mut store = glasslet_memo_core::Store::open(&root)
+            let mut store = glasslet_memo_core::Store::open(root)
                 .map_err(|e| CliError::err(format!("{}: {e}", root.display())))?;
             if folder.is_empty() || !store.boards.contains(&folder) {
                 return Err(CliError::err(format!(
@@ -259,6 +260,131 @@ fn report_json(r: &glasslet_memo_sync::Report) -> Value {
     json!({"up": r.up, "down": r.down, "moved": r.moved, "conflicts": r.conflicts, "trashed": r.trashed, "deleted_on_drive": r.tombstoned, "frozen": r.frozen, "blocked": r.blocked, "signed_out": r.auth, "errors": r.errors})
 }
 
+/// `memo sync now`.
+fn sync_now(p: &Paths, allow: bool, opts: &GlobalOpts) -> CliResult<()> {
+    let root = data_root(p);
+    let r = service::sync_now(p, &root, allow).map_err(CliError::err)?;
+    let mut plain = format!(
+        "↑{} ↓{} moved {} · to trash {} · deleted on Drive {}",
+        r.up, r.down, r.moved, r.trashed, r.tombstoned
+    );
+    for c in &r.conflicts {
+        let _ = write!(plain, "\nconflict copy: {c}");
+    }
+    for f in &r.frozen {
+        let _ = write!(plain, "\nleft alone: {f}");
+    }
+    print_out(
+        opts,
+        &json!({"v": 1, "root": root, "report": report_json(&r)}),
+        &plain,
+    );
+    if let Some(b) = &r.blocked {
+        let hint = if r.can_allow {
+            " (run again with --allow-deletes to go on)"
+        } else {
+            ""
+        };
+        return Err(CliError {
+            code: 3,
+            message: format!("stopped: {b}{hint}"),
+        });
+    }
+    if r.auth {
+        return Err(CliError::err(
+            "Google sign-in no longer works; run `glasslet-cli memo sync google` again",
+        ));
+    }
+    if !r.errors.is_empty() {
+        return Err(CliError::err(r.errors.join("; ")));
+    }
+    Ok(())
+}
+
+/// `memo sync status`.
+fn sync_status(p: &Paths, opts: &GlobalOpts) {
+    let s = service::status(p);
+    let root = data_root(p);
+    let when = if s.last_ok > 0 {
+        glasslet_shell::time::datetime(s.last_ok)
+    } else {
+        "never".into()
+    };
+    let mut plain = format!(
+        "data folder: {}\nGoogle Drive: {}{}\nlast sync: {when}\nmemos tracked: {}{}",
+        root.display(),
+        if s.google { "on" } else { "off" },
+        if s.email.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", s.email)
+        },
+        s.tracked,
+        if s.last_error.is_empty() {
+            String::new()
+        } else {
+            format!("\nlast error: {}", s.last_error)
+        }
+    );
+    let paused =
+        glasslet_shell::sync_pause::until(&p.suite().state_root, glasslet_shell::time::now_ms());
+    if let Some(end) = paused {
+        let _ = write!(
+            plain,
+            "\nautomatic sync paused until {}",
+            glasslet_shell::time::datetime(end)
+        );
+    }
+    print_out(
+        opts,
+        &json!({"v": 1, "root": root, "google": s.google, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "tracked": s.tracked, "paused_until_ms": paused}),
+        &plain,
+    );
+}
+
+/// `memo sync folder PATH|default`: the data folder moves to `to`.
+fn sync_folder(p: &Paths, to: &str, opts: &GlobalOpts) -> CliResult<()> {
+    if std::env::var_os("GLASSLET_MEMO_DIR").is_some() {
+        return Err(CliError::err(
+            "GLASSLET_MEMO_DIR is set; it decides the data folder",
+        ));
+    }
+    let from = data_root(p);
+    // "default": back to the usual folder; what is left there from
+    // before goes aside first (as the app's "Back to the default folder…").
+    let back = to == "default";
+    let to = if back {
+        glasslet_memo_core::default_root()
+    } else {
+        std::path::absolute(PathBuf::from(to)).map_err(|e| CliError::err(e.to_string()))?
+    };
+    let aside = if back && to != from {
+        service::set_aside(&to, &from).map_err(CliError::err)?
+    } else {
+        None
+    };
+    if let Some(a) = &aside {
+        eprintln!("what was left in {} is now {}", to.display(), a.display());
+    }
+    let m = service::move_folder(p, &from, &to).map_err(CliError::err)?;
+    let mut plain = format!(
+        "data folder is now {} ({} copied, {} already there). The old folder {} is unchanged; restart Memo.",
+        to.display(),
+        m.copied,
+        m.same,
+        from.display()
+    );
+    for r in &m.renamed {
+        let _ = write!(plain, "\nname taken there, copied as: {r}");
+    }
+    print_out(
+        opts,
+        &json!({"v": 1, "from": from, "to": to, "copied": m.copied, "same": m.same, "renamed": m.renamed, "skipped": m.skipped}),
+        &plain,
+    );
+    Ok(())
+}
+
 fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let p = paths(opts)?;
     let mut rest = args.to_vec();
@@ -273,84 +399,11 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "now" => {
             let allow = take_flag(&mut rest, "--allow-deletes");
             no_more(&rest)?;
-            let root = data_root(&p);
-            let r = service::sync_now(&p, &root, allow).map_err(CliError::err)?;
-            let mut plain = format!(
-                "↑{} ↓{} moved {} · to trash {} · deleted on Drive {}",
-                r.up, r.down, r.moved, r.trashed, r.tombstoned
-            );
-            for c in &r.conflicts {
-                plain.push_str(&format!("\nconflict copy: {c}"));
-            }
-            for f in &r.frozen {
-                plain.push_str(&format!("\nleft alone: {f}"));
-            }
-            print_out(
-                opts,
-                &json!({"v": 1, "root": root, "report": report_json(&r)}),
-                &plain,
-            );
-            if let Some(b) = &r.blocked {
-                let hint = if r.can_allow {
-                    " (run again with --allow-deletes to go on)"
-                } else {
-                    ""
-                };
-                return Err(CliError {
-                    code: 3,
-                    message: format!("stopped: {b}{hint}"),
-                });
-            }
-            if r.auth {
-                return Err(CliError::err(
-                    "Google sign-in no longer works; run `glasslet-cli memo sync google` again",
-                ));
-            }
-            if !r.errors.is_empty() {
-                return Err(CliError::err(r.errors.join("; ")));
-            }
+            sync_now(&p, allow, opts)?;
         }
         "status" => {
             no_more(&rest)?;
-            let s = service::status(&p);
-            let root = data_root(&p);
-            let when = if s.last_ok > 0 {
-                glasslet_shell::time::datetime(s.last_ok)
-            } else {
-                "never".into()
-            };
-            let plain = format!(
-                "data folder: {}\nGoogle Drive: {}{}\nlast sync: {when}\nmemos tracked: {}{}",
-                root.display(),
-                if s.google { "on" } else { "off" },
-                if s.email.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({})", s.email)
-                },
-                s.tracked,
-                if s.last_error.is_empty() {
-                    String::new()
-                } else {
-                    format!("\nlast error: {}", s.last_error)
-                }
-            );
-            let paused = glasslet_shell::sync_pause::until(
-                &p.suite().state_root,
-                glasslet_shell::time::now_ms(),
-            );
-            let mut plain = plain;
-            if let Some(end) = paused {
-                plain.push_str(&format!(
-                    "\nautomatic sync paused until {}",
-                    glasslet_shell::time::datetime(end)
-                ));
-            }
-            print_out(
-                opts,
-                &json!({"v": 1, "root": root, "google": s.google, "email": s.email, "signed_in": s.signed_in, "client_file": s.has_client, "last_ok": s.last_ok, "last_error": s.last_error, "tracked": s.tracked, "paused_until_ms": paused}),
-                &plain,
-            );
+            sync_status(&p, opts);
         }
         "google" => {
             let client = take_opt(&mut rest, "--client")?;
@@ -383,47 +436,9 @@ fn sync(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "folder" => {
             let to = rest
                 .first()
-                .cloned()
                 .ok_or_else(|| CliError::usage("memo sync folder PATH"))?;
             no_more(&rest[1..])?;
-            if std::env::var_os("GLASSLET_MEMO_DIR").is_some() {
-                return Err(CliError::err(
-                    "GLASSLET_MEMO_DIR is set; it decides the data folder",
-                ));
-            }
-            let from = data_root(&p);
-            // "default": back to the usual folder; what is left there from
-            // before goes aside first (as the app's "Back to the default folder…").
-            let back = to == "default";
-            let to = if back {
-                glasslet_memo_core::default_root()
-            } else {
-                std::path::absolute(PathBuf::from(&to)).map_err(|e| CliError::err(e.to_string()))?
-            };
-            let aside = if back && to != from {
-                service::set_aside(&to, &from).map_err(CliError::err)?
-            } else {
-                None
-            };
-            if let Some(a) = &aside {
-                eprintln!("what was left in {} is now {}", to.display(), a.display());
-            }
-            let m = service::move_folder(&p, &from, &to).map_err(CliError::err)?;
-            let mut plain = format!(
-                "data folder is now {} ({} copied, {} already there). The old folder {} is unchanged; restart Memo.",
-                to.display(),
-                m.copied,
-                m.same,
-                from.display()
-            );
-            for r in &m.renamed {
-                plain.push_str(&format!("\nname taken there, copied as: {r}"));
-            }
-            print_out(
-                opts,
-                &json!({"v": 1, "from": from, "to": to, "copied": m.copied, "same": m.same, "renamed": m.renamed, "skipped": m.skipped}),
-                &plain,
-            );
+            sync_folder(&p, to, opts)?;
         }
         _ => unreachable!(),
     }

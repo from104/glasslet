@@ -8,6 +8,7 @@
 //! notice and its action button are written down by Java, even while the
 //! app is dead; the app reads them with [`take_events`] at its start and on
 //! a timer, and acts (open the item, mark it done).
+use glasslet_num::to_int;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -42,7 +43,7 @@ pub struct Event {
     pub payload: String,
 }
 
-/// The most a group keeps scheduled (AlarmManager allows 500 an app).
+/// The most a group keeps scheduled (`AlarmManager` allows 500 an app).
 pub const MAX: usize = 64;
 
 /// How long a due reminder stays in the list callers hand over: an alarm
@@ -55,7 +56,9 @@ static LAST: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 /// again: after the app was away (the exact-alarm permission may have
 /// changed in the system settings) and when `android_main` ends.
 pub fn forget() {
-    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
 fn digest(channel: &str, list: &[Reminder], action: Option<&Action>) -> u64 {
@@ -82,15 +85,17 @@ pub fn schedule(
     action: Option<&Action>,
 ) -> bool {
     let list = &list[..list.len().min(MAX)];
-    let d = digest(channel_name, list, action);
+    let sum = digest(channel_name, list, action);
     {
-        let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-        if last.as_ref().and_then(|m| m.get(group)) == Some(&d) {
+        let sent = LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sent.as_ref().and_then(|m| m.get(group)) == Some(&sum) {
             return true;
         }
     }
     let ok = crate::java::with_env(|env, act, class| {
-        let n = list.len() as i32;
+        let n = to_int::<i32>(list.len());
         let ids = str_array(env, list.iter().map(|r| r.id.as_str()))?;
         let titles = str_array(env, list.iter().map(|r| r.title.as_str()))?;
         let bodies = str_array(env, list.iter().map(|r| r.body.as_str()))?;
@@ -100,8 +105,8 @@ pub fn schedule(
         env.set_long_array_region(&at, 0, &ms)?;
         let g = env.new_string(group)?;
         let ch = env.new_string(channel_name)?;
-        let aid = env.new_string(action.map(|a| a.id.as_str()).unwrap_or(""))?;
-        let alabel = env.new_string(action.map(|a| a.label.as_str()).unwrap_or(""))?;
+        let aid = env.new_string(action.map_or("", |a| a.id.as_str()))?;
+        let alabel = env.new_string(action.map_or("", |a| a.label.as_str()))?;
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
         env.call_static_method(
             class,
@@ -123,9 +128,9 @@ pub fn schedule(
             ASKED.call_once(crate::java::ask_notifications);
         }
         LAST.lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_or_insert_with(HashMap::new)
-            .insert(group.to_string(), d);
+            .insert(group.to_string(), sum);
     }
     ok
 }
@@ -134,10 +139,10 @@ fn str_array<'l, 's>(
     env: &mut jni::JNIEnv<'l>,
     v: impl ExactSizeIterator<Item = &'s str>,
 ) -> jni::errors::Result<jni::objects::JObjectArray<'l>> {
-    let arr = env.new_object_array(v.len() as i32, "java/lang/String", JObject::null())?;
+    let arr = env.new_object_array(to_int(v.len()), "java/lang/String", JObject::null())?;
     for (i, x) in v.enumerate() {
         let s = env.new_string(x)?;
-        env.set_object_array_element(&arr, i as i32, &s)?;
+        env.set_object_array_element(&arr, to_int(i), &s)?;
         env.delete_local_ref(s)?;
     }
     Ok(arr)
@@ -146,6 +151,7 @@ fn str_array<'l, 's>(
 /// Taps and actions on `group`'s notices since the last call, oldest first.
 /// Java hands them over under the lock its writer holds
 /// (`Reminders.takeEvents`), so a tap written meanwhile is not lost.
+#[must_use]
 pub fn take_events(group: &str) -> Vec<Event> {
     let text = crate::java::with_env(|env, act, class| {
         let g = env.new_string(group)?;

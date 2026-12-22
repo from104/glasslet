@@ -6,6 +6,7 @@
 name = "glasslet-clock-mobile"
 version = "0.4.5"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT"
 publish = false
 
@@ -17,6 +18,7 @@ path = "../../../crates/glasslet-clock/src/main.rs"
 crate-type = ["cdylib"]
 
 [dependencies]
+glasslet-num = { path = "../../../crates/glasslet-num" }
 glasslet-clock-core = { path = "../../../crates/glasslet-clock-core" }
 glasslet-day-core = { path = "../../../crates/glasslet-day-core" }
 glasslet-memo-core = { path = "../../../crates/glasslet-memo-core" }

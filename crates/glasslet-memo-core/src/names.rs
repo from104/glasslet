@@ -1,6 +1,5 @@
 //! File names from memo titles (MEMO-DESIGN §4).
 
-use glasslet_num::to_int;
 /// The title of a memo: its first line with text, without md heading marks,
 /// list marks or a checkbox.
 pub fn title_of(text: &str) -> String {
@@ -45,7 +44,7 @@ pub fn new_id(now_ms: i64, salt: u64) -> String {
     let digits: String = t.chars().filter(char::is_ascii_digit).collect();
     let stamp = format!("{}-{}", &digits[..8], &digits[8..14]);
     let mut x = salt
-        ^ to_int::<u64>(now_ms).rotate_left(17)
+        ^ now_ms.cast_unsigned().rotate_left(17)
         ^ u64::from(std::process::id()).rotate_left(41);
     let mut tail = String::new();
     for _ in 0..4 {

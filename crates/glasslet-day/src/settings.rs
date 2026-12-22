@@ -13,6 +13,13 @@ use serde_json::{Value, json};
 pub const HOUR_MIN: i64 = 32;
 pub const HOUR_MAX: i64 = 120;
 
+/// What is drawn beside the events ("holidays" and "todos" in the file).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Show {
+    pub holidays: bool,
+    pub todos: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub lang: String,
@@ -26,8 +33,7 @@ pub struct Settings {
     pub hidden: Vec<String>,
     /// 0 off, 1 the 1st and 15th, 2 every day.
     pub lunar: i32,
-    pub holidays: bool,
-    pub todos: bool,
+    pub show: Show,
     /// Length of a new timed event, minutes.
     pub minutes: i64,
     /// The time grid's hour height, px (`-` `=`, GCAL-PARITY C.1).
@@ -58,8 +64,10 @@ impl Default for Settings {
             .into(),
             hidden: Vec::new(),
             lunar: 1,
-            holidays: true,
-            todos: true,
+            show: Show {
+                holidays: true,
+                todos: true,
+            },
             minutes: 60,
             hour_h: 48,
             remind: String::new(),
@@ -94,10 +102,9 @@ impl Settings {
                 .and_then(Value::as_f64)
                 .map_or(d.alpha, |a| to_f32(a).clamp(0.5, 1.0)),
             on_top: b("onTop", false),
-            view: if s("view", &d.view) == "list" {
-                "list".into()
-            } else {
-                "month".into()
+            view: match s("view", &d.view) {
+                v if v == "list" || crate::view::is_grid(&v) => v,
+                _ => "month".into(),
             },
             hidden: o
                 .get("hidden")
@@ -113,8 +120,10 @@ impl Settings {
                 .get("lunar")
                 .and_then(Value::as_i64)
                 .map_or(d.lunar, |v| v.clamp(0, 2) as i32),
-            holidays: b("holidays", true),
-            todos: b("todos", true),
+            show: Show {
+                holidays: b("holidays", true),
+                todos: b("todos", true),
+            },
             minutes: o
                 .get("minutes")
                 .and_then(Value::as_i64)
@@ -139,7 +148,7 @@ impl Settings {
         let mut o = self.extra.clone();
         let v = json!({
             "v": 1, "lang": self.lang, "motion": self.motion, "tint": self.tint, "alpha": self.alpha, "onTop": self.on_top,
-            "view": self.view, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.holidays, "todos": self.todos,
+            "view": self.view, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.show.holidays, "todos": self.show.todos,
             "minutes": self.minutes, "hourH": self.hour_h, "remind": self.remind, "data_dir": self.data_dir,
         });
         if let Value::Object(m) = v {
@@ -156,15 +165,9 @@ impl Settings {
             .map(|t| Settings::parse(&t))
             .unwrap_or_default()
     }
-
-    pub fn save(&self, dir: &Path) {
-        let _ = std::fs::create_dir_all(dir);
-        let _ = glasslet_shell::paths::write_atomic(&dir.join("settings.json"), &self.to_text());
-    }
 }
 
-/// Window place and size (this PC only).
-/// A window's size and place.
+/// A window's size and place (this PC only).
 pub type Place = (Option<(u32, u32)>, Option<(i32, i32)>);
 
 pub fn load_window(state: &Path) -> Place {
@@ -238,5 +241,17 @@ mod tests {
         let back = Settings::parse(&s.to_text());
         assert_eq!(back, s);
         assert_eq!(Settings::parse("nope"), Settings::default());
+    }
+
+    #[test]
+    fn every_view_comes_back() {
+        for v in ["month", "week", "4day", "day", "list"] {
+            let s = Settings {
+                view: v.into(),
+                ..Settings::default()
+            };
+            assert_eq!(Settings::parse(&s.to_text()).view, v);
+        }
+        assert_eq!(Settings::parse(r#"{"view":"year"}"#).view, "month");
     }
 }

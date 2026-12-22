@@ -1,6 +1,7 @@
 //! Calls into `io.github.from104.glasslet.Helper` (mobile/shared/android),
 //! which each app's Gradle build compiles in. Loaded through the activity's
 //! class loader: `FindClass` on a native thread sees only system classes.
+use glasslet_num::to_int;
 use jni::JavaVM;
 use jni::objects::{JObject, JString, JValue};
 
@@ -10,14 +11,14 @@ pub(crate) fn with_env<R>(
     f: impl FnOnce(&mut jni::JNIEnv, &JObject, &JObject) -> jni::errors::Result<R>,
 ) -> Option<R> {
     let app = crate::app()?;
-    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as _) }.ok()?;
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
-    let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as _) };
+    // Borrowed from android-activity; a JObject does not free its reference.
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
     // A frame frees the call's local references: this thread never returns
     // to Java, so they would pile up (the theme check runs every second).
     if env.push_local_frame(32).is_err() {
         let _ = env.exception_clear();
-        std::mem::forget(activity);
         return None;
     }
     let out = (|| {
@@ -44,8 +45,6 @@ pub(crate) fn with_env<R>(
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
-    // The activity reference is borrowed from android-activity: do not free it.
-    std::mem::forget(activity);
     // SAFETY: the frame pushed above; nothing made in it is used after this.
     let _ = unsafe { env.pop_local_frame(&JObject::null()) };
     match out {
@@ -58,6 +57,7 @@ pub(crate) fn with_env<R>(
 }
 
 /// Puts text on the clipboard.
+#[must_use]
 pub fn set_clipboard(text: &str) -> bool {
     with_env(|env, act, class| {
         let s = env.new_string(text)?;
@@ -74,6 +74,7 @@ pub fn set_clipboard(text: &str) -> bool {
 }
 
 /// The clipboard's text, if any (only while the app has focus).
+#[must_use]
 pub fn clipboard() -> Option<String> {
     with_env(|env, act, class| {
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
@@ -129,6 +130,7 @@ pub fn open_url(url: &str) {
 
 /// The system share sheet with `text` (and a file name for apps that save it).
 /// False when it could not be offered (too big for an intent, no activity).
+#[must_use]
 pub fn share_text(name: &str, text: &str) -> bool {
     with_env(|env, act, class| {
         let n = env.new_string(name)?;
@@ -147,6 +149,7 @@ pub fn share_text(name: &str, text: &str) -> bool {
 
 /// The system share sheet with `text` as the file `file` (a .md name).
 /// False when it could not be offered.
+#[must_use]
 pub fn share_file(name: &str, file: &str, text: &str) -> bool {
     with_env(|env, act, class| {
         let n = env.new_string(name)?;
@@ -169,7 +172,7 @@ pub fn share_file(name: &str, file: &str, text: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// QCalc: portrait on phones; tablets turn freely.
+/// `QCalc`: portrait on phones; tablets turn freely.
 pub fn portrait_on_phones() {
     with_env(|env, act, class| {
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
@@ -184,6 +187,7 @@ pub fn portrait_on_phones() {
 }
 
 /// The phone is in its dark theme now.
+#[must_use]
 pub fn is_night() -> Option<bool> {
     with_env(|env, act, class| {
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
@@ -264,21 +268,21 @@ pub fn ask_notifications() {
     act_only("askNotifications");
 }
 
-/// Hand the next fire times (Unix ms) and titles to AlarmManager, so they
+/// Hand the next fire times (Unix ms) and titles to `AlarmManager`, so they
 /// ring while the app is closed. Replaces the list given before.
 pub fn schedule_alarms(list: &[(i64, String)]) {
     with_env(|env, act, class| {
-        let at = env.new_long_array(list.len() as i32)?;
+        let at = env.new_long_array(to_int(list.len()))?;
         let ms: Vec<i64> = list.iter().map(|(t, _)| *t).collect();
         env.set_long_array_region(&at, 0, &ms)?;
         let titles = env.new_object_array(
-            list.len() as i32,
+            to_int(list.len()),
             "java/lang/String",
             jni::objects::JObject::null(),
         )?;
         for (i, (_, t)) in list.iter().enumerate() {
             let s = env.new_string(t)?;
-            env.set_object_array_element(&titles, i as i32, &s)?;
+            env.set_object_array_element(&titles, to_int(i), &s)?;
             env.delete_local_ref(s)?;
         }
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
@@ -298,19 +302,31 @@ pub fn schedule_alarms(list: &[(i64, String)]) {
 
 /// The phone's font size setting (Settings > Display > Font size), 1.0 at
 /// the default.
+#[must_use]
 pub fn font_scale() -> Option<f32> {
     with_env(|env, act, _| {
         let res = env
-            .call_method(act, "getResources", "()Landroid/content/res/Resources;", &[])?
+            .call_method(
+                act,
+                "getResources",
+                "()Landroid/content/res/Resources;",
+                &[],
+            )?
             .l()?;
         let conf = env
-            .call_method(&res, "getConfiguration", "()Landroid/content/res/Configuration;", &[])?
+            .call_method(
+                &res,
+                "getConfiguration",
+                "()Landroid/content/res/Configuration;",
+                &[],
+            )?
             .l()?;
         env.get_field(&conf, "fontScale", "F")?.f()
     })
 }
 
 /// Screen-offs since the first call (Memo's lock closes on them).
+#[must_use]
 pub fn screen_offs() -> Option<i32> {
     with_env(|env, act, class| {
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);
@@ -327,6 +343,7 @@ pub fn screen_offs() -> Option<i32> {
 /// Memo's lock by the phone's own lock (Helper.bio, LockBio.java):
 /// `cmd` "available", "stored", "forget", "open", "take". None: the call
 /// failed (nothing was started).
+#[must_use]
 pub fn bio(cmd: &str, arg: &str) -> Option<String> {
     with_env(|env, act, class| {
         let c = env.new_string(cmd)?;
@@ -350,6 +367,7 @@ pub fn bio(cmd: &str, arg: &str) -> Option<String> {
 
 /// Keep `keys` behind the phone's lock (its prompt follows; the answer
 /// through `bio("take")`). The Java copy is wiped there. False: not started.
+#[must_use]
 pub fn bio_save(keys: &[u8], title: &str) -> bool {
     with_env(|env, act, class| {
         let k = env.byte_array_from_slice(keys)?;
@@ -368,6 +386,7 @@ pub fn bio_save(keys: &[u8], title: &str) -> bool {
 
 /// The keys the phone's lock opened ("ok"), taken once; the Java copy is
 /// wiped here.
+#[must_use]
 pub fn bio_keys() -> Option<zeroize::Zeroizing<Vec<u8>>> {
     with_env(|env, act, class| {
         let class = jni::objects::JClass::from(env.new_local_ref(class)?);

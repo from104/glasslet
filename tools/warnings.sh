@@ -15,7 +15,7 @@ for app in calc memo day todo clock cli; do
   run cargo check -p "glasslet-$app" --all-targets
 done
 case " $* " in *" --no-windows "*) ;; *)
-  run cargo check --workspace --all-targets --target x86_64-pc-windows-gnu ;;
+  run cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu ;;
 esac
 case " $* " in *" --no-mobile "*) ;; *)
   export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}
@@ -23,8 +23,8 @@ case " $* " in *" --no-mobile "*) ;; *)
   export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}
   export ANDROID_JAR=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}
   for d in mobile/*/rust; do
-    # spike0 is a throwaway; shared is a library the app workspaces build.
-    case $d in mobile/spike0/rust | mobile/shared/rust) continue ;; esac
+    # spike0 is a throwaway.
+    case $d in mobile/spike0/rust) continue ;; esac
     (cd "$d" && cargo ndk -t arm64-v8a -P 30 clippy --all-targets) >>"$log" 2>&1 || { echo "FAILED: $d" >&2; fail=1; }
   done ;;
 esac

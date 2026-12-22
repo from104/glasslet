@@ -2,7 +2,8 @@
 //! command line (DAY-DESIGN §20, DAY-TODO-CONTRACT §8, §10.6). It shares
 //! glasslet-day-core with the app; Day need not be running.
 
-use std::path::PathBuf;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
 use crate::cli::{CliError, CliResult, EXIT_USAGE, GlobalOpts, is_help, print_out, read_stdin_all};
 use glasslet_cal_core::Date;
@@ -72,6 +73,30 @@ struct Ctx<'a> {
     lang: &'static str,
     /// Glasslet Todo through its core (agenda, `day todo`).
     todo: TodoCore,
+}
+
+impl<'a> Ctx<'a> {
+    fn open(opts: &'a GlobalOpts, data_dir: Option<&Path>, strict: bool) -> CliResult<Self> {
+        let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir)
+            .ok_or_else(|| CliError::err("no home folder"))?;
+        let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") {
+            "ko"
+        } else {
+            "en"
+        };
+        let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref())
+            .ok_or_else(|| CliError::err("no home folder"))?
+            .join("day");
+        let todo = TodoCore::new(opts.config_dir.as_deref(), data_dir, lang);
+        Ok(Self {
+            opts,
+            config_day,
+            store: Store::load(roots),
+            strict,
+            lang,
+            todo,
+        })
+    }
 }
 
 fn now_ms() -> i64 {
@@ -144,25 +169,7 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         println!("{HELP}");
         return Ok(());
     }
-    let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref())
-        .ok_or_else(|| CliError::err("no home folder"))?;
-    let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") {
-        "ko"
-    } else {
-        "en"
-    };
-    let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref())
-        .ok_or_else(|| CliError::err("no home folder"))?
-        .join("day");
-    let todo_src = TodoCore::new(opts.config_dir.as_deref(), data_dir.as_deref(), lang);
-    let mut ctx = Ctx {
-        opts,
-        config_day,
-        store: Store::load(roots),
-        strict,
-        lang,
-        todo: todo_src,
-    };
+    let mut ctx = Ctx::open(opts, data_dir.as_deref(), strict)?;
     let rest = &args[1..];
     match args[0].as_str() {
         "ls" | "list" => ls(&ctx, rest),
@@ -185,13 +192,17 @@ pub fn run(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
         "sync" => sync(&mut ctx, rest),
         "doctor" => {
             no_more(rest)?;
-            doctor(&ctx)
+            doctor(&ctx);
+            Ok(())
         }
         other => Err(CliError::usage(format!(
             "unknown day command '{other}' (try `glasslet-cli day --help`)"
         ))),
     }
 }
+
+/// A line of the agenda: when (ms), its JSON and its text.
+type Row = (i64, Value, String);
 
 /// `glasslet-cli agenda`.
 pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
@@ -203,28 +214,10 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
     let data_dir = take_opt(&mut args, "--data-dir")?.map(PathBuf::from);
     let strict = take_flag(&mut args, "--strict");
     let holidays = take_flag(&mut args, "--holidays");
-    let roots = Roots::resolve_with(opts.config_dir.as_deref(), data_dir.as_deref())
-        .ok_or_else(|| CliError::err("no home folder"))?;
-    let lang = if std::env::var("LANG").unwrap_or_default().starts_with("ko") {
-        "ko"
-    } else {
-        "en"
-    };
-    let config_day = glasslet_shell::paths::config_root_or(opts.config_dir.as_deref())
-        .ok_or_else(|| CliError::err("no home folder"))?
-        .join("day");
-    let todo_src = TodoCore::new(opts.config_dir.as_deref(), data_dir.as_deref(), lang);
-    let ctx = Ctx {
-        opts,
-        config_day,
-        store: Store::load(roots),
-        strict,
-        lang,
-        todo: todo_src,
-    };
+    let ctx = Ctx::open(opts, data_dir.as_deref(), strict)?;
     let (from, to) = period(&ctx, &mut args)?;
     no_more(&args)?;
-    let mut rows: Vec<(i64, Value, String)> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     for (o, cal) in ctx.store.occurrences(from, to, &[]) {
         rows.push((
             o.start_ms,
@@ -232,11 +225,32 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             occ_line(&ctx, &o, &cal),
         ));
     }
-    let (fd, td) = (
-        from_ms(from, &Zone::Floating).date,
-        from_ms(to - 1, &Zone::Floating).date,
+    let first = from_ms(from, &Zone::Floating).date;
+    let last = from_ms(to - 1, &Zone::Floating).date;
+    todo_rows(&ctx, first, last, &mut rows);
+    if holidays {
+        holiday_rows(&ctx, first, last, &mut rows);
+    }
+    rows.sort_by_key(|r| r.0);
+    let plain = if rows.is_empty() {
+        "nothing in this period".to_string()
+    } else {
+        rows.iter()
+            .map(|r| r.2.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    print_out(
+        opts,
+        &json!({"v": 1, "items": rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>()}),
+        &plain,
     );
-    for t in ctx.todo.due_between(fd, td) {
+    Ok(())
+}
+
+/// Todo tasks due from `first` to `last`.
+fn todo_rows(ctx: &Ctx, first: Date, last: Date, rows: &mut Vec<Row>) {
+    for t in ctx.todo.due_between(first, last) {
         let at = Moment::At(Wall::new(
             t.due,
             t.time.map_or(0, |x| x.0),
@@ -262,44 +276,31 @@ pub fn agenda(args: &[String], opts: &GlobalOpts) -> CliResult<()> {
             ),
         ));
     }
-    if holidays {
-        let data = glasslet_shell::paths::data_root().unwrap_or_default();
-        let h = std::fs::read_to_string(data.join("clock/holidays.json"))
-            .ok()
-            .and_then(|t| Holidays::with_overrides(&t).ok())
-            .unwrap_or_else(Holidays::builtin);
-        let mut d = fd;
-        while d <= td {
-            for x in h.in_year(d.y).into_iter().filter(|x| x.date == d) {
-                let name = if ctx.lang == "ko" {
-                    x.name_ko.clone()
-                } else {
-                    x.name_en.clone()
-                };
-                rows.push((
-                    glasslet_day_core::time::day_ms(d),
-                    json!({"kind": "holiday", "date": d.to_string(), "title": name}),
-                    format!("{d}  ★ {name}"),
-                ));
-            }
-            d = d.add_days(1);
+}
+
+/// Holidays from `first` to `last`.
+fn holiday_rows(ctx: &Ctx, first: Date, last: Date, rows: &mut Vec<Row>) {
+    let data = glasslet_shell::paths::data_root().unwrap_or_default();
+    let h = std::fs::read_to_string(data.join("clock/holidays.json"))
+        .ok()
+        .and_then(|t| Holidays::with_overrides(&t).ok())
+        .unwrap_or_else(Holidays::builtin);
+    let mut d = first;
+    while d <= last {
+        for x in h.in_year(d.y).into_iter().filter(|x| x.date == d) {
+            let name = if ctx.lang == "ko" {
+                x.name_ko.clone()
+            } else {
+                x.name_en.clone()
+            };
+            rows.push((
+                glasslet_day_core::time::day_ms(d),
+                json!({"kind": "holiday", "date": d.to_string(), "title": name}),
+                format!("{d}  ★ {name}"),
+            ));
         }
+        d = d.add_days(1);
     }
-    rows.sort_by_key(|r| r.0);
-    let plain = if rows.is_empty() {
-        "nothing in this period".to_string()
-    } else {
-        rows.iter()
-            .map(|r| r.2.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    print_out(
-        opts,
-        &json!({"v": 1, "items": rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>()}),
-        &plain,
-    );
-    Ok(())
 }
 
 // ---------------------------------------------------------------- dates
@@ -340,43 +341,41 @@ fn fmt_dt(d: Date, t: Option<(u8, u8)>) -> String {
 }
 
 /// `--today|--week|--month|--from --to` → [from, to) in ms (default: 7 days).
-fn period(ctx: &Ctx, a: &mut Vec<String>) -> CliResult<(i64, i64)> {
+fn period(ctx: &Ctx, args: &mut Vec<String>) -> CliResult<(i64, i64)> {
     let today = civil_now().date;
     let day = glasslet_day_core::time::day_ms;
-    if take_flag(a, "--today") {
+    if take_flag(args, "--today") {
         return Ok((day(today), day(today.add_days(1))));
     }
-    if take_flag(a, "--month") {
+    if take_flag(args, "--month") {
         return Ok((day(today), day(today.add_months(1))));
     }
-    let week = take_flag(a, "--week");
-    let from = take_opt(a, "--from")?;
-    let to = take_opt(a, "--to")?;
+    let week = take_flag(args, "--week");
+    let from = take_opt(args, "--from")?;
+    let to = take_opt(args, "--to")?;
     if week || (from.is_none() && to.is_none()) {
         return Ok((day(today), day(today.add_days(7))));
     }
-    let f = match &from {
+    let start = match &from {
         Some(s) => {
-            let (d, t) = when_arg(ctx, s)?;
-            Moment::At(Wall::new(d, t.map_or(0, |x| x.0), t.map_or(0, |x| x.1))).ms(&Zone::Floating)
+            let (date, time) = when_arg(ctx, s)?;
+            let (h, m) = time.unwrap_or((0, 0));
+            Moment::At(Wall::new(date, h, m)).ms(&Zone::Floating)
         }
         None => day(today),
     };
-    let t = match &to {
-        Some(s) => {
-            let (d, t) = when_arg(ctx, s)?;
-            match t {
-                Some((h, m)) => Moment::At(Wall::new(d, h, m)).ms(&Zone::Floating),
-                // A day is included.
-                None => day(d.add_days(1)),
-            }
-        }
-        None => f + 7 * 86_400_000,
+    let end = match &to {
+        Some(s) => match when_arg(ctx, s)? {
+            (date, Some((h, m))) => Moment::At(Wall::new(date, h, m)).ms(&Zone::Floating),
+            // A day is included.
+            (date, None) => day(date.add_days(1)),
+        },
+        None => start + 7 * 86_400_000,
     };
-    if t <= f {
+    if end <= start {
         return Err(CliError::usage("--to is before --from"));
     }
-    Ok((f, t))
+    Ok((start, end))
 }
 
 // ---------------------------------------------------------------- output
@@ -426,12 +425,12 @@ fn occ_json(ctx: &Ctx, o: &Occurrence, cal: &str) -> Value {
 }
 
 fn occ_line(ctx: &Ctx, o: &Occurrence, cal: &str) -> String {
-    let (a, b) = o.days();
+    let (first, last) = o.days();
     let when = if o.all_day() {
-        if a == b {
-            format!("{a}  종일      ")
+        if first == last {
+            format!("{first}  종일      ")
         } else {
-            format!("{a}~{b}")
+            format!("{first}~{last}")
         }
     } else {
         let s = from_ms(o.start_ms, &Zone::Floating);
@@ -621,22 +620,216 @@ fn show(ctx: &Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-/// Reads the shared options of add/edit into a change.
-fn change_from(
-    ctx: &Ctx,
-    a: &mut Vec<String>,
-    base_start: Option<Moment>,
-    base_rule: Option<Rule>,
-) -> CliResult<Change> {
-    let mut ch = Change::default();
-    if let Some(t) = take_opt(a, "--title")? {
-        ch.title = Some(t);
+/// The repeat options of `day add` and `day edit`, as typed.
+struct RepeatArgs {
+    days: Option<String>,
+    every: Option<String>,
+    monthly: Option<String>,
+    yearly: Option<String>,
+    lunar: Option<String>,
+    leap: Option<String>,
+    rrule: Option<String>,
+    until: Option<String>,
+    count: Option<String>,
+    no_repeat: bool,
+}
+
+impl RepeatArgs {
+    fn take(args: &mut Vec<String>) -> CliResult<Self> {
+        let repeat = Self {
+            days: take_opt(args, "--days")?,
+            every: take_opt(args, "--every")?,
+            monthly: take_opt(args, "--monthly")?,
+            yearly: take_opt(args, "--yearly")?,
+            lunar: take_opt(args, "--lunar")?,
+            leap: take_opt(args, "--leap")?,
+            rrule: take_opt(args, "--rrule")?,
+            until: take_opt(args, "--until")?,
+            count: take_opt(args, "--count")?,
+            no_repeat: take_flag(args, "--no-repeat"),
+        };
+        let kinds = [
+            repeat.days.is_some() && repeat.every.is_none(),
+            repeat.every.is_some(),
+            repeat.monthly.is_some(),
+            repeat.yearly.is_some(),
+            repeat.lunar.is_some(),
+            repeat.rrule.is_some(),
+            repeat.no_repeat,
+        ]
+        .iter()
+        .filter(|x| **x)
+        .count();
+        if kinds > 1 {
+            return Err(CliError::usage(
+                "one repeat kind at a time (--days, --every, --monthly, --yearly, --lunar, --rrule, --no-repeat)",
+            ));
+        }
+        Ok(repeat)
     }
-    let at = take_opt(a, "--at")?;
-    let dur = take_opt(a, "--for")?;
-    let to = take_opt(a, "--to")?;
-    let all_day = take_flag(a, "--all-day");
-    if let Some(z) = take_opt(a, "--tz")? {
+
+    /// The rule asked for (at most one kind, see `take`), without its end.
+    fn kind(&self, start_day: Date) -> CliResult<Option<Rule>> {
+        let week_days = self
+            .days
+            .as_ref()
+            .map(|d| parse::days(d).ok_or_else(|| CliError::usage(format!("--days: {d}"))))
+            .transpose()?;
+        Ok(if let Some(e) = &self.every {
+            let (weeks, n) = parse::every(e)
+                .ok_or_else(|| CliError::usage(format!("--every 2w|3d, not {e}")))?;
+            let mut r = if weeks {
+                Rule::weekly(week_days.as_deref().unwrap_or(&[start_day.weekday()]))
+            } else {
+                Rule::daily()
+            };
+            r.interval = n;
+            Some(r)
+        } else if let Some(days) = &week_days {
+            Some(if days.len() == 7 {
+                Rule::daily()
+            } else {
+                Rule::weekly(days)
+            })
+        } else if let Some(m) = &self.monthly {
+            Some(monthly_rule(m)?)
+        } else if let Some(y) = &self.yearly {
+            Some(yearly_rule(y)?)
+        } else if let Some(r) = &self.rrule {
+            Some(Rule::parse(r).map_err(|e| CliError::usage(format!("--rrule: {e}")))?)
+        } else {
+            None
+        })
+    }
+
+    /// Puts the repeat into `ch`; `base` is the event's own rule (edit).
+    fn apply(
+        &self,
+        ctx: &Ctx,
+        start_day: Date,
+        base: Option<&Rule>,
+        ch: &mut Change,
+    ) -> CliResult<()> {
+        let mut rule = self.kind(start_day)?;
+        // --until/--count alone change the event's own rule (edit).
+        if rule.is_none() && (self.until.is_some() || self.count.is_some()) {
+            rule = base.cloned();
+            if rule.is_none() {
+                return Err(CliError::usage(
+                    "--until/--count need a repeat (--days, --every, --monthly, --yearly, --rrule)",
+                ));
+            }
+        }
+        if let Some(r) = rule.as_mut() {
+            if let Some(u) = &self.until {
+                r.until = Some(when_arg(ctx, u)?.0);
+                r.count = None;
+            }
+            if let Some(c) = &self.count {
+                r.count = Some(
+                    c.parse()
+                        .ok()
+                        .filter(|n| *n >= 1)
+                        .ok_or_else(|| CliError::usage("--count N (1 or more)"))?,
+                );
+                r.until = None;
+            }
+        }
+        if self.no_repeat {
+            ch.rule = Some(None);
+            ch.lunar = Some(None);
+        } else if let Some(r) = rule {
+            ch.rule = Some(Some(r));
+            ch.lunar = Some(None);
+        }
+        if let Some(l) = &self.lunar {
+            ch.lunar = Some(Some(lunar_rule(l, self.leap.as_deref())?));
+            ch.rule = Some(None);
+        }
+        Ok(())
+    }
+}
+
+/// `--monthly 15`, `last`, `"3rd tue"` or `"last fri"`.
+fn monthly_rule(m: &str) -> CliResult<Rule> {
+    let mut r = Rule::daily();
+    r.freq = Freq::Monthly;
+    let ml = m.trim().to_lowercase();
+    if ml == "last" {
+        r.by_month_day = vec![-1];
+    } else if let Ok(d) = ml.parse::<i8>() {
+        if !(1..=31).contains(&d) {
+            return Err(CliError::usage("--monthly 1..31, last, or \"3rd tue\""));
+        }
+        r.by_month_day = vec![d];
+    } else {
+        let mut it = ml.split_whitespace();
+        let (Some(n), Some(w)) = (it.next(), it.next()) else {
+            return Err(CliError::usage("--monthly 15|last|\"3rd tue\""));
+        };
+        let n: i8 = match n {
+            "last" | "마지막" => -1,
+            "1st" | "first" | "첫째" => 1,
+            "2nd" | "second" | "둘째" => 2,
+            "3rd" | "third" | "셋째" => 3,
+            "4th" | "fourth" | "넷째" => 4,
+            "5th" | "fifth" | "다섯째" => 5,
+            _ => return Err(CliError::usage(format!("--monthly: which week? {n}"))),
+        };
+        r.by_day = vec![(
+            n,
+            parse::weekday(w).ok_or_else(|| CliError::usage(format!("--monthly: weekday? {w}")))?,
+        )];
+    }
+    Ok(r)
+}
+
+/// `--yearly 03-15`.
+fn yearly_rule(y: &str) -> CliResult<Rule> {
+    let (m, d) = y
+        .split_once(['-', '.', '/'])
+        .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<i8>().ok()?)))
+        .filter(|(m, d)| (1..=12).contains(m) && (1..=31).contains(d))
+        .ok_or_else(|| CliError::usage("--yearly MM-DD"))?;
+    let mut r = Rule::daily();
+    r.freq = Freq::Yearly;
+    r.by_month = vec![m];
+    r.by_month_day = vec![d];
+    Ok(r)
+}
+
+/// `--lunar 03-15`, with `--leap`.
+fn lunar_rule(l: &str, leap: Option<&str>) -> CliResult<LunarRule> {
+    let (m, d) = l
+        .split_once(['-', '.', '/'])
+        .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<u8>().ok()?)))
+        .filter(|(m, d)| (1..=12).contains(m) && (1..=30).contains(d))
+        .ok_or_else(|| CliError::usage("--lunar MM-DD (lunar month 1..12, day 1..30)"))?;
+    let leap = match leap {
+        None | Some("normal") => LeapMode::Normal,
+        Some("both") => LeapMode::Both,
+        Some(x) => return Err(CliError::usage(format!("--leap normal|both, not {x}"))),
+    };
+    Ok(LunarRule {
+        month: Some(m),
+        day: d,
+        leap,
+    })
+}
+
+/// `--at`, `--for`, `--to`, `--all-day` and `--tz` into `ch`; the event's
+/// start, new or as it was (`base`).
+fn when_options(
+    ctx: &Ctx,
+    args: &mut Vec<String>,
+    base: Option<Moment>,
+    ch: &mut Change,
+) -> CliResult<Option<Moment>> {
+    let at = take_opt(args, "--at")?;
+    let dur = take_opt(args, "--for")?;
+    let to = take_opt(args, "--to")?;
+    let all_day = take_flag(args, "--all-day");
+    if let Some(z) = take_opt(args, "--tz")? {
         if jiff::tz::TimeZone::get(&z).is_err() && z != "UTC" {
             return Err(CliError::usage(format!("unknown time zone: {z}")));
         }
@@ -653,14 +846,13 @@ fn change_from(
             _ => Moment::Day(d),
         });
     }
-    let start = ch.start.or(base_start);
+    let start = ch.start.or(base);
     if let Some(s) = &to {
         let (d, t) = when_arg(ctx, s)?;
         ch.end = Some(match (start, t) {
             (Some(Moment::Day(_)), _) | (None, None) => Moment::Day(d.add_days(1)),
-            (Some(Moment::At(_)), Some((h, m))) => Moment::At(Wall::new(d, h, m)),
+            (Some(Moment::At(_)) | None, Some((h, m))) => Moment::At(Wall::new(d, h, m)),
             (Some(Moment::At(w)), None) => Moment::At(Wall { date: d, ..w }),
-            (None, Some((h, m))) => Moment::At(Wall::new(d, h, m)),
         });
     } else if let Some(s) = &dur {
         let mins = quick::minutes(s)
@@ -672,158 +864,12 @@ fn change_from(
             None => return Err(CliError::usage("--for needs --at")),
         });
     }
-    // The repeat.
-    let days = take_opt(a, "--days")?;
-    let every = take_opt(a, "--every")?;
-    let monthly = take_opt(a, "--monthly")?;
-    let yearly = take_opt(a, "--yearly")?;
-    let lunar = take_opt(a, "--lunar")?;
-    let leap = take_opt(a, "--leap")?;
-    let rrule = take_opt(a, "--rrule")?;
-    let until = take_opt(a, "--until")?;
-    let count = take_opt(a, "--count")?;
-    let no_repeat = take_flag(a, "--no-repeat");
-    let kinds = [
-        days.is_some() && every.is_none(),
-        every.is_some(),
-        monthly.is_some(),
-        yearly.is_some(),
-        lunar.is_some(),
-        rrule.is_some(),
-        no_repeat,
-    ]
-    .iter()
-    .filter(|x| **x)
-    .count();
-    if kinds > 1 {
-        return Err(CliError::usage(
-            "one repeat kind at a time (--days, --every, --monthly, --yearly, --lunar, --rrule, --no-repeat)",
-        ));
-    }
-    let start_day = start.map_or_else(|| civil_now().date, |m| m.date());
-    let week_days = days
-        .as_ref()
-        .map(|d| parse::days(d).ok_or_else(|| CliError::usage(format!("--days: {d}"))))
-        .transpose()?;
-    let mut rule: Option<Rule> = None;
-    if let Some(wd) = &week_days
-        && every.is_none()
-    {
-        rule = Some(if wd.len() == 7 {
-            Rule::daily()
-        } else {
-            Rule::weekly(wd)
-        });
-    }
-    if let Some(e) = &every {
-        let (weeks, n) =
-            parse::every(e).ok_or_else(|| CliError::usage(format!("--every 2w|3d, not {e}")))?;
-        let mut r = if weeks {
-            Rule::weekly(week_days.as_deref().unwrap_or(&[start_day.weekday()]))
-        } else {
-            Rule::daily()
-        };
-        r.interval = n;
-        rule = Some(r);
-    }
-    if let Some(m) = &monthly {
-        let mut r = Rule::daily();
-        r.freq = Freq::Monthly;
-        let ml = m.trim().to_lowercase();
-        if ml == "last" {
-            r.by_month_day = vec![-1];
-        } else if let Ok(d) = ml.parse::<i8>() {
-            if !(1..=31).contains(&d) {
-                return Err(CliError::usage("--monthly 1..31, last, or \"3rd tue\""));
-            }
-            r.by_month_day = vec![d];
-        } else {
-            let mut it = ml.split_whitespace();
-            let (Some(n), Some(w)) = (it.next(), it.next()) else {
-                return Err(CliError::usage("--monthly 15|last|\"3rd tue\""));
-            };
-            let n: i8 = match n {
-                "last" | "마지막" => -1,
-                "1st" | "first" | "첫째" => 1,
-                "2nd" | "second" | "둘째" => 2,
-                "3rd" | "third" | "셋째" => 3,
-                "4th" | "fourth" | "넷째" => 4,
-                "5th" | "fifth" | "다섯째" => 5,
-                _ => return Err(CliError::usage(format!("--monthly: which week? {n}"))),
-            };
-            r.by_day = vec![(
-                n,
-                parse::weekday(w)
-                    .ok_or_else(|| CliError::usage(format!("--monthly: weekday? {w}")))?,
-            )];
-        }
-        rule = Some(r);
-    }
-    if let Some(y) = &yearly {
-        let (m, d) = y
-            .split_once(['-', '.', '/'])
-            .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<i8>().ok()?)))
-            .filter(|(m, d)| (1..=12).contains(m) && (1..=31).contains(d))
-            .ok_or_else(|| CliError::usage("--yearly MM-DD"))?;
-        let mut r = Rule::daily();
-        r.freq = Freq::Yearly;
-        r.by_month = vec![m];
-        r.by_month_day = vec![d];
-        rule = Some(r);
-    }
-    if let Some(r) = &rrule {
-        rule = Some(Rule::parse(r).map_err(|e| CliError::usage(format!("--rrule: {e}")))?);
-    }
-    // --until/--count alone change the event's own rule (edit).
-    if rule.is_none() && (until.is_some() || count.is_some()) {
-        rule.clone_from(&base_rule);
-        if rule.is_none() {
-            return Err(CliError::usage(
-                "--until/--count need a repeat (--days, --every, --monthly, --yearly, --rrule)",
-            ));
-        }
-    }
-    if let Some(r) = rule.as_mut() {
-        if let Some(u) = &until {
-            r.until = Some(when_arg(ctx, u)?.0);
-            r.count = None;
-        }
-        if let Some(c) = &count {
-            r.count = Some(
-                c.parse()
-                    .ok()
-                    .filter(|n| *n >= 1)
-                    .ok_or_else(|| CliError::usage("--count N (1 or more)"))?,
-            );
-            r.until = None;
-        }
-    }
-    if no_repeat {
-        ch.rule = Some(None);
-        ch.lunar = Some(None);
-    } else if let Some(r) = rule {
-        ch.rule = Some(Some(r));
-        ch.lunar = Some(None);
-    }
-    if let Some(l) = &lunar {
-        let (m, d) = l
-            .split_once(['-', '.', '/'])
-            .and_then(|(m, d)| Some((m.parse::<u8>().ok()?, d.parse::<u8>().ok()?)))
-            .filter(|(m, d)| (1..=12).contains(m) && (1..=30).contains(d))
-            .ok_or_else(|| CliError::usage("--lunar MM-DD (lunar month 1..12, day 1..30)"))?;
-        let leap = match leap.as_deref() {
-            None | Some("normal") => LeapMode::Normal,
-            Some("both") => LeapMode::Both,
-            Some(x) => return Err(CliError::usage(format!("--leap normal|both, not {x}"))),
-        };
-        ch.lunar = Some(Some(LunarRule {
-            month: Some(m),
-            day: d,
-            leap,
-        }));
-        ch.rule = Some(None);
-    }
-    let reminds = take_all(a, "--remind")?;
+    Ok(start)
+}
+
+/// The options that are not about the time.
+fn detail_options(args: &mut Vec<String>, ch: &mut Change) -> CliResult<()> {
+    let reminds = take_all(args, "--remind")?;
     if !reminds.is_empty() {
         ch.reminders = Some(
             reminds
@@ -837,21 +883,21 @@ fn change_from(
                 .collect::<CliResult<_>>()?,
         );
     }
-    if let Some(w) = take_opt(a, "--where")? {
+    if let Some(w) = take_opt(args, "--where")? {
         ch.location = Some(w);
     }
-    if let Some(n) = take_opt(a, "--note")? {
+    if let Some(n) = take_opt(args, "--note")? {
         ch.note = Some(if n == "-" {
             read_stdin_all()?.trim_end().to_string()
         } else {
             n
         });
     }
-    let tags = take_all(a, "--tag")?;
+    let tags = take_all(args, "--tag")?;
     if !tags.is_empty() {
         ch.tags = Some(tags);
     }
-    let links = take_all(a, "--link")?;
+    let links = take_all(args, "--link")?;
     if !links.is_empty() {
         for l in &links {
             let ok = l
@@ -869,6 +915,25 @@ fn change_from(
         }
         ch.links = Some(links);
     }
+    Ok(())
+}
+
+/// Reads the shared options of add/edit into a change.
+fn change_from(
+    ctx: &Ctx,
+    args: &mut Vec<String>,
+    base_start: Option<Moment>,
+    base_rule: Option<&Rule>,
+) -> CliResult<Change> {
+    let mut ch = Change::default();
+    if let Some(t) = take_opt(args, "--title")? {
+        ch.title = Some(t);
+    }
+    let start = when_options(ctx, args, base_start, &mut ch)?;
+    let repeat = RepeatArgs::take(args)?;
+    let start_day = start.map_or_else(|| civil_now().date, |m| m.date());
+    repeat.apply(ctx, start_day, base_rule, &mut ch)?;
+    detail_options(args, &mut ch)?;
     Ok(ch)
 }
 
@@ -955,6 +1020,29 @@ fn add(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
+/// What quick-add read out of `text`, piece by piece.
+fn chips_json(text: &str, q: &quick::Quick) -> Vec<Value> {
+    q.chips
+        .iter()
+        .map(|(chip, ranges)| {
+            let words = || {
+                ranges
+                    .iter()
+                    .map(|r| text[r.clone()].to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let (kind, val) = match chip {
+                quick::Chip::When => ("when", words()),
+                quick::Chip::Span => ("span", words()),
+                quick::Chip::Cal(n) => ("cal", n.clone()),
+                quick::Chip::Tag(n) => ("tag", n.clone()),
+            };
+            json!({"kind": kind, "text": val})
+        })
+        .collect()
+}
+
 fn quick_cmd(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let mut a = args.to_vec();
     let dry = take_flag(&mut a, "--dry-run");
@@ -992,31 +1080,7 @@ fn quick_cmd(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
                 .join(", ")
         );
     }
-    let chips: Vec<Value> = q
-        .chips
-        .iter()
-        .map(|(c, r)| {
-            let (kind, val) = match c {
-                quick::Chip::When => (
-                    "when",
-                    r.iter()
-                        .map(|x| text[x.clone()].to_string())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-                quick::Chip::Span => (
-                    "span",
-                    r.iter()
-                        .map(|x| text[x.clone()].to_string())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-                quick::Chip::Cal(n) => ("cal", n.clone()),
-                quick::Chip::Tag(n) => ("tag", n.clone()),
-            };
-            json!({"kind": kind, "text": val})
-        })
-        .collect();
+    let chips = chips_json(&text, &q);
     let zone = if matches!(q.start, Moment::Day(_)) {
         Zone::Floating
     } else {
@@ -1091,7 +1155,7 @@ fn edit(ctx: &mut Ctx, args: &[String], mv: bool) -> CliResult<()> {
     if mv && !a.iter().any(|x| x == "--at" || x.starts_with("--at=")) {
         return Err(CliError::usage("day mv ID --at WHEN"));
     }
-    let mut ch = change_from(ctx, &mut a, base, base_rule)?;
+    let mut ch = change_from(ctx, &mut a, base, base_rule.as_ref())?;
     no_more(&a)?;
     // A date alone on a timed event keeps its time; --all-day makes it all-day.
     match (ch.start, base) {
@@ -1364,6 +1428,58 @@ fn ui(opts: &GlobalOpts, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
+fn cal_ls(ctx: &Ctx) {
+    let def = ctx.store.default_cal().map(|c| c.id.clone());
+    let js: Vec<Value> = ctx
+        .store
+        .cals
+        .iter()
+        .map(|c| json!({"id": c.id, "name": c.name, "tint": c.tint, "default": Some(&c.id) == def.as_ref(), "events": ctx.store.items.iter().filter(|i| i.cal == c.id).count()}))
+        .collect();
+    let plain = ctx
+        .store
+        .cals
+        .iter()
+        .map(|c| {
+            format!(
+                "{}  {}  ({}){}",
+                c.id,
+                c.name,
+                c.tint,
+                if Some(&c.id) == def.as_ref() {
+                    "  *"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+}
+
+fn cal_add(ctx: &mut Ctx, mut args: Vec<String>) -> CliResult<()> {
+    let tint = take_opt(&mut args, "--tint")?.unwrap_or_else(|| "azalea".into());
+    let name = args
+        .first()
+        .cloned()
+        .ok_or_else(|| CliError::usage("day cal add NAME [--tint T]"))?;
+    no_more(&args[1..])?;
+    if glasslet_shell::tint::canonical(&tint).is_none() {
+        return Err(CliError::usage(format!(
+            "--tint {}",
+            glasslet_shell::tint::TINTS.join("|")
+        )));
+    }
+    let id = ctx.store.cal_add(&name, &tint).map_err(werr)?;
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "id": id}),
+        &format!("added calendar {id}"),
+    );
+    Ok(())
+}
+
 fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let sub = args.first().map_or("ls", String::as_str);
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
@@ -1376,55 +1492,9 @@ fn cal(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     match sub {
         "ls" | "list" => {
             no_more(&rest)?;
-            let def = ctx.store.default_cal().map(|c| c.id.clone());
-            let js: Vec<Value> = ctx
-                .store
-                .cals
-                .iter()
-                .map(|c| json!({"id": c.id, "name": c.name, "tint": c.tint, "default": Some(&c.id) == def.as_ref(), "events": ctx.store.items.iter().filter(|i| i.cal == c.id).count()}))
-                .collect();
-            let plain = ctx
-                .store
-                .cals
-                .iter()
-                .map(|c| {
-                    format!(
-                        "{}  {}  ({}){}",
-                        c.id,
-                        c.name,
-                        c.tint,
-                        if Some(&c.id) == def.as_ref() {
-                            "  *"
-                        } else {
-                            ""
-                        }
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+            cal_ls(ctx);
         }
-        "add" => {
-            let mut a = rest;
-            let tint = take_opt(&mut a, "--tint")?.unwrap_or_else(|| "azalea".into());
-            let name = a
-                .first()
-                .cloned()
-                .ok_or_else(|| CliError::usage("day cal add NAME [--tint T]"))?;
-            no_more(&a[1..])?;
-            if glasslet_shell::tint::canonical(&tint).is_none() {
-                return Err(CliError::usage(format!(
-                    "--tint {}",
-                    glasslet_shell::tint::TINTS.join("|")
-                )));
-            }
-            let id = ctx.store.cal_add(&name, &tint).map_err(werr)?;
-            print_out(
-                ctx.opts,
-                &json!({"v": 1, "id": id}),
-                &format!("added calendar {id}"),
-            );
-        }
+        "add" => cal_add(ctx, rest)?,
         "rename" => {
             let (c, n) = (rest.first(), rest.get(1));
             let (Some(c), Some(n)) = (c, n) else {
@@ -1515,7 +1585,7 @@ fn import(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     Ok(())
 }
 
-fn doctor(ctx: &Ctx) -> CliResult<()> {
+fn doctor(ctx: &Ctx) {
     let r = ctx.store.roots();
     let conflicts: Vec<Value> = ctx
         .store
@@ -1564,7 +1634,6 @@ fn doctor(ctx: &Ctx) -> CliResult<()> {
         lines.push(format!("unreadable: {} ({e})", f.display()));
     }
     print_out(ctx.opts, &v, &lines.join("\n"));
-    Ok(())
 }
 
 // ---------------------------------------------------------------- sync
@@ -1579,136 +1648,149 @@ fn report_line(name: &str, r: &glasslet_day_sync::Report) -> String {
         r.pulled, r.pushed, r.removed_here, r.removed_there
     );
     if r.conflicts > 0 {
-        s += &format!(", {} conflicts kept (day doctor)", r.conflicts);
+        let _ = write!(s, ", {} conflicts kept (day doctor)", r.conflicts);
     }
     if r.new_calendars > 0 {
-        s += &format!(", {} new calendars", r.new_calendars);
+        let _ = write!(s, ", {} new calendars", r.new_calendars);
     }
     for e in &r.errors {
-        s += &format!("\n  error: {e}");
+        let _ = write!(s, "\n  error: {e}");
     }
     s
 }
 
+fn account_ls(ctx: &Ctx, state_day: &Path) {
+    let accs = glasslet_day_sync::Accounts::load(&ctx.config_day);
+    let js: Vec<Value> = accs
+        .list
+        .iter()
+        .map(|a| {
+            let st = glasslet_day_sync::State::load(state_day, &a.id);
+            json!({"id": a.id, "kind": a.kind.name(), "name": a.name, "url": a.url, "on": a.on, "calendars": a.calendars.iter().map(|l| json!({"name": l.name, "cal": l.local, "read_only": l.read_only})).collect::<Vec<_>>(), "last_ok": st.last_ok, "last_error": st.last_error})
+        })
+        .collect();
+    let plain = if accs.list.is_empty() {
+        "no accounts (day account add google | caldav URL --user U)".to_string()
+    } else {
+        accs.list
+            .iter()
+            .map(|a| {
+                format!(
+                    "{}  {}  {}  ({} calendars)",
+                    a.id,
+                    a.kind.name(),
+                    a.name,
+                    a.calendars.len()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+}
+
+/// `day account add caldav URL --user U`: the password comes on standard input.
+fn add_caldav(
+    ctx: &mut Ctx,
+    state_day: &Path,
+    args: &mut Vec<String>,
+) -> CliResult<(glasslet_day_sync::Account, glasslet_day_sync::Report)> {
+    let now = now_ms();
+    let user = take_opt(args, "--user")?.ok_or_else(|| CliError::usage("--user U"))?;
+    // Never a password on the command line (other users can see it): only "-".
+    if take_opt(args, "--password")?.is_some_and(|p| p != "-") {
+        return Err(CliError::usage(
+            "--password takes only - (the password comes on standard input)",
+        ));
+    }
+    let url = args
+        .first()
+        .cloned()
+        .ok_or_else(|| CliError::usage("day account add caldav URL --user U"))?;
+    no_more(&args[1..])?;
+    // The password only from standard input (never an argument).
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        eprintln!("password (an app password for iCloud/Naver), then Enter and Ctrl+D:");
+    }
+    let pw = read_stdin_all()?.trim_end_matches(['\n', '\r']).to_string();
+    if pw.is_empty() {
+        return Err(CliError::usage("no password on standard input"));
+    }
+    glasslet_day_sync::service::add_caldav(
+        &mut ctx.store,
+        &ctx.config_day,
+        state_day,
+        &url,
+        &user,
+        &pw,
+        now,
+    )
+    .map_err(CliError::err)
+}
+
+/// `day account add google [--client FILE]`: sign in in the browser.
+fn add_google(
+    ctx: &mut Ctx,
+    state_day: &Path,
+    args: &mut Vec<String>,
+) -> CliResult<(glasslet_day_sync::Account, glasslet_day_sync::Report)> {
+    let client = take_opt(args, "--client")?;
+    no_more(args)?;
+    let text = client
+        .map(|f| std::fs::read_to_string(&f).map_err(|e| CliError::err(format!("{f}: {e}"))))
+        .transpose()?;
+    let open = |url: &str| {
+        eprintln!("Opening Google sign-in in your browser…\n(if it does not open: {url})");
+        glasslet_shell::open_url(url);
+    };
+    glasslet_day_sync::service::add_google(
+        &mut ctx.store,
+        &ctx.config_day,
+        state_day,
+        text.as_deref(),
+        &open,
+        now_ms,
+    )
+    .map_err(CliError::err)
+}
+
+fn account_add(ctx: &mut Ctx, state_day: &Path, mut args: Vec<String>) -> CliResult<()> {
+    let kind = args.first().cloned().ok_or_else(|| {
+        CliError::usage("day account add caldav URL --user U | add google [--client FILE]")
+    })?;
+    args.remove(0);
+    let (acc, rep) = match kind.as_str() {
+        "caldav" => add_caldav(ctx, state_day, &mut args)?,
+        "google" => add_google(ctx, state_day, &mut args)?,
+        other => {
+            return Err(CliError::usage(format!(
+                "day account add caldav|google, not {other}"
+            )));
+        }
+    };
+    print_out(
+        ctx.opts,
+        &json!({"v": 1, "id": acc.id, "name": acc.name, "report": report_json(&rep)}),
+        &format!(
+            "added {} ({})\n{}",
+            acc.id,
+            acc.name,
+            report_line(&acc.name, &rep)
+        ),
+    );
+    Ok(())
+}
+
 fn account(ctx: &mut Ctx, args: &[String]) -> CliResult<()> {
     let sub = args.first().map_or("ls", String::as_str);
-    let mut rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let rest = args.get(1..).unwrap_or(&[]);
     let state_day = ctx.store.roots().state.clone();
     match sub {
         "ls" | "list" => {
-            no_more(&rest)?;
-            let accs = glasslet_day_sync::Accounts::load(&ctx.config_day);
-            let js: Vec<Value> = accs
-                .list
-                .iter()
-                .map(|a| {
-                    let st = glasslet_day_sync::State::load(&state_day, &a.id);
-                    json!({"id": a.id, "kind": a.kind.name(), "name": a.name, "url": a.url, "on": a.on, "calendars": a.calendars.iter().map(|l| json!({"name": l.name, "cal": l.local, "read_only": l.read_only})).collect::<Vec<_>>(), "last_ok": st.last_ok, "last_error": st.last_error})
-                })
-                .collect();
-            let plain = if accs.list.is_empty() {
-                "no accounts (day account add google | caldav URL --user U)".to_string()
-            } else {
-                accs.list
-                    .iter()
-                    .map(|a| {
-                        format!(
-                            "{}  {}  {}  ({} calendars)",
-                            a.id,
-                            a.kind.name(),
-                            a.name,
-                            a.calendars.len()
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-            print_out(ctx.opts, &json!({"v": 1, "items": js}), &plain);
+            no_more(rest)?;
+            account_ls(ctx, &state_day);
         }
-        "add" => {
-            let kind = rest.first().cloned().ok_or_else(|| {
-                CliError::usage("day account add caldav URL --user U | add google [--client FILE]")
-            })?;
-            rest.remove(0);
-            let now = now_ms();
-            let (acc, rep) = match kind.as_str() {
-                "caldav" => {
-                    let user = take_opt(&mut rest, "--user")?
-                        .ok_or_else(|| CliError::usage("--user U"))?;
-                    // Never a password on the command line (other users can see it): only "-".
-                    if take_opt(&mut rest, "--password")?.is_some_and(|p| p != "-") {
-                        return Err(CliError::usage(
-                            "--password takes only - (the password comes on standard input)",
-                        ));
-                    }
-                    let url = rest
-                        .first()
-                        .cloned()
-                        .ok_or_else(|| CliError::usage("day account add caldav URL --user U"))?;
-                    no_more(&rest[1..])?;
-                    // The password only from standard input (never an argument).
-                    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-                        eprintln!(
-                            "password (an app password for iCloud/Naver), then Enter and Ctrl+D:"
-                        );
-                    }
-                    let pw = read_stdin_all()?.trim_end_matches(['\n', '\r']).to_string();
-                    if pw.is_empty() {
-                        return Err(CliError::usage("no password on standard input"));
-                    }
-                    glasslet_day_sync::service::add_caldav(
-                        &mut ctx.store,
-                        &ctx.config_day,
-                        &state_day,
-                        &url,
-                        &user,
-                        &pw,
-                        now,
-                    )
-                    .map_err(CliError::err)?
-                }
-                "google" => {
-                    let client = take_opt(&mut rest, "--client")?;
-                    no_more(&rest)?;
-                    let text = client
-                        .map(|f| {
-                            std::fs::read_to_string(&f)
-                                .map_err(|e| CliError::err(format!("{f}: {e}")))
-                        })
-                        .transpose()?;
-                    let open = |url: &str| {
-                        eprintln!(
-                            "Opening Google sign-in in your browser…\n(if it does not open: {url})"
-                        );
-                        glasslet_shell::open_url(url);
-                    };
-                    glasslet_day_sync::service::add_google(
-                        &mut ctx.store,
-                        &ctx.config_day,
-                        &state_day,
-                        text.as_deref(),
-                        &open,
-                        now_ms,
-                    )
-                    .map_err(CliError::err)?
-                }
-                other => {
-                    return Err(CliError::usage(format!(
-                        "day account add caldav|google, not {other}"
-                    )));
-                }
-            };
-            print_out(
-                ctx.opts,
-                &json!({"v": 1, "id": acc.id, "name": acc.name, "report": report_json(&rep)}),
-                &format!(
-                    "added {} ({})\n{}",
-                    acc.id,
-                    acc.name,
-                    report_line(&acc.name, &rep)
-                ),
-            );
-        }
+        "add" => account_add(ctx, &state_day, rest.to_vec())?,
         "rm" | "remove" | "delete" => {
             let id = rest
                 .first()

@@ -255,7 +255,7 @@ Show button added label (;)	버튼 추가 라벨 표시 (;)
 Show unit (Alt+\\)	단위 표시 (Alt+\\)								
 Show symbol (Alt+\\)	기호 표시 (Alt+\\)								
 Show radix (Alt+\\)	진법 표시 (Alt+\\)								
-Radix display (Ctrl+Alt+\\)	진법 표시 방식 (Ctrl+Alt+\\)								
+Radix display (Ctrl+\\)	진법 표시 방식 (Ctrl+\\)								
 Prefix	접두사								
 Suffix	접미사								
 Use system language	시스템 언어 사용								

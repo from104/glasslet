@@ -24,7 +24,7 @@ use crate::merge::{
 };
 use crate::model::{VERSION, ms_of};
 use crate::store::{
-    PURGED_FILE, Roots, Store, WriteError, free_name, is_conflict_name, purged_text, read_purged,
+    PURGED_FILE, Roots, Store, WriteError, free_name, has_ext, is_conflict_name, purged_text, read_purged,
     safe_name,
 };
 use crate::time::Zone;
@@ -68,10 +68,10 @@ fn hash(text: &str) -> u64 {
 fn skipped(name: &str) -> bool {
     name.starts_with('.')
         || name.ends_with('~')
-        || name.ends_with(".tmp")
-        || name.ends_with(".bad")
+        || has_ext(name, "tmp")
+        || has_ext(name, "bad")
         || is_conflict_name(name)
-        || !name.ends_with(".json")
+        || !has_ext(name, "json")
 }
 
 fn file_ms(path: &Path) -> Option<i64> {

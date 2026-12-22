@@ -267,7 +267,7 @@ impl Store {
         &mut self,
         id: &str,
         parent: Option<&str>,
-        place: Place,
+        place: &Place,
         now: i64,
     ) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
@@ -356,7 +356,7 @@ impl Store {
         let Some(above) = pos.checked_sub(1).map(|p| tops[p].0.clone()) else {
             return Ok(false);
         };
-        self.set_parent(&id, Some(&above), Place::Bottom, now)?;
+        self.set_parent(&id, Some(&above), &Place::Bottom, now)?;
         Ok(true)
     }
 
@@ -367,7 +367,7 @@ impl Store {
         let Some(p) = self.parent_of(&id) else {
             return Ok(false);
         };
-        self.set_parent(&id, None, Place::After(p), now)?;
+        self.set_parent(&id, None, &Place::After(p), now)?;
         Ok(true)
     }
 
@@ -400,7 +400,7 @@ impl Store {
                 None => return Ok(false),
             }
         };
-        self.reorder(&id, place, now)?;
+        self.reorder(&id, &place, now)?;
         Ok(true)
     }
 }

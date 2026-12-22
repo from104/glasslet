@@ -1311,7 +1311,7 @@ fn subtasks_and_order_go_to_google_in_place_then_nothing() {
     let b = pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
     pc.store()
-        .set_parent(&c, Some(&a), glasslet_todo_core::Place::Bottom, NOW)
+        .set_parent(&c, Some(&a), &glasslet_todo_core::Place::Bottom, NOW)
         .unwrap();
     let a2 = pc
         .store()
@@ -1332,16 +1332,16 @@ fn subtasks_and_order_go_to_google_in_place_then_nothing() {
     still(&pc, &d, &g, NOW + MIN);
     // Moves here: b first, c out to the top level after b, a2 under b.
     let s = &mut pc.store();
-    s.set_parent(&b, None, glasslet_todo_core::Place::Top, NOW + 2 * MIN)
+    s.set_parent(&b, None, &glasslet_todo_core::Place::Top, NOW + 2 * MIN)
         .unwrap();
     s.set_parent(
         &c,
         None,
-        glasslet_todo_core::Place::After(b.clone()),
+        &glasslet_todo_core::Place::After(b.clone()),
         NOW + 2 * MIN,
     )
     .unwrap();
-    s.set_parent(&a2, Some(&b), glasslet_todo_core::Place::Top, NOW + 2 * MIN)
+    s.set_parent(&a2, Some(&b), &glasslet_todo_core::Place::Top, NOW + 2 * MIN)
         .unwrap();
     let w = g.writes();
     let r = pc.ok(&d, &g, NOW + 2 * MIN);
@@ -1447,7 +1447,7 @@ fn an_older_state_without_places_upgrades_without_moving_anything() {
     let b = pc.add(None, "b", None);
     let a = pc.add(None, "a", None);
     pc.store()
-        .set_parent(&b, Some(&a), glasslet_todo_core::Place::Bottom, NOW)
+        .set_parent(&b, Some(&a), &glasslet_todo_core::Place::Bottom, NOW)
         .unwrap();
     pc.ok(&d, &g, NOW);
     pc.ok(&d, &g, NOW + 1);
@@ -1487,7 +1487,7 @@ fn a_run_cut_while_ordering_goes_on_and_this_pc_s_order_wins() {
     // Reverse the order here.
     for id in ids.iter().rev() {
         pc.store()
-            .set_parent(id, None, glasslet_todo_core::Place::Top, NOW + MIN)
+            .set_parent(id, None, &glasslet_todo_core::Place::Top, NOW + MIN)
             .unwrap();
     }
     let o = Opts {
@@ -1521,7 +1521,7 @@ fn two_pcs_agree_on_subtasks_and_order() {
     let tl = a.tl();
     // a indents y under x; Google's app moves a new task first.
     a.store()
-        .set_parent(&y, Some(&x), glasslet_todo_core::Place::Bottom, NOW + MIN)
+        .set_parent(&y, Some(&x), &glasslet_todo_core::Place::Bottom, NOW + MIN)
         .unwrap();
     let z = g.user_add(&tl, "z", None);
     let _ = z;
@@ -1600,7 +1600,7 @@ fn a_move_google_refuses_stays_this_pc_s_and_is_tried_again() {
         .set_parent(
             &x,
             Some(&p),
-            glasslet_todo_core::Place::Bottom,
+            &glasslet_todo_core::Place::Bottom,
             NOW + 2 * MIN,
         )
         .unwrap();
@@ -1617,7 +1617,7 @@ fn a_move_google_refuses_stays_this_pc_s_and_is_tried_again() {
         .set_parent(
             &q,
             Some(&p),
-            glasslet_todo_core::Place::Bottom,
+            &glasslet_todo_core::Place::Bottom,
             NOW + 5 * MIN,
         )
         .unwrap();
@@ -1650,10 +1650,10 @@ fn a_parent_deleted_in_google_keeps_a_subtask_edited_here_in_either_key_order() 
             (p, c, pc.add(None, "k", None))
         };
         pc.store()
-            .set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .set_parent(&c, Some(&p), &glasslet_todo_core::Place::Bottom, NOW)
             .unwrap();
         pc.store()
-            .set_parent(&k, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .set_parent(&k, Some(&p), &glasslet_todo_core::Place::Bottom, NOW)
             .unwrap();
         pc.ok(&d, &g, NOW);
         let tl = pc.tl();
@@ -1908,7 +1908,7 @@ fn a_task_moved_here_after_a_deleted_sibling_is_not_pulled_back() {
         .set_parent(
             &c,
             None,
-            glasslet_todo_core::Place::After(x.clone()),
+            &glasslet_todo_core::Place::After(x.clone()),
             NOW + 2 * MIN,
         )
         .unwrap();
@@ -1961,7 +1961,7 @@ fn a_parent_moved_to_another_list_here_takes_its_subtasks_in_either_key_order() 
                 .unwrap();
         }
         pc.store()
-            .set_parent(&c, Some(&p), glasslet_todo_core::Place::Bottom, NOW)
+            .set_parent(&c, Some(&p), &glasslet_todo_core::Place::Bottom, NOW)
             .unwrap();
         pc.add(None, "k", None);
         let w = pc.store().list_add("work", None, NOW).unwrap();
@@ -2003,7 +2003,7 @@ fn a_finished_subtask_left_out_of_an_incremental_listing_still_goes_first() {
             .set_parent(
                 &b,
                 Some(&a),
-                glasslet_todo_core::Place::Bottom,
+                &glasslet_todo_core::Place::Bottom,
                 NOW + 2 * MIN
             )
             .is_ok()
@@ -2039,7 +2039,7 @@ fn a_subtask_google_will_not_move_keeps_its_parent_s_move_for_later() {
         .set_parent(
             &b,
             Some(&a),
-            glasslet_todo_core::Place::Bottom,
+            &glasslet_todo_core::Place::Bottom,
             NOW + 3 * MIN,
         )
         .unwrap();

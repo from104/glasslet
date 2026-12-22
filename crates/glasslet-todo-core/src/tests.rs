@@ -192,7 +192,7 @@ fn repeat_records_history_and_undone_of_a_history_row_goes_back() {
     );
     let s3 = Store::load_all(r.clone());
     assert_eq!(s3.get(&id).unwrap().due, Some(due));
-    assert!(s3.lists[0].done.as_ref().unwrap().data.history.is_empty());
+    assert_eq!(s3.lists[0].done.as_ref().unwrap().data.history.len(), 0);
     // Skip: on to the next without history.
     let mut s3 = s3;
     s3.zone = seoul();
@@ -328,16 +328,16 @@ fn hand_order_and_moves() {
             .collect::<String>()
     };
     assert_eq!(order(&s), "cba");
-    s.reorder(&c, Place::Bottom, now).unwrap();
+    s.reorder(&c, &Place::Bottom, now).unwrap();
     assert_eq!(order(&s), "bac");
-    s.reorder(&c, Place::Before(a.clone()), now).unwrap();
+    s.reorder(&c, &Place::Before(a.clone()), now).unwrap();
     assert_eq!(order(&s), "bca");
-    s.reorder(&b, Place::After(a.clone()), now).unwrap();
+    s.reorder(&b, &Place::After(a.clone()), now).unwrap();
     assert_eq!(order(&s), "cab");
     // Many moves into one gap: keys grow, the next write numbers again.
     for _ in 0..30 {
-        s.reorder(&b, Place::Before(a.clone()), now).unwrap();
-        s.reorder(&a, Place::Before(b.clone()), now).unwrap();
+        s.reorder(&b, &Place::Before(a.clone()), now).unwrap();
+        s.reorder(&a, &Place::Before(b.clone()), now).unwrap();
     }
     assert!(
         open(&r).lists[0]
@@ -445,7 +445,7 @@ fn undone_of_an_old_finished_task_comes_back_to_the_list() {
     assert!(s.undone(&id, Expect::Any, at("2026-11-20", 11, 0)).unwrap());
     let s = Store::load_all(r.clone());
     assert!(matches!(s.find(&id), Some((_, At::Open(_)))));
-    assert!(s.lists[0].done.as_ref().unwrap().data.items.is_empty());
+    assert_eq!(s.lists[0].done.as_ref().unwrap().data.items.len(), 0);
 }
 
 #[test]
@@ -497,7 +497,7 @@ fn conflict_copies_are_reported_and_done_copies_merged() {
     assert!(lists.join("broken.json.bad").exists());
     let s = open(&r);
     assert_eq!(s.conflicts.len(), 3);
-    assert!(s.problems.is_empty());
+    assert_eq!(s.problems.len(), 0);
 }
 
 #[test]
@@ -655,7 +655,7 @@ fn reminders_follow_the_contract() {
     assert_eq!(rem::ack_key("todo", &g[0].id, &g[0].at), key);
     // 24 hours later it goes.
     crate::reminders::sync_in(&r, at("2026-12-04", 14, 51), seoul()).unwrap();
-    assert!(file_items(&r).is_empty());
+    assert_eq!(file_items(&r).len(), 0);
 }
 
 #[test]
@@ -698,7 +698,7 @@ fn a_past_reminder_goes_when_any_condition_breaks() {
     let mut s2 = open(&r2);
     s2.create(None, reminded("late", due, "-10m"), rang)
         .unwrap();
-    assert!(file_items(&r2).is_empty());
+    assert_eq!(file_items(&r2).len(), 0);
 }
 
 #[test]
@@ -879,7 +879,7 @@ fn due_between_and_links() {
     assert_eq!(s.links_to("day", "ev1"), vec![a.clone()]);
     // An old finished one (moved to .done.json by the writes above) needs the done files.
     let mut s2 = open(&r);
-    assert!(s2.links_to("memo", "업무/회의.md").is_empty());
+    assert_eq!(s2.links_to("memo", "업무/회의.md").len(), 0);
     s2.load_done();
     assert_eq!(s2.links_to("memo", "업무/회의.md"), vec![old.clone()]);
     assert_eq!(s2.due_between(d("2026-11-01"), d("2026-11-01")).len(), 1);
@@ -932,7 +932,7 @@ fn search_finds_titles_tags_notes_and_filters() {
     assert_eq!(ids("#보고 !"), vec![a.clone()]);
     assert_eq!(ids("지남"), vec![a]);
     assert_eq!(ids("완료"), vec![c]);
-    assert!(ids("@없는목록").is_empty());
+    assert_eq!(ids("@없는목록").len(), 0);
 }
 
 #[test]
@@ -987,9 +987,9 @@ fn list_operations_and_the_rest() {
             .join(",")
     };
     assert_eq!(names(&s), "할일,B,C");
-    s.list_reorder(&c, Place::Top, now).unwrap();
+    s.list_reorder(&c, &Place::Top, now).unwrap();
     assert_eq!(names(&s), "C,할일,B");
-    s.list_reorder(&b, Place::Top, now).unwrap();
+    s.list_reorder(&b, &Place::Top, now).unwrap();
     assert_eq!(names(&s), "B,C,할일");
     assert_eq!(names(&open(&r)), "B,C,할일");
     s.list_rename(&b, "업무", now).unwrap();
@@ -1061,7 +1061,7 @@ fn undone_without_an_expectation_reverts_the_latest_repeat() {
 /// 5,000 tasks over 50 lists: load < 30 ms, one write < 10 ms (release).
 /// `cargo test -p glasslet-todo-core --release -- --ignored --nocapture perf`
 #[test]
-#[ignore]
+#[ignore = "a timing run: see the command above"]
 fn perf() {
     let (_t, r) = tmp();
     fs::create_dir_all(r.lists()).unwrap();
@@ -1269,7 +1269,7 @@ fn review_a_newer_list_is_not_removed_and_relink_skips_it() {
         .replacen("\"v\": 1", "\"v\": 2", 1);
     fs::write(r.list_file(&w), text).unwrap();
     let mut s = open(&r);
-    assert!(s.lists.iter().any(|e| e.read_only()));
+    assert!(s.lists.iter().any(crate::store::ListEntry::read_only));
     assert!(matches!(
         s.list_remove(&w, now),
         Err(WriteError::ReadOnly(_))
@@ -1535,14 +1535,14 @@ fn review_doubled_order_keys_still_place_between() {
     let b = s.create(None, task("b", None), now).unwrap();
     let c = s.create(None, task("c", None), now).unwrap();
     let mut l = List::parse(&fs::read_to_string(r.list_file(DEFAULT_LIST)).unwrap()).unwrap();
-    for t in l.items.iter_mut() {
+    for t in &mut l.items {
         if t.id != c {
             t.order = "h".into();
         }
     }
     fs::write(r.list_file(DEFAULT_LIST), l.to_text()).unwrap();
     let mut s = open(&r);
-    s.reorder(&c, Place::After(a.clone()), now).unwrap();
+    s.reorder(&c, &Place::After(a.clone()), now).unwrap();
     let s = open(&r);
     let mut v: Vec<(String, String)> = s.lists[0]
         .list
@@ -1565,7 +1565,7 @@ fn review_doubled_order_keys_still_place_between() {
     wl.order = String::new();
     fs::write(r.list_file(&w), wl.to_text()).unwrap();
     let mut s = open(&r);
-    s.list_reorder(&w, Place::Top, now).unwrap();
+    s.list_reorder(&w, &Place::Top, now).unwrap();
     assert_eq!(open(&r).lists[0].list.id, w);
 }
 
@@ -1810,7 +1810,7 @@ fn purge_and_empty_trash_leave_records_and_expiry_does_not() {
     let mut want = vec![a.as_str(), b.as_str(), c.as_str()];
     let lw = format!("list:{w}");
     want.push(&lw);
-    want.sort();
+    want.sort_unstable();
     assert_eq!(keys, want);
     // Not a trash item, not a problem.
     let s = open(&r);
@@ -1868,7 +1868,7 @@ fn local_documents_round_trip_and_apply_writes_only_changes() {
     )
     .unwrap();
     assert_eq!(mtimes(&r.todo), before);
-    assert!(backups.is_empty());
+    assert_eq!(backups.len(), 0);
     assert_eq!(again.files, docs.files);
     // Restore the list, retitle a, empty the trash: backed up, then written.
     let mut snap = d.snap.clone();

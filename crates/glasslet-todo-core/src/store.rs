@@ -365,6 +365,11 @@ pub struct Store {
     lock_wait: Duration,
 }
 
+/// Whether the name ends in `.ext` exactly (case matters).
+pub(crate) fn has_ext(name: &str, ext: &str) -> bool {
+    Path::new(name).extension().is_some_and(|e| e == ext)
+}
+
 pub(crate) fn is_conflict_name(name: &str) -> bool {
     let l = name.to_lowercase();
     l.contains(".sync-conflict-")
@@ -788,7 +793,7 @@ impl Store {
                                         .strip_suffix(".json")
                                         .map(str::to_string)
                                 })
-                                .filter(|n| n != "deleted" && !n.ends_with(".done"))
+                                .filter(|n| n != "deleted" && !has_ext(n, "done"))
                                 .collect();
                             if files.iter().any(|f| f == dir_id) || files.len() != 1 {
                                 None
@@ -813,7 +818,7 @@ impl Store {
                 }
                 continue;
             }
-            if !name.ends_with(".json") || name == PURGED_FILE {
+            if !has_ext(&name, "json") || name == PURGED_FILE {
                 continue;
             }
             if is_conflict_name(&name) {

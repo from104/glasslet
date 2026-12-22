@@ -1188,13 +1188,13 @@ impl Run<'_, '_, '_> {
                         for kid in kids {
                             let under = if usable {
                                 self.store
-                                    .set_parent(&kid, Some(&kept), Place::Bottom, self.o.now)
+                                    .set_parent(&kid, Some(&kept), &Place::Bottom, self.o.now)
                             } else {
                                 Err(WriteError::Usage(String::new()))
                             };
                             if under.is_err()
                                 && let Err(e) =
-                                    self.store.set_parent(&kid, None, Place::Bottom, self.o.now)
+                                    self.store.set_parent(&kid, None, &Place::Bottom, self.o.now)
                             {
                                 self.local_err("a twin task's subtask", e);
                                 stuck = true;
@@ -1343,7 +1343,7 @@ impl Run<'_, '_, '_> {
                 None => match self.store.set_parent(
                     &c.id,
                     None,
-                    Place::After(id.to_string()),
+                    &Place::After(id.to_string()),
                     self.o.now,
                 ) {
                     Ok(()) => self.r.changed_here = true,
@@ -2186,11 +2186,11 @@ impl Run<'_, '_, '_> {
                 if parent.is_some() || place != Place::Top {
                     let res = match self
                         .store
-                        .set_parent(&id, parent.as_deref(), place, self.o.now)
+                        .set_parent(&id, parent.as_deref(), &place, self.o.now)
                     {
                         Err(WriteError::NotFound(_)) => {
                             self.store
-                                .set_parent(&id, parent.as_deref(), Place::Top, self.o.now)
+                                .set_parent(&id, parent.as_deref(), &Place::Top, self.o.now)
                         }
                         r => r,
                     };
@@ -2377,11 +2377,11 @@ impl Run<'_, '_, '_> {
             let place = there.1.clone().map_or(Place::Top, Place::After);
             let res = match self
                 .store
-                .set_parent(id, there.0.as_deref(), place, self.o.now)
+                .set_parent(id, there.0.as_deref(), &place, self.o.now)
             {
                 Err(WriteError::NotFound(_)) => {
                     self.store
-                        .set_parent(id, there.0.as_deref(), Place::Top, self.o.now)
+                        .set_parent(id, there.0.as_deref(), &Place::Top, self.o.now)
                 }
                 r => r,
             };

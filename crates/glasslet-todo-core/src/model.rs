@@ -9,6 +9,7 @@ use glasslet_cal_core::rule::Rule;
 use serde_json::{Map, Value, json};
 
 use crate::time::{Due, Zone};
+use std::fmt::Write as _;
 
 /// The file format version written.
 pub const VERSION: u64 = 1;
@@ -193,7 +194,7 @@ fn pct_encode(s: &str) -> String {
         if b.is_ascii_alphanumeric() || b"-._~@:/".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out

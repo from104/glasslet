@@ -852,7 +852,7 @@ impl Store {
     }
 
     /// Hand order within its list.
-    pub fn reorder(&mut self, id: &str, place: Place, now: i64) -> Result<(), WriteError> {
+    pub fn reorder(&mut self, id: &str, place: &Place, now: i64) -> Result<(), WriteError> {
         let id = self.resolve_loading(id)?;
         self.write(now, &[&id], |s, tx| {
             let Some((li, At::Open(_))) = s.find(&id) else {
@@ -1268,7 +1268,7 @@ impl Store {
         })
     }
 
-    pub fn list_reorder(&mut self, list: &str, place: Place, now: i64) -> Result<(), WriteError> {
+    pub fn list_reorder(&mut self, list: &str, place: &Place, now: i64) -> Result<(), WriteError> {
         let lid = self
             .find_list(list)
             .map(|l| l.id.clone())

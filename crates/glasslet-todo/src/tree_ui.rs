@@ -442,7 +442,7 @@ fn commit_draft(app: &Shared, d: &Draft, title: &str) -> Option<String> {
         Place::Top
     };
     if d.place != default_place {
-        let _ = app.borrow_mut().store.reorder(&id, d.place.clone(), now);
+        let _ = app.borrow_mut().store.reorder(&id, &d.place, now);
     }
     let mut a = app.borrow_mut();
     a.push_step(Step {

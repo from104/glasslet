@@ -92,9 +92,9 @@ mod tests {
         );
         assert_eq!(
             ok(None, "\n\n# 회의 준비\n"),
-            ("회의 준비".into(), "".into())
+            ("회의 준비".into(), String::new())
         );
-        assert_eq!(ok(None, "\u{feff}한 줄"), ("한 줄".into(), "".into()));
+        assert_eq!(ok(None, "\u{feff}한 줄"), ("한 줄".into(), String::new()));
     }
 
     #[test]
@@ -105,9 +105,9 @@ mod tests {
         );
         assert_eq!(
             ok(Some("같은 글"), "같은 글"),
-            ("같은 글".into(), "".into())
+            ("같은 글".into(), String::new())
         );
-        assert_eq!(ok(Some("제목"), ""), ("제목".into(), "".into()));
+        assert_eq!(ok(Some("제목"), ""), ("제목".into(), String::new()));
     }
 
     #[test]

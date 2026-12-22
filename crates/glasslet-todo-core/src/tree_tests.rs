@@ -115,7 +115,7 @@ fn subtasks_show_under_their_parent_in_hand_order() {
         )
         .is_err()
     );
-    assert!(s.set_parent(&b, Some(&a1), Place::Bottom, NOW).is_err());
+    assert!(s.set_parent(&b, Some(&a1), &Place::Bottom, NOW).is_err());
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn indent_outdent_and_steps() {
         names(&[("A", false), ("B", true), ("D", false), ("C", false)])
     );
     assert!(s.indent(&c, NOW).unwrap());
-    s.set_parent(&a, Some(&d), Place::Top, NOW).unwrap();
+    s.set_parent(&a, Some(&d), &Place::Top, NOW).unwrap();
     assert_eq!(
         shown(&s),
         names(&[("D", false), ("A", true), ("B", true), ("C", true)])
@@ -361,7 +361,7 @@ fn a_finished_task_takes_no_subtasks_and_a_reopened_subtask_reopens_its_parent()
         )
         .is_err()
     );
-    assert!(s.set_parent(&q, Some(&p), Place::Bottom, NOW).is_err());
+    assert!(s.set_parent(&q, Some(&p), &Place::Bottom, NOW).is_err());
     assert!(s.undone(&c, Expect::Any, NOW).unwrap());
     assert!(!s.get(&p).unwrap().done, "the parent opens too");
     assert_eq!(s.parent_of(&c).as_deref(), Some(p.as_str()));
@@ -439,7 +439,7 @@ fn clear_finished_takes_finished_subtasks_once_and_leaves_open_ones() {
     s.done(&q, Expect::Any, NOW).unwrap();
     assert!(s.get(&c).unwrap().done);
     // D open again under its finished parent (as a sync can leave it).
-    for e in s.lists.iter_mut() {
+    for e in &mut s.lists {
         if let Some(x) = e.list.items.iter_mut().find(|x| x.id == d) {
             x.done = false;
         }
@@ -511,7 +511,7 @@ fn a_list_merged_into_another_keeps_order_subtasks_and_finished_ones() {
         "a finished subtask stays under its parent"
     );
     assert_eq!(s2.list_of(&d).unwrap().id, crate::store::DEFAULT_LIST);
-    assert!(s2.list(&w).unwrap().items.is_empty());
+    assert_eq!(s2.list(&w).unwrap().items.len(), 0);
     assert!(matches!(s2.find(&d), Some((_, At::Open(_) | At::Done(_)))));
     assert!(s.list_merge(&w, &w, NOW).is_err());
 }

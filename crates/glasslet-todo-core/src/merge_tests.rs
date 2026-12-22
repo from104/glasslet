@@ -67,7 +67,7 @@ fn m(base: Option<&Snapshot>, a: &Snapshot, b: &Snapshot) -> Merged {
     assert_eq!(x.aside, y.aside);
     let again = merge(Some(&x.result), &x.result, &x.result, &opts()).unwrap();
     assert_eq!(encode(&again.result), encode(&x.result), "not idempotent");
-    assert!(again.aside.is_empty());
+    assert_eq!(again.aside.len(), 0);
     let nobase = merge(None, &x.result, &x.result, &opts()).unwrap();
     assert_eq!(encode(&nobase.result), encode(&x.result));
     x
@@ -141,7 +141,7 @@ fn one_side_changed_wins_whatever_the_clocks() {
     });
     let r = m(Some(&base), &a, &base);
     assert_eq!(get(&r.result, "A").unwrap().1.title, "new");
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn delete_against_nothing_deletes() {
     assert!(get(&r.result, "A").is_none());
     assert!(r.result.trash.contains_key("A"));
     assert_eq!(r.result.lists["tasks"].list.gone.len(), 1);
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn first_sync_of_two_pcs_with_data_is_a_union_in_one_default_list() {
         .map(|t| t.id.as_str())
         .collect();
     assert_eq!(tasks, ["A1", "B1"]);
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
 }
 
 #[test]
@@ -854,7 +854,7 @@ fn a_reminder_or_repeat_never_loses_its_due() {
     assert!(
         r.aside
             .iter()
-            .any(|x| x.task.get("due").is_none_or(|d| d.is_null())),
+            .any(|x| x.task.get("due").is_none_or(serde_json::Value::is_null)),
         "the cleared copy is kept"
     );
 }
@@ -1003,7 +1003,7 @@ fn parent_merges_by_field_and_old_files_have_no_key() {
         (t.parent.as_deref(), t.title.as_str()),
         (Some("P"), "renamed")
     );
-    assert!(r.aside.is_empty());
+    assert_eq!(r.aside.len(), 0);
     // Outdent on one side (key gone) beats an unchanged other side.
     let r2 = m(
         Some(&r.result),

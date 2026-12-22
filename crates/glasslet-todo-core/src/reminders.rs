@@ -114,7 +114,7 @@ pub(crate) fn sync_locked(store: &Store, now: i64) -> io::Result<bool> {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_lowercase();
             if n.starts_with("todo")
-                && n.ends_with(".json")
+                && crate::store::has_ext(&n, "json")
                 && n != "todo.json"
                 && crate::store::is_conflict_name(&n)
             {

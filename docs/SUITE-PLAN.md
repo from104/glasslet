@@ -87,7 +87,7 @@
 3차: 기간 자연어, 보드 썸네일.
 
 ## 지원 플랫폼 (기현님 2026-11-28)
-- 1급: Linux(KDE·GNOME, XWayland 우선)와 Windows. macOS는 빌드만 유지, 검증은 하지 않음.
+- 1급: Linux(KDE·GNOME, XWayland 우선)와 Windows. macOS는 CI와 릴리스 빌드에서 제외(기현님 2026-12-23, 시험할 수 없음). 앱 코드는 남기며 빌드도 보장하지 않음.
 - Windows 체크리스트(모든 앱 공통, `glasslet-shell`에 둠):
   - 창 위치·항상 위: SetWindowPos로 됨. 모니터별 DPI가 달라도 위치가 맞게 저장(논리 좌표 + 모니터 식별), 화면 밖이면 보정.
   - 자동 시작(리부팅 후 그 자리): Windows는 시작프로그램 등록, Linux는 `~/.config/autostart/*.desktop`. 설정에서 켜고 끔.

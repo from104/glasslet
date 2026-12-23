@@ -1,0 +1,101 @@
+name: Rust setup
+description: Toolchain, Linux build dependencies and the cached build of the last run
+
+inputs:
+  name:
+    description: Cache name; one per kind of build
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      id: rust
+      with:
+        components: clippy
+
+    # The packages come from our cache: the runners' apt mirror sometimes takes
+    # minutes for 14 MB. A new package list needs a new key; the month in it
+    # keeps up with the runner image.
+    - id: month
+      shell: bash
+      run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      if: runner.os == 'Linux'
+      id: debs
+      with:
+        path: ~/debs
+        key: debs-ubuntu-22.04-1-${{ steps.month.outputs.month }}
+    - name: Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        if [ "${{ steps.debs.outputs.cache-hit }}" != true ] || ! sudo dpkg -i --refuse-downgrade ~/debs/*.deb >/dev/null; then
+          opts="-o Acquire::Retries=5 -o Acquire::http::Timeout=20"
+          mkdir -p ~/debs/partial
+          sudo apt-get $opts update
+          sudo apt-get $opts -o Dir::Cache::archives="$HOME/debs" install -f -y --no-install-recommends libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev libssl-dev qt6-base-dev qmake6
+          sudo rm -rf ~/debs/partial ~/debs/lock
+          sudo chown -R "$USER" ~/debs
+        fi
+        # yeslogic-fontconfig-sys watches this whole folder; with the time of
+        # the installation Cargo would compile Slint and every app again.
+        sudo find /usr/lib/x86_64-linux-gnu -exec touch -h -d 2000-01-01 {} +
+
+    # The runner's own disk (D:) is much faster than C:, where the tests'
+    # temp files go; lld links faster than link.exe.
+    - name: Windows speed
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        {
+          echo "TMP=$RUNNER_TEMP"
+          echo "TEMP=$RUNNER_TEMP"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld"
+        } >> "$GITHUB_ENV"
+
+    # Only a branch saves (after the job's last step, if all passed). A pull
+    # request reads the cache of its base branch; a tag's cache is of no use
+    # to any other run.
+    - uses: actions/cache@v4
+      if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
+        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
+    - uses: actions/cache/restore@v4
+      if: github.event_name == 'pull_request' || github.ref_type != 'branch'
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target
+        key: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ github.sha }}
+        restore-keys: ${{ inputs.name }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-
+
+    # The repository's caches share 10 GB: of the earlier ones keep the newest.
+    - name: Drop replaced caches
+      if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        gh cache list --ref "$GITHUB_REF" --key "${{ inputs.name }}-$RUNNER_OS-" \
+          --sort created_at --order desc --json id -q '.[1:][].id' | tr -d '\r' |
+          while read -r id; do gh cache delete "$id"; done
+
+    # The empty client file equals no file (glasslet-google/build.rs), but
+    # Cargo builds a crate that watches a missing file again every time.
+    - name: Mark unchanged sources
+      shell: bash
+      run: |
+        "$(command -v python3 || command -v python)" tools/ci/freshen.py restore
+        if [ ! -e .secrets/google-client.json ]; then
+          mkdir -p .secrets
+          touch -d 2000-01-01 .secrets/google-client.json 2>/dev/null || touch -t 200001010000 .secrets/google-client.json
+        fi

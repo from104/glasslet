@@ -64,7 +64,7 @@ cargo test                 # 모든 crate
 
 ## 패키지
 
-GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 소스 빌드. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP.md](DEVELOP.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
+GitHub 릴리스마다 형식별로 Suite 전체가 든 패키지가 하나씩 있다: deb와 rpm(`glasslet-suite`), Flatpak, Windows MSI. 스토어 배포 없음. Clock이 하루 한 번 새 릴리스를 확인하며 MSI, deb, rpm은 그 자리에서 업데이트한다. macOS 패키지 없음, macOS는 시험할 수 없어 빌드를 확인하지 않는다. `packaging/build.sh <대상>`으로 직접 빌드도 가능. [DEVELOP.md](DEVELOP.md#패키지)와 [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md) 참고.
 
 ### 한 줄 설치
 

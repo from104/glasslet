@@ -115,7 +115,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] Memo: 트레이를 만들지 못한 세션에서 마지막 창을 닫아도 앱이 끝나지 않음(글은 저장됨)
 - [x] 테스트 코드 절반으로(735개 → 382개)
 - [x] 코드 정리(docs/MODERNIZE-PLAN.md): clippy pedantic, 모듈 분할, `cargo deny`
-- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드(43b38fb), 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드(aac971c), 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화, 캘린더 사이 일정 이동
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
 

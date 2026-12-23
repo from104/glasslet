@@ -1,6 +1,6 @@
 //! Editing: the source's margin, live lines and the edit commands.
 
-use crate::app::Shared;
+use crate::app::{App, Shared};
 use crate::list::show_list;
 use crate::look::look_next;
 use crate::memo::ops::delete_memo;
@@ -11,7 +11,9 @@ use crate::{sync, view};
 use glasslet_memo_core::md;
 use glasslet_num::{to_index, to_int};
 use slint::{ModelRc, SharedString, VecModel};
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 use std::time::Instant;
 
 /// The source view's lines for its margin (kept with the text).
@@ -117,14 +119,98 @@ pub fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
     live_relines(ui);
 }
 
-/// Shows `text`, changed outside. A cursor in the text stays where it was,
+/// A window lost the keys to another one, or got them back (`back`).
+/// Leaving closes the line being edited, so the memo shows rendered; its
+/// place is kept, and coming back opens it there: typing just goes on.
+/// `wins`: the memos in that window.
+pub fn keys_moved(
+    app: &Weak<RefCell<App>>,
+    back: bool,
+    wins: impl FnOnce(&App) -> Vec<usize> + 'static,
+) {
+    // A phone's keyboard would come up by itself.
+    if crate::platform::MOBILE {
+        return;
+    }
+    let weak = app.clone();
+    // Later, as the event may come while the app is borrowed; and before
+    // the leave (`on_memo_focus_changed`) closes the line.
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(app) = weak.upgrade() else { return };
+        let wins = wins(&app.borrow());
+        for i in wins {
+            let (id, ui) = {
+                let a = app.borrow();
+                (a.wins[i].id, a.wins[i].ui.clone_strong())
+            };
+            if back {
+                resume(&app, id);
+                continue;
+            }
+            let l = ui.get_edit_line();
+            let live = ui.get_view_mode() == "live" && !ui.get_source_shown();
+            app.borrow_mut().wins[i].resume = (live && l >= 0).then(|| line_place(&ui, l));
+        }
+    });
+}
+
+/// Opens the line the memo `id` was left in, unless the keys went to
+/// another place in it meanwhile.
+fn resume(app: &Shared, id: i32) {
+    let Some(i) = app.borrow().win(id) else {
+        return;
+    };
+    let ui = app.borrow().wins[i].ui.clone_strong();
+    let Some(at) = app.borrow().wins[i].resume else {
+        return;
+    };
+    // The press that brought the window forward ends first: it may choose
+    // another line, and new rows would lose it.
+    if ui.get_pressing() {
+        let weak = Rc::downgrade(app);
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            if let Some(app) = weak.upgrade() {
+                resume(&app, id);
+            }
+        });
+        return;
+    }
+    app.borrow_mut().wins[i].resume = None;
+    if ui.get_view_mode() == "live"
+        && ui.get_edit_line() < 0
+        && !ui.invoke_is_focused()
+        && !ui.get_read_only()
+        && ui.get_lock_stage() == 0
+    {
+        open_at(&ui, at);
+    }
+}
+
+/// Where the cursor of the edited line `l` is in the whole text.
+fn line_place(ui: &MemoUi, l: i32) -> usize {
+    md::source_line_span(&ui.get_source(), to_index(l)).0 + to_index(ui.get_line_cursor().max(0))
+}
+
+/// Edits the line that holds the place `at` of the text, the cursor there.
+fn open_at(ui: &MemoUi, at: usize) {
+    let src = ui.get_source();
+    let at = md::follow(&src, &src, at);
+    let row = src[..at].matches('\n').count();
+    let c = at - md::source_line_span(&src, row).0;
+    line_start(ui, to_int::<i32>(row), to_int::<i32>(c));
+}
+
+/// Shows `text`, changed outside, in the memo window `i`. A cursor in the text stays where it was,
 /// so what is typed next still goes in.
-pub fn take_text(ui: &MemoUi, text: &str) {
+pub fn take_text(app: &Shared, i: usize, text: &str) {
+    let ui = &app.borrow().wins[i].ui.clone_strong();
     let old = ui.get_source();
+    let resume = app.borrow().wins[i].resume;
+    app.borrow_mut().wins[i].resume = resume.map(|at| md::follow(&old, text, at));
     let l = ui.get_edit_line();
     let live = l >= 0 && ui.get_view_mode() == "live";
     let at = if live {
-        md::source_line_span(&old, to_index(l)).0 + to_index(ui.get_line_cursor().max(0))
+        line_place(ui, l)
     } else {
         to_index(ui.invoke_cursor().max(0))
     };
@@ -138,9 +224,7 @@ pub fn take_text(ui: &MemoUi, text: &str) {
     }
     let at = md::follow(&old, text, at);
     if live {
-        let row = text[..at].matches('\n').count();
-        let c = at - md::source_line_span(text, row).0;
-        line_start(ui, to_int::<i32>(row), to_int::<i32>(c));
+        open_at(ui, at);
     } else {
         ui.invoke_select(to_int::<i32>(at), to_int::<i32>(at));
     }

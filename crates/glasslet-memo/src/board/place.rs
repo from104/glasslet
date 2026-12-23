@@ -177,6 +177,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             failed: false,
             rows: Vec::new(),
             gutter_from: 0,
+            resume: None,
             deleted: None,
         });
         ui

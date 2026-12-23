@@ -77,7 +77,7 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                         ui.set_outside_change(true);
                         app.borrow_mut().wins[i].held = true;
                     } else {
-                        take_text(&ui, &text);
+                        take_text(app, i, &text);
                         let hide = app.borrow().prefs.lock.hide_titles;
                         ui.set_memo_title(win_title(ui.get_locked(), hide, &text).into());
                     }

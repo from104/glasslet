@@ -14,6 +14,7 @@ use crate::lock::board::{board_lock, on_board_lock_answer};
 use crate::lock::{hide_locked_asked, on_memo_lock_answer};
 use crate::look::{look_next, with_keys};
 use crate::memo::create::new_memo;
+use crate::memo::edit::keys_moved;
 use crate::memo::edit::sync_key;
 use crate::memo::window::{apply_on_top, open_context_menu, open_memo, toast_follows};
 use crate::memo::wire::{
@@ -178,10 +179,14 @@ fn wire_events(app: &Shared, ui: &BoardWindow, id: i32) {
     let weak_app = Rc::downgrade(app);
     crate::platform::native::on_event(ui.window(), move |_, ev| {
         match *ev {
-            Event::Focused(true) => toast_follows(&weak_app, Some(id)),
+            Event::Focused(true) => {
+                toast_follows(&weak_app, Some(id));
+                keys_moved(&weak_app, true, move |a| frames_of(a, id));
+            }
             // A press on the desktop or another window closes the
             // pop-ups, the frames' too.
             Event::Focused(false) => {
+                keys_moved(&weak_app, false, move |a| frames_of(a, id));
                 if let Some(ui) = weak_ui.upgrade() {
                     ui.invoke_close_popups();
                 }
@@ -571,4 +576,13 @@ fn wire_moves(app: &Shared, ui: &BoardWindow, id: i32) {
             }
         }
     });
+}
+
+/// The open memos drawn in the board window `id`.
+fn frames_of(a: &App, id: i32) -> Vec<usize> {
+    let Some(bi) = a.bw(id) else {
+        return Vec::new();
+    };
+    let frames = &a.boards[bi].frames.model;
+    frames.iter().filter_map(|c| a.win(c.id)).collect()
 }

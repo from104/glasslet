@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 pub fn wire_memo(app: &Shared, ui: &MemoWindow, id: i32) {
     let weak = Rc::downgrade(app);
-    wire_context_menu(ui);
+    wire_context_menu(app, ui, id);
     ui.on_edited({
         let weak = weak.clone();
         move |_text| on_memo_edited(&weak, id)

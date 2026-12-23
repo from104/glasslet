@@ -576,6 +576,12 @@ impl MemoUi {
             MemoUi::Frame(f) => f.outs().line_anchor,
         }
     }
+    pub fn get_pressing(&self) -> bool {
+        match self {
+            MemoUi::Window(w) => w.get_pressing(),
+            MemoUi::Frame(f) => f.outs().pressing,
+        }
+    }
     pub fn get_typing(&self) -> bool {
         match self {
             MemoUi::Window(w) => w.get_typing(),

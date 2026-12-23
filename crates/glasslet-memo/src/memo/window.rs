@@ -7,6 +7,7 @@ use crate::list::show_list;
 use crate::lock::bio::bio_offer;
 use crate::lock::{sealed_heading, win_title};
 use crate::look::{look_into, tint_names, ui_words, with_keys};
+use crate::memo::edit::keys_moved;
 use crate::memo::edit::{line_start, sync_src_lines};
 use crate::memo::ops::close_win;
 use crate::memo::wire::wire_memo;
@@ -271,6 +272,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
             failed: false,
             rows: Vec::new(),
             gutter_from: 0,
+            resume: None,
             deleted: None,
         });
     }
@@ -394,9 +396,10 @@ pub fn open_context_menu(ui: &MemoUi, at: (f64, f64)) -> bool {
 /// A right press in a memo's body opens the glass menu (undo, cut, copy,
 /// paste, select all). It is caught from the window's events before the
 /// editor sees it: Slint's own context menu cannot take the glass look.
-pub fn wire_context_menu(ui: &MemoWindow) {
+pub fn wire_context_menu(app: &Shared, ui: &MemoWindow, id: i32) {
     use crate::platform::native::Event;
     let weak = ui.as_weak();
+    let weak_app = Rc::downgrade(app);
     crate::platform::native::on_event(ui.window(), move |_, ev| {
         match *ev {
             // A press on the desktop or another window closes the pop-ups.
@@ -404,6 +407,10 @@ pub fn wire_context_menu(ui: &MemoWindow) {
                 if let Some(ui) = weak.upgrade() {
                     ui.invoke_close_popups();
                 }
+                keys_moved(&weak_app, false, move |a| a.win(id).into_iter().collect());
+            }
+            Event::Focused(true) => {
+                keys_moved(&weak_app, true, move |a| a.win(id).into_iter().collect());
             }
             Event::RightPress(x, y) => {
                 let Some(ui) = weak.upgrade() else {

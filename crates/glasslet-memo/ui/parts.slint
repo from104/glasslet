@@ -115,6 +115,9 @@ export component MdView inherits VerticalLayout {
     // A drag under way (past a few pixels), and where the pointer is, in
     // window coordinates: each line checks whether it is under it.
     property <bool> dragging;
+    // The pointer is down on a line's words or on its box.
+    property <bool> box-pressed;
+    out property <bool> pressing: root.box-pressed || root.dragging || (root.anc-line >= 0 && !root.has-sel);
     property <length> press-x;
     property <length> press-y;
     property <length> probe-x;
@@ -311,7 +314,7 @@ export component MdView inherits VerticalLayout {
                 animate background, border-color { duration: Motion.hover; }
                 if l.checked: Icon { x: 1px; y: 1px; width: 13px; height: 13px; d: Icons.check; fill: Look.fg; }
             }
-            bt := TouchArea { x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
+            bt := TouchArea { pointer-event(e) => { root.box-pressed = e.kind == PointerEventKind.down; } x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
         }
         if l.kind == 6: Rectangle { width: 3px; border-radius: 1.5px; background: accent.with-alpha(0.7); }
         if l.kind == 9: Rectangle {

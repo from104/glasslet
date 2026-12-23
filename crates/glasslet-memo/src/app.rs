@@ -40,6 +40,9 @@ pub struct Win {
     /// a margin drag started on.
     pub rows: Vec<(f32, f32)>,
     pub gutter_from: usize,
+    /// Live view: where the cursor was in the text when another window took
+    /// the keys. The line opens there again when they come back.
+    pub resume: Option<usize>,
     /// Deleted, showing Undo until this time.
     pub deleted: Option<(Instant, Trashed)>,
 }

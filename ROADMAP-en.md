@@ -111,7 +111,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Saves on their own thread (all five apps): the window froze on a busy disk
 - [x] Calc: first window height on a low screen
 - [x] Memo: typed text lost in a memo the CLI or the sync changed, in a new memo whose window came late, and in an empty memo after a visit to another window
-- [ ] Memo: after leaving and coming back to a memo with text, letters and Ctrl+N do nothing until a line is clicked
+- [x] Memo: after leaving and coming back to a memo with text, typing goes on where it was (before, letters and Ctrl+N did nothing until a line was clicked)
 - [ ] Memo: where the tray icon cannot be made, the app keeps running after its last window closes (the text is saved)
 - [x] Test code cut to half (735 → 382 tests)
 - [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`

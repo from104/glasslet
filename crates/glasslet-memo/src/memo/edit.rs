@@ -170,15 +170,22 @@ pub fn keys_moved(
 /// the cursor is in a line that is open; a second loss in a row finds none
 /// open and changes nothing.
 fn keep_places(a: &mut App, back: bool, wins: &impl Fn(&App) -> Vec<usize>) {
-    for i in wins(a) {
+    let wins = wins(a);
+    for &i in &wins {
         a.wins[i].left.away = !back;
-        if back {
-            continue;
-        }
+    }
+    if back {
+        return;
+    }
+    let open = wins.iter().find_map(|&i| {
         let ui = &a.wins[i].ui;
         let l = ui.get_edit_line();
-        if l >= 0 && ui.get_view_mode() == "live" && !ui.get_source_shown() {
-            a.wins[i].left.at = Some(line_place(ui, l));
+        let live = ui.get_view_mode() == "live" && !ui.get_source_shown();
+        (live && l >= 0).then(|| (i, line_place(ui, l)))
+    });
+    if let Some((open, at)) = open {
+        for i in wins {
+            a.wins[i].left.at = (i == open).then_some(at);
         }
     }
 }

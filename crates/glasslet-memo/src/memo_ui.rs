@@ -582,6 +582,21 @@ impl MemoUi {
             MemoUi::Frame(f) => f.outs().pressing,
         }
     }
+    /// Something in the memo's window has the keys, in a board the board
+    /// itself or any of its memos.
+    pub fn keys_taken(&self) -> bool {
+        match self {
+            MemoUi::Window(w) => w.get_keys_taken(),
+            MemoUi::Frame(f) => {
+                let outs = f.frames.outs.borrow();
+                f.board.get_keys_taken()
+                    || f.frames
+                        .model
+                        .iter()
+                        .any(|c| outs.get(&c.id).is_some_and(|o| o.keys_taken))
+            }
+        }
+    }
     pub fn get_typing(&self) -> bool {
         match self {
             MemoUi::Window(w) => w.get_typing(),

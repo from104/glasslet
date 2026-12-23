@@ -19,6 +19,7 @@ export struct MemoOuts {
     line-cursor: int,
     typing: bool,
     pressing: bool,
+    keys-taken: bool,
     editor-h: length,
     rows-h: length,
     render-has-selection: bool,
@@ -161,6 +162,8 @@ export component MemoBody inherits Rectangle {
     // The text itself has the keys (no menu, button or list).
     out property <bool> typing: editor.has-focus || md.edit-focused;
     out property <bool> pressing: md.pressing;
+    // The keys are somewhere in this memo already.
+    out property <bool> keys-taken: root.has-focus-in || root.menu-open || root.glass-open || root.saving-as || root.deleted;
     // The selection when the menu opened (Rust sets them on the right press).
     in property <int> ctx-anchor;
     in property <int> ctx-cursor;
@@ -329,6 +332,7 @@ export component MemoBody inherits Rectangle {
         line-cursor: md.edit-at,
         typing: root.typing,
         pressing: root.pressing,
+        keys-taken: root.keys-taken,
         editor-h: editor.preferred-height,
         rows-h: rows-layout.preferred-height,
         render-has-selection: root.render-has-selection,
@@ -1267,6 +1271,7 @@ export component MemoWindow inherits Window {
     out property <int> line-cursor: body.line-cursor;
     out property <bool> typing: body.typing;
     out property <bool> pressing: body.pressing;
+    out property <bool> keys-taken: body.keys-taken;
     in property <int> ctx-anchor <=> body.ctx-anchor;
     in property <int> ctx-cursor <=> body.ctx-cursor;
     public function context-action(id: string) { body.context-action(id); }

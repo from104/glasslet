@@ -3,7 +3,7 @@
 // `area-*`); the board itself is the glass they lie on, with the board's
 // name, search, new memo, pin, colour and the window buttons above.
 
-import { Look, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Scrim, ConfirmDialog, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, ToastStack, Toast, KeyTooltip, Scrim, ConfirmDialog, Icons, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar, MdLine } from "parts.slint";
 import { MemoBody, MemoOuts } from "memo.slint";
@@ -220,6 +220,8 @@ export component BoardWindow inherits Window {
     // Every pop-up of this window: one is open at a time.
     public function close-popups() { root.glass-open = false; }
     property <bool> any-popup: root.glass-open;
+    // Something of the board itself has the keys, no memo's text.
+    out property <bool> keys-taken: root.any-popup || root.renaming || root.board-lock-stage > 0 || root.confirm-id != "" || search.focused || keys.has-focus || KeyNav.focused > 0;
     // A press on the title row or an empty edge closes the pop-ups (기현님).
     function dismiss-popups() { if (root.any-popup) { root.close-popups(); keys.focus(); } }
 

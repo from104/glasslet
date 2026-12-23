@@ -132,31 +132,48 @@ pub fn keys_moved(
     if crate::platform::MOBILE {
         return;
     }
+    // Leaving is read at the event, before `on_memo_focus_changed` closes
+    // the line; only a borrowed app makes it wait.
+    if !back
+        && let Some(app) = app.upgrade()
+        && let Ok(mut a) = app.try_borrow_mut()
+    {
+        keep_places(&mut a, wins);
+        return;
+    }
     let weak = app.clone();
-    // Later, as the event may come while the app is borrowed; and before
-    // the leave (`on_memo_focus_changed`) closes the line.
     slint::Timer::single_shot(Duration::ZERO, move || {
         let Some(app) = weak.upgrade() else { return };
-        let wins = wins(&app.borrow());
-        for i in wins {
-            let (id, ui) = {
-                let a = app.borrow();
-                (a.wins[i].id, a.wins[i].ui.clone_strong())
-            };
-            if back {
-                resume(&app, id);
-                continue;
-            }
-            let l = ui.get_edit_line();
-            let live = ui.get_view_mode() == "live" && !ui.get_source_shown();
-            app.borrow_mut().wins[i].resume = (live && l >= 0).then(|| line_place(&ui, l));
+        if !back {
+            keep_places(&mut app.borrow_mut(), wins);
+            return;
+        }
+        let ids: Vec<i32> = {
+            let a = app.borrow();
+            wins(&a).into_iter().map(|i| a.wins[i].id).collect()
+        };
+        for id in ids {
+            resume(&app, id, 40);
         }
     });
 }
 
+/// Keeps where the cursor is in each of `wins` that has a line open. A
+/// second loss in a row finds none open and changes nothing.
+fn keep_places(a: &mut App, wins: impl FnOnce(&App) -> Vec<usize>) {
+    for i in wins(a) {
+        let ui = &a.wins[i].ui;
+        let l = ui.get_edit_line();
+        if l >= 0 && ui.get_view_mode() == "live" && !ui.get_source_shown() {
+            a.wins[i].resume = Some(line_place(ui, l));
+        }
+    }
+}
+
 /// Opens the line the memo `id` was left in, unless the keys went to
-/// another place in it meanwhile.
-fn resume(app: &Shared, id: i32) {
+/// another place in the window meanwhile. `tries`: how often a press still
+/// down is waited for.
+fn resume(app: &Shared, id: i32, tries: u32) {
     let Some(i) = app.borrow().win(id) else {
         return;
     };
@@ -166,11 +183,11 @@ fn resume(app: &Shared, id: i32) {
     };
     // The press that brought the window forward ends first: it may choose
     // another line, and new rows would lose it.
-    if ui.get_pressing() {
+    if ui.get_pressing() && tries > 0 {
         let weak = Rc::downgrade(app);
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             if let Some(app) = weak.upgrade() {
-                resume(&app, id);
+                resume(&app, id, tries - 1);
             }
         });
         return;
@@ -178,7 +195,8 @@ fn resume(app: &Shared, id: i32) {
     app.borrow_mut().wins[i].resume = None;
     if ui.get_view_mode() == "live"
         && ui.get_edit_line() < 0
-        && !ui.invoke_is_focused()
+        && !ui.keys_taken()
+        && !ui.get_pressing()
         && !ui.get_read_only()
         && ui.get_lock_stage() == 0
     {

@@ -314,7 +314,7 @@ export component MdView inherits VerticalLayout {
                 animate background, border-color { duration: Motion.hover; }
                 if l.checked: Icon { x: 1px; y: 1px; width: 13px; height: 13px; d: Icons.check; fill: Look.fg; }
             }
-            bt := TouchArea { pointer-event(e) => { root.box-pressed = e.kind == PointerEventKind.down; } x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
+            bt := TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.box-pressed = true; } else if (e.kind != PointerEventKind.move) { root.box-pressed = false; } } x: -5px; y: -5px; width: parent.width + 10px; height: parent.height + 10px; mouse-cursor: pointer; clicked => { root.toggle(l.line); } }
         }
         if l.kind == 6: Rectangle { width: 3px; border-radius: 1.5px; background: accent.with-alpha(0.7); }
         if l.kind == 9: Rectangle {

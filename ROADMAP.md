@@ -117,7 +117,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] 코드 정리(docs/MODERNIZE-PLAN.md): clippy pedantic, 모듈 분할, `cargo deny`
 - [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드(aac971c), 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화, 캘린더 사이 일정 이동
-- [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
+- [x] 릴리스 절차 8~9단계: 2026-12-23 태그 v0.4.6(91aa0c7f)과 게시(자산 9개와 SHA256SUMS 확인), 한 줄 설치(Ubuntu 24.04 컨테이너, 0.4.6), 사이트
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)

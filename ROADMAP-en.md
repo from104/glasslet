@@ -117,7 +117,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Code cleanup (docs/MODERNIZE-PLAN.md): clippy pedantic, split modules, `cargo deny`
 - [x] Release steps 1 to 6: version, docs, CI test build (aac971c), install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync on a real account, move an event between calendars
-- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+- [x] Release steps 8 to 9: 2026-12-23 tag v0.4.6 (91aa0c7f) and publication (9 assets checked against SHA256SUMS), one-line install (Ubuntu 24.04 container, 0.4.6), site
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

@@ -105,6 +105,13 @@ export component MdView inherits VerticalLayout {
     // -1 = the line's start, 1000000 = its end (the md signs included).
     out property <int> sel-a-off: by-lines ? -1 : fwd ? anc-off : foc-off;
     out property <int> sel-b-off: by-lines ? 1000000 : fwd ? foc-off : anc-off;
+    // A press that was taken away: no release will come for it.
+    function let-go() {
+        root.dragging = false;
+        if (!root.has-sel) { root.clear-sel(); }
+    }
+    // New rows drop the box under a press, and its release with it.
+    changed lines => { root.box-pressed = false; }
     public function clear-sel() { root.anc-line = -1; root.foc-line = -1; root.by-lines = false; }
     public function select-all-lines() {
         if (root.lines.length == 0) { return; }
@@ -360,6 +367,7 @@ export component MdView inherits VerticalLayout {
                     }
                 }
                 pointer-event(e) => {
+                    if (e.kind == PointerEventKind.cancel) { root.let-go(); }
                     if (e.button != PointerEventButton.left) { return; }
                     if (e.kind == PointerEventKind.down) { root.held = false; }
                     if (root.held) { return; }
@@ -418,6 +426,7 @@ export component MdView inherits VerticalLayout {
                     }
                 }
                 pointer-event(e) => {
+                    if (e.kind == PointerEventKind.cancel) { root.let-go(); }
                     if (e.button != PointerEventButton.left) { return; }
                     if (e.kind == PointerEventKind.down) { root.held = false; }
                     if (root.held) { return; }

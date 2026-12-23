@@ -25,6 +25,16 @@ pub const SAVE_AFTER: Duration = Duration::from_millis(500);
 /// A deleted memo's window offers Undo this long before it goes.
 pub const UNDO_FOR: Duration = Duration::from_secs(5);
 
+/// A memo whose window lost the keys to another one.
+#[derive(Clone, Copy, Default)]
+pub struct Left {
+    /// Live view: where the cursor was in the text. The line opens there
+    /// again when the keys come back.
+    pub at: Option<usize>,
+    /// Another window has the keys now.
+    pub away: bool,
+}
+
 pub struct Win {
     pub id: i32,
     pub path: String,
@@ -40,9 +50,7 @@ pub struct Win {
     /// a margin drag started on.
     pub rows: Vec<(f32, f32)>,
     pub gutter_from: usize,
-    /// Live view: where the cursor was in the text when another window took
-    /// the keys. The line opens there again when they come back.
-    pub resume: Option<usize>,
+    pub left: Left,
     /// Deleted, showing Undo until this time.
     pub deleted: Option<(Instant, Trashed)>,
 }

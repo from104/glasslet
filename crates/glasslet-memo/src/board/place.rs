@@ -1,7 +1,7 @@
 //! Memo frames on a board: making and placing them.
 
 use crate::FrameCard;
-use crate::app::{App, Shared, Win};
+use crate::app::{App, Left, Shared, Win};
 use crate::board::basket::set_baskets;
 use crate::board::board_paths;
 use crate::board::frames::flush_frame_save;
@@ -177,7 +177,7 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
             failed: false,
             rows: Vec::new(),
             gutter_from: 0,
-            resume: None,
+            left: Left::default(),
             deleted: None,
         });
         ui

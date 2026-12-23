@@ -221,7 +221,7 @@ export component BoardWindow inherits Window {
     public function close-popups() { root.glass-open = false; }
     property <bool> any-popup: root.glass-open;
     // Something of the board itself has the keys, no memo's text.
-    out property <bool> keys-taken: root.any-popup || root.renaming || root.board-lock-stage > 0 || root.confirm-id != "" || search.focused || keys.has-focus || KeyNav.focused > 0;
+    out property <bool> keys-taken: root.any-popup || root.menu-open || root.renaming || root.board-lock-stage > 0 || root.confirm-id != "" || search.focused || keys.has-focus || KeyNav.focused > 0;
     // A press on the title row or an empty edge closes the pop-ups (기현님).
     function dismiss-popups() { if (root.any-popup) { root.close-popups(); keys.focus(); } }
 

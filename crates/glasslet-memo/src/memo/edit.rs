@@ -126,26 +126,34 @@ pub fn line_start(ui: &MemoUi, line: i32, cursor: i32) {
 pub fn keys_moved(
     app: &Weak<RefCell<App>>,
     back: bool,
-    wins: impl FnOnce(&App) -> Vec<usize> + 'static,
+    wins: impl Fn(&App) -> Vec<usize> + 'static,
 ) {
     // A phone's keyboard would come up by itself.
     if crate::platform::MOBILE {
         return;
     }
-    // Leaving is read at the event, before `on_memo_focus_changed` closes
-    // the line; only a borrowed app makes it wait.
-    if !back
-        && let Some(app) = app.upgrade()
-        && let Ok(mut a) = app.try_borrow_mut()
-    {
-        keep_places(&mut a, wins);
+    // Read at the event: `on_memo_focus_changed` closes the line soon after,
+    // and the keys may go again at once. Only a borrowed app makes it wait.
+    let told = app.upgrade().is_some_and(|app| {
+        let Ok(mut a) = app.try_borrow_mut() else {
+            return false;
+        };
+        keep_places(&mut a, back, &wins);
+        true
+    });
+    if told && !back {
         return;
     }
+    // Coming back waits a little more: the press that did it, and what a
+    // board's memo tells of itself, arrive after the event.
+    let wait = Duration::from_millis(if back { 20 } else { 0 });
     let weak = app.clone();
-    slint::Timer::single_shot(Duration::ZERO, move || {
+    slint::Timer::single_shot(wait, move || {
         let Some(app) = weak.upgrade() else { return };
+        if !told {
+            keep_places(&mut app.borrow_mut(), back, &wins);
+        }
         if !back {
-            keep_places(&mut app.borrow_mut(), wins);
             return;
         }
         let ids: Vec<i32> = {
@@ -158,14 +166,19 @@ pub fn keys_moved(
     });
 }
 
-/// Keeps where the cursor is in each of `wins` that has a line open. A
-/// second loss in a row finds none open and changes nothing.
-fn keep_places(a: &mut App, wins: impl FnOnce(&App) -> Vec<usize>) {
+/// Marks each of `wins` as left or come back (`back`). Leaving keeps where
+/// the cursor is in a line that is open; a second loss in a row finds none
+/// open and changes nothing.
+fn keep_places(a: &mut App, back: bool, wins: &impl Fn(&App) -> Vec<usize>) {
     for i in wins(a) {
+        a.wins[i].left.away = !back;
+        if back {
+            continue;
+        }
         let ui = &a.wins[i].ui;
         let l = ui.get_edit_line();
         if l >= 0 && ui.get_view_mode() == "live" && !ui.get_source_shown() {
-            a.wins[i].resume = Some(line_place(ui, l));
+            a.wins[i].left.at = Some(line_place(ui, l));
         }
     }
 }
@@ -178,7 +191,7 @@ fn resume(app: &Shared, id: i32, tries: u32) {
         return;
     };
     let ui = app.borrow().wins[i].ui.clone_strong();
-    let Some(at) = app.borrow().wins[i].resume else {
+    let Some(at) = app.borrow().wins[i].left.at else {
         return;
     };
     // The press that brought the window forward ends first: it may choose
@@ -192,7 +205,11 @@ fn resume(app: &Shared, id: i32, tries: u32) {
         });
         return;
     }
-    app.borrow_mut().wins[i].resume = None;
+    // Left again meanwhile: the next coming back does it.
+    if app.borrow().wins[i].left.away {
+        return;
+    }
+    app.borrow_mut().wins[i].left.at = None;
     if ui.get_view_mode() == "live"
         && ui.get_edit_line() < 0
         && !ui.keys_taken()
@@ -223,8 +240,8 @@ fn open_at(ui: &MemoUi, at: usize) {
 pub fn take_text(app: &Shared, i: usize, text: &str) {
     let ui = &app.borrow().wins[i].ui.clone_strong();
     let old = ui.get_source();
-    let resume = app.borrow().wins[i].resume;
-    app.borrow_mut().wins[i].resume = resume.map(|at| md::follow(&old, text, at));
+    let resume = app.borrow().wins[i].left.at;
+    app.borrow_mut().wins[i].left.at = resume.map(|at| md::follow(&old, text, at));
     let l = ui.get_edit_line();
     let live = l >= 0 && ui.get_view_mode() == "live";
     let at = if live {

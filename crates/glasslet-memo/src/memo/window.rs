@@ -1,6 +1,6 @@
 //! A memo's window: opening, making and showing it.
 
-use crate::app::{App, Shared, Win};
+use crate::app::{App, Left, Shared, Win};
 use crate::board::basket::set_baskets;
 use crate::board::open_board;
 use crate::list::show_list;
@@ -272,7 +272,7 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
             failed: false,
             rows: Vec::new(),
             gutter_from: 0,
-            resume: None,
+            left: Left::default(),
             deleted: None,
         });
     }

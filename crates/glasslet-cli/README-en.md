@@ -37,7 +37,7 @@ glasslet-cli clock alarm next --count 5            # the coming ringings
 glasslet-cli clock timer start 25m --label tea     # needs a running Clock (exit code 3 if not)
 glasslet-cli clock timer stop 3f                   # stops at its full length; `timer rm` removes it
 glasslet-cli clock remind "take medicine" --in 30m
-glasslet-cli clock face flip                       # the clock face: analog, digital, flip, next (cycles); no word shows it
+glasslet-cli clock face flip                       # the clock face: analog, flip, next (cycles); no word shows it
 glasslet-cli clock doctor                          # is Clock running, folders, tray, sound
 ```
 

@@ -12,60 +12,64 @@ export struct DialMark {
     label: string,
 }
 
-// Segment digits (ClockFace style 1): "88:88" unlit behind the time, the
-// seconds smaller beside it, the half of the day above.
-component SegmentTime inherits Rectangle {
-    in property <string> hh;
-    in property <string> mm;
-    in property <string> ss;
-    in property <string> ampm;
-    in property <length> size;
+// Half of a flip card: `text` as the whole card shows it, cut at the split.
+component FlipHalf inherits Rectangle {
+    in property <string> text;
+    in property <bool> top;
     in property <Tint> tint;
-    // "!" is the font's blank of a digit's width: 9:05 lines up with 12:05.
-    property <string> big: (root.hh.character-count < 2 ? "!" : "") + root.hh + ":" + root.mm;
-    property <color> lit: Look.fg.with-alpha(0.9);
-    property <color> unlit: Look.fg.with-alpha(Look.light ? 0.06 : 0.09);
-    width: main.preferred-width + (root.ss != "" ? sec.preferred-width + root.size * 0.12 : 0px);
-    height: root.size * 1.2;
-    main := Rectangle {
-        x: 0;
-        width: lit-big.preferred-width;
-        Text { accessible-role: none; text: "88:88"; font-family: "Glasslet LCD"; font-size: root.size; color: root.unlit; }
-        lit-big := Text { accessible-role: none; text: root.big; font-family: "Glasslet LCD"; font-size: root.size; color: root.lit; }
+    in property <color> ink;
+    // How far the half is turned away from the light, 0 to 1.
+    in property <float> shade;
+    in property <length> digits;
+    property <length> card: self.height * 2;
+    property <float> r: 0.1;
+    // Opaque, lighter toward the top: a falling half hides what is under it.
+    pure function tone(n: float) -> color {
+        return Look.light ? #ffffff.mix(tint.note, n * 4.5) : #ffffff.mix(tint.top, n);
     }
-    sec := Rectangle {
-        x: main.width + root.size * 0.12;
-        y: (root.height - root.size) / 2 + root.size * 0.42;
-        width: lit-sec.preferred-width;
-        height: root.size * 0.5;
-        visible: root.ss != "";
-        Text { accessible-role: none; text: "88"; font-family: "Glasslet LCD"; font-size: root.size * 0.5; color: root.unlit; }
-        lit-sec := Text { accessible-role: none; text: root.ss; font-family: "Glasslet LCD"; font-size: root.size * 0.5; color: Look.ink(root.tint.accent); }
-    }
-    if root.ampm != "": Text {
+    clip: true;
+    border-top-left-radius: top ? card * r : 0px;
+    border-top-right-radius: top ? card * r : 0px;
+    border-bottom-left-radius: top ? 0px : card * r;
+    border-bottom-right-radius: top ? 0px : card * r;
+    background: top
+        ? @linear-gradient(180deg, tone(0.22) 0%, tone(0.14) 100%)
+        : @linear-gradient(180deg, tone(0.09) 0%, tone(0.04) 100%);
+    Text {
         accessible-role: none;
-        x: 0;
-        y: -root.size * 0.42;
-        text: root.ampm;
-        font-size: root.size * 0.3;
-        color: Look.soft(0.7);
+        y: root.top ? 0px : -root.height;
+        height: root.card;
+        text: root.text;
+        color: root.ink;
+        font-size: root.digits;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
+    Rectangle { background: #000000.with-alpha(root.shade * 0.45); }
 }
 
-// A flip card (ClockFace style 2): two digits on a glass card split in the
-// middle. When they change, the old top half folds down over the new one.
+// A flip card: two digits on a card split in the middle. When they change,
+// the old top half folds down and lands as the new bottom half. Square:
+// give it a size.
 component FlipCard inherits Rectangle {
     in property <string> text;
     // A small word in the top left corner ("PM").
     in property <string> corner;
-    in property <float> k: 1;
+    in property <length> size;
     in property <Tint> tint;
+    in property <color> ink: Look.fg;
+    // The digits fill 80% of the card in any font, also where text is scaled
+    // (a phone's font size).
+    property <length> digits: root.size * 0.8 / (ruler.preferred-width / 100px);
+    ruler := Text { accessible-role: none; visible: false; text: "00"; font-size: 100px; font-weight: 500; }
+    in property <duration> turn-time: 460ms;
     // The digits before the change, and the change's progress 0 → 1.
     property <string> was;
     property <string> now;
     property <int> flips;
     property <float> turn: root.flips;
-    animate turn { duration: Motion.moves ? 460ms : 0ms; easing: Ease.both; }
+    animate turn { duration: Motion.moves ? root.turn-time : 0ms; easing: Ease.both; }
     property <float> f: Math.clamp(1 - (root.flips - root.turn), 0, 1);
     init => {
         self.was = self.text;
@@ -76,61 +80,143 @@ component FlipCard inherits Rectangle {
         self.now = self.text;
         self.flips += 1;
     }
-    property <length> half: self.height / 2;
-    property <length> fs: 40px * root.k;
-    property <brush> card: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.10 : 0.16) 0%, Look.fg.with-alpha(Look.light ? 0.05 : 0.08) 100%);
-    property <color> ink: Look.fg.with-alpha(0.92);
-    border-radius: 7px * root.k;
-    background: root.card;
-    border-width: 1px;
-    border-color: Look.fg.with-alpha(Look.light ? 0.16 : 0.22);
+    property <length> half: root.size / 2;
+    width: root.size;
+    height: root.size;
     accessible-role: none;
-    // The new top half, and the old bottom half until the flap lands.
+    // The card's shadow.
     Rectangle {
-        y: 0;
-        height: root.half;
-        clip: true;
-        Text { y: 0; height: root.height; text: root.now; font-size: root.fs; font-weight: 300; color: root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        border-radius: root.size * 0.1;
+        background: Look.light ? #ffffff : root.tint.top;
+        drop-shadow-blur: root.size * 0.1;
+        drop-shadow-offset-y: root.size * 0.03;
+        drop-shadow-color: Look.light ? #0000001f : #00000059;
     }
-    Rectangle {
+    // The new top half, and the old bottom half until the flap lands.
+    FlipHalf { y: 0; height: root.half; top: true; text: root.now; tint: root.tint; ink: root.ink; digits: root.digits; }
+    FlipHalf {
         y: root.half;
         height: root.half;
-        clip: true;
-        Text { y: -root.half; height: root.height; text: root.f < 1 ? root.was : root.now; font-size: root.fs; font-weight: 300; color: root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+        text: root.f < 1 ? root.was : root.now;
+        tint: root.tint;
+        ink: root.ink;
+        digits: root.digits;
+        // The falling half's shadow.
+        shade: root.f < 1 ? root.f * 0.5 : 0;
     }
-    // The falling flap: the old top half, folding toward the middle.
-    if root.f < 0.5: Rectangle {
+    if root.f < 0.5: FlipHalf {
         y: 0;
         height: root.half;
-        clip: true;
-        border-radius: root.border-radius;
-        background: root.card;
+        top: true;
+        text: root.was;
+        tint: root.tint;
+        ink: root.ink;
+        digits: root.digits;
+        shade: root.f;
         transform-origin: { x: self.width / 2, y: self.height };
         transform-scale-y: 1 - 2 * root.f;
-        Text { y: 0; height: root.height; text: root.was; font-size: root.fs; font-weight: 300; color: root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-        Rectangle { background: #000000; opacity: root.f * 0.5; }
     }
-    // The landing flap: the new bottom half, unfolding from the middle.
-    if root.f >= 0.5 && root.f < 1: Rectangle {
+    if root.f >= 0.5 && root.f < 1: FlipHalf {
         y: root.half;
         height: root.half;
-        clip: true;
-        border-radius: root.border-radius;
-        background: root.card;
+        text: root.now;
+        tint: root.tint;
+        ink: root.ink;
+        digits: root.digits;
+        shade: 1 - root.f;
         transform-origin: { x: self.width / 2, y: 0 };
         transform-scale-y: 2 * root.f - 1;
-        Text { y: -root.half; height: root.height; text: root.now; font-size: root.fs; font-weight: 300; color: root.ink; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
-        Rectangle { background: #000000; opacity: (1 - root.f) * 0.5; }
     }
-    // The split.
-    Rectangle { y: root.half - 0.5px; height: 1px; background: Look.light ? #00000026 : #00000059; }
+    // The split and the rim.
+    Rectangle {
+        y: root.half - self.height / 2;
+        height: max(1px, root.size * 0.016);
+        background: #000000.with-alpha(Look.light ? 0.16 : 0.45);
+    }
+    Rectangle {
+        border-radius: root.size * 0.1;
+        border-width: 1px;
+        border-color: Look.fg.with-alpha(0.14);
+    }
     if root.corner != "": Text {
-        x: 6px * root.k;
-        y: 4px * root.k;
-        text: root.corner;
-        font-size: 9px * root.k;
-        color: Look.soft(0.7);
         accessible-role: none;
+        x: root.size * 0.08;
+        y: root.size * 0.03;
+        text: root.corner;
+        font-size: max(9px, root.size * 0.1);
+        font-weight: 600;
+        color: Look.soft(0.7);
+    }
+}
+
+// The time on flip cards: hours, minutes and the seconds in the accent ink.
+export component FlipClock inherits HorizontalLayout {
+    in property <Tint> tint;
+    // The hours as shown (12 or 24 hours), the half of the day or "".
+    in property <string> hh;
+    in property <string> mm;
+    // "" = no seconds.
+    in property <string> ss;
+    in property <string> ampm;
+    // The hour card's side.
+    in property <length> size: 96px;
+    // A line of equal cards, the half of the day before them; else the
+    // seconds are a small card and the half sits on the hour card.
+    in property <bool> line;
+    // The whole width for a card of 1px: 2 cards, the seconds, 2 gaps.
+    out property <float> span: (root.line ? 3 : 2.42) + 0.16;
+    alignment: center;
+    spacing: root.size * 0.08;
+    accessible-role: image;
+    accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
+    if root.line && root.ampm != "": Text {
+        accessible-role: none;
+        text: root.ampm;
+        color: Look.soft(0.72);
+        font-size: root.size * 0.42;
+        vertical-alignment: center;
+    }
+    FlipCard { text: root.hh; corner: root.line ? "" : root.ampm; size: root.size; tint: root.tint; }
+    FlipCard { text: root.mm; size: root.size; tint: root.tint; }
+    if root.ss != "": Rectangle {
+        width: sec.size;
+        sec := FlipCard {
+            y: parent.height - self.height;
+            text: root.ss;
+            size: root.line ? root.size : root.size * 0.42;
+            tint: root.tint;
+            ink: Look.ink(root.tint.accent);
+            turn-time: 300ms;
+        }
+    }
+}
+
+// The digital face: the date, the flip clock, and the lines under it. Give
+// it a width and the room it may fill; its height follows.
+export component FlipFace inherits Rectangle {
+    in property <Tint> tint;
+    in property <length> room;
+    in property <string> hh;
+    in property <string> mm;
+    in property <string> ss;
+    in property <string> ampm;
+    in property <string> top-text;
+    in property <string> bottom-text;
+    in property <string> foot-text;
+    property <length> size: max(28px, min(root.width / clock.span, root.room / 1.75));
+    property <length> words: Math.clamp(root.size * 0.12, 11px, 26px);
+    height: col.preferred-height;
+    accessible-role: image;
+    accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
+    // The lines are hidden from the screen reader as children; say them here.
+    accessible-description: root.top-text + (root.bottom-text != "" ? ", " + root.bottom-text : "") + (root.foot-text != "" ? ", " + root.foot-text : "");
+    col := VerticalLayout {
+        width: parent.width;
+        spacing: root.words * 0.5;
+        if root.top-text != "": Text { accessible-role: none; text: root.top-text; color: Look.soft(0.72); font-size: root.words; horizontal-alignment: center; }
+        clock := FlipClock { accessible-role: none; hh: root.hh; mm: root.mm; ss: root.ss; ampm: root.ampm; size: root.size; tint: root.tint; }
+        if root.bottom-text != "": Text { accessible-role: none; text: root.bottom-text; color: Look.soft(0.62); font-size: root.words * 0.9; horizontal-alignment: center; }
+        if root.foot-text != "": Text { accessible-role: none; text: root.foot-text; color: Look.ink(root.tint.accent); font-size: root.words * 0.9; font-weight: 600; horizontal-alignment: center; }
     }
 }
 
@@ -155,14 +241,6 @@ export component ClockFace inherits Rectangle {
     in property <string> foot-text;
     in property <color> foot-color: Look.ink(tint.accent);
     in property <[DialMark]> marks;
-    // 0 hands, 1 segment digits, 2 flip cards (Clock's "face" setting).
-    in property <int> style;
-    // The time as text for styles 1 and 2: the hours as shown (12 or 24
-    // hours), minutes, seconds, and the half of the day ("PM", "오후") or "".
-    in property <string> hh;
-    in property <string> mm;
-    in property <string> ss;
-    in property <string> ampm;
     height: self.width;
     border-radius: self.width / 2;
     property <float> k: self.width / 200px;
@@ -179,14 +257,12 @@ export component ClockFace inherits Rectangle {
     in property <bool> flat;
     drop-shadow-color: flat ? transparent : Look.light ? #0000001f : #00000059;
     accessible-role: image;
-    accessible-label: root.style != 0 && root.hh != ""
-        ? (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm
-        : Math.floor(root.hours) + ":" + (root.minutes < 10 ? "0" : "") + Math.floor(root.minutes);
+    accessible-label: Math.floor(root.hours) + ":" + (root.minutes < 10 ? "0" : "") + Math.floor(root.minutes);
     // The texts on the face (date, lunar date, next timer or alarm) are
     // hidden from the screen reader as children; say them here.
     accessible-description: root.top-text + (root.bottom-text != "" ? ", " + root.bottom-text : "") + (root.foot-text != "" ? ", " + root.foot-text : "");
 
-    // The glass light: a soft spot top left, an edge highlight on top.
+    // The glass light: a soft spot top left, inside the circle.
     if !Look.light: Rectangle {
         width: parent.width;
         height: parent.height;
@@ -195,24 +271,7 @@ export component ClockFace inherits Rectangle {
         opacity: root.small ? 0.4 : 0.7;
         animate opacity { duration: Motion.hover; }
     }
-    Rectangle {
-        x: parent.width * 0.12;
-        y: parent.height * 0.03;
-        width: parent.width * 0.76;
-        height: parent.height * 0.42;
-        border-radius: self.height / 2;
-        background: @linear-gradient(180deg, Look.fg.with-alpha(Look.light ? 0.0 : 0.14) 0%, transparent 100%);
-        animate background { duration: Motion.hover; }
-    }
 
-    // The dial (style 0): ticks, numbers and, further down, the hands. It
-    // fades out for the digits.
-    dial := Rectangle {
-        width: parent.width;
-        height: parent.height;
-        opacity: root.style == 0 ? 1 : 0;
-        animate opacity { duration: Motion.calm; easing: Ease.out; }
-        visible: self.opacity > 0.01;
     // Ticks: 48 fine, 12 strong.
     if !root.small: Path {
         width: parent.width;
@@ -251,62 +310,11 @@ export component ClockFace inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    }
-
-    // The digits (styles 1 and 2), with the seconds as an arc on the rim.
-    if root.style != 0: digits := Rectangle {
-        width: parent.width;
-        height: parent.height;
-        opacity: 0;
-        init => { self.opacity = 1; }
-        animate opacity { duration: Motion.calm; easing: Ease.out; }
-        property <float> sp: Math.clamp(root.seconds / 60, 0, 0.99999);
-        property <float> sr: 93;
-        if root.show-seconds && digits.sp > 0.004: Path {
-            width: parent.width;
-            height: parent.height;
-            viewbox-width: 200;
-            viewbox-height: 200;
-            stroke: Look.ink(root.tint.accent);
-            stroke-width: max(1.5px, 2.4px * root.k);
-            stroke-line-cap: round;
-            MoveTo { x: 100; y: 100 - digits.sr; }
-            ArcTo {
-                x: 100 + digits.sr * Math.sin(digits.sp * 360deg);
-                y: 100 - digits.sr * Math.cos(digits.sp * 360deg);
-                radius-x: digits.sr;
-                radius-y: digits.sr;
-                large-arc: digits.sp > 0.5;
-                sweep: true;
-            }
-        }
-        if root.style == 1: SegmentTime {
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
-            hh: root.hh;
-            mm: root.mm;
-            ss: root.show-seconds ? root.ss : "";
-            ampm: root.ampm;
-            size: 36px * root.k;
-            tint: root.tint;
-        }
-        if root.style == 2: HorizontalLayout {
-            property <length> cw: 62px * root.k;
-            x: (root.width - 2 * self.cw - self.spacing) / 2;
-            y: (root.height - 70px * root.k) / 2;
-            width: 2 * self.cw + self.spacing;
-            height: 70px * root.k;
-            spacing: 6px * root.k;
-            FlipCard { text: root.hh; corner: root.ampm; k: root.k; tint: root.tint; }
-            FlipCard { text: root.mm; k: root.k; tint: root.tint; }
-        }
-    }
 
     // The inner lines.
     if root.top-text != "": Text {
         accessible-role: none;
-        y: root.height * (root.style == 0 ? 0.27 : 0.2);
-        animate y { duration: Motion.move; easing: Ease.both; }
+        y: root.height * 0.27;
         width: root.width;
         text: root.top-text;
         color: Look.soft(0.72);
@@ -315,8 +323,7 @@ export component ClockFace inherits Rectangle {
     }
     if root.bottom-text != "": Text {
         accessible-role: none;
-        y: root.height * (root.style == 0 ? 0.63 : 0.7);
-        animate y { duration: Motion.move; easing: Ease.both; }
+        y: root.height * 0.63;
         width: root.width;
         text: root.bottom-text;
         color: Look.soft(0.62);
@@ -325,8 +332,7 @@ export component ClockFace inherits Rectangle {
     }
     if root.foot-text != "": Text {
         accessible-role: none;
-        y: root.height * (root.style == 0 ? 0.70 : 0.77);
-        animate y { duration: Motion.move; easing: Ease.both; }
+        y: root.height * 0.70;
         width: root.width;
         text: root.foot-text;
         color: root.foot-color;
@@ -369,11 +375,6 @@ export component ClockFace inherits Rectangle {
     property <angle> sa: root.seconds * 6deg;
     property <float> hl: 50;
     property <float> ml: root.small ? 76 : 72;
-    hands := Rectangle {
-        width: parent.width;
-        height: parent.height;
-        opacity: dial.opacity;
-        visible: dial.visible;
     // Hour.
     Path {
         width: parent.width;
@@ -441,7 +442,6 @@ export component ClockFace inherits Rectangle {
         animate background { duration: Motion.hover; }
         border-width: 1px;
         border-color: Look.fg.with-alpha(0.7);
-    }
     }
 }
 

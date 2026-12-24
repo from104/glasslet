@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp" android:height="400dp"
+    android:viewportWidth="200" android:viewportHeight="200">
+    <!-- One round glass, nothing square behind it (docs/design-system ClockFace). -->
+    <path android:pathData="M 100 2 A 98 98 0 1 1 99.99 2 Z"
+        android:fillColor="@color/dial" android:strokeColor="@color/glass_rim" android:strokeWidth="1.2" />
+    <path android:pathData="M 109.1 13.0 L 109.5 9.5 M 118.2 14.4 L 118.9 11.0 M 127.0 16.8 L 128.1 13.5 M 135.6 20.1 L 137.0 16.9 M 151.4 29.2 L 153.5 26.4 M 158.5 35.0 L 160.9 32.4 M 165.0 41.5 L 167.6 39.1 M 170.8 48.6 L 173.6 46.5 M 179.9 64.4 L 183.1 63.0 M 183.2 73.0 L 186.5 71.9 M 185.6 81.8 L 189.0 81.1 M 187.0 90.9 L 190.5 90.5 M 187.0 109.1 L 190.5 109.5 M 185.6 118.2 L 189.0 118.9 M 183.2 127.0 L 186.5 128.1 M 179.9 135.6 L 183.1 137.0 M 170.8 151.4 L 173.6 153.5 M 165.0 158.5 L 167.6 160.9 M 158.5 165.0 L 160.9 167.6 M 151.4 170.8 L 153.5 173.6 M 135.6 179.9 L 137.0 183.1 M 127.0 183.2 L 128.1 186.5 M 118.2 185.6 L 118.9 189.0 M 109.1 187.0 L 109.5 190.5 M 90.9 187.0 L 90.5 190.5 M 81.8 185.6 L 81.1 189.0 M 73.0 183.2 L 71.9 186.5 M 64.4 179.9 L 63.0 183.1 M 48.6 170.8 L 46.5 173.6 M 41.5 165.0 L 39.1 167.6 M 35.0 158.5 L 32.4 160.9 M 29.2 151.4 L 26.4 153.5 M 20.1 135.6 L 16.9 137.0 M 16.8 127.0 L 13.5 128.1 M 14.4 118.2 L 11.0 118.9 M 13.0 109.1 L 9.5 109.5 M 13.0 90.9 L 9.5 90.5 M 14.4 81.8 L 11.0 81.1 M 16.8 73.0 L 13.5 71.9 M 20.1 64.4 L 16.9 63.0 M 29.2 48.6 L 26.4 46.5 M 35.0 41.5 L 32.4 39.1 M 41.5 35.0 L 39.1 32.4 M 48.6 29.2 L 46.5 26.4 M 64.4 20.1 L 63.0 16.9 M 73.0 16.8 L 71.9 13.5 M 81.8 14.4 L 81.1 11.0 M 90.9 13.0 L 90.5 9.5"
+        android:strokeColor="@color/ink_soft" android:strokeWidth="1" />
+    <path android:pathData="M 100.0 18.0 L 100.0 9.0 M 141.0 29.0 L 145.5 21.2 M 171.0 59.0 L 178.8 54.5 M 182.0 100.0 L 191.0 100.0 M 171.0 141.0 L 178.8 145.5 M 141.0 171.0 L 145.5 178.8 M 100.0 182.0 L 100.0 191.0 M 59.0 171.0 L 54.5 178.8 M 29.0 141.0 L 21.2 145.5 M 18.0 100.0 L 9.0 100.0 M 29.0 59.0 L 21.2 54.5 M 59.0 29.0 L 54.5 21.2"
+        android:strokeColor="@color/ink" android:strokeWidth="2.6" android:strokeLineCap="round" />
+</vector>

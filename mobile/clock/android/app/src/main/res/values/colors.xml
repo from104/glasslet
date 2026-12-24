@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The widget's glass (light look); values-night has the dark one. -->
 <resources>
-    <color name="glass_top">#C8FFFFFF</color>
-    <color name="glass_bottom">#8CF4F1EC</color>
+    <color name="glass_top">#E0FFFFFF</color>
+    <color name="glass_bottom">#D9F1F2F5</color>
     <color name="glass_rim">#66FFFFFF</color>
     <color name="ink">#E6202028</color>
-    <color name="ink_soft">#A6202028</color>
+    <color name="ink_soft">#C7202028</color>
+    <!-- The flip clock's cards: top half, bottom half. -->
+    <color name="flip_a">#FFFFFF</color>
+    <color name="flip_b">#F6F8FB</color>
+    <color name="flip_c">#EEF2F7</color>
+    <color name="flip_d">#E3E9F1</color>
+    <color name="flip_split">#33000000</color>
+    <color name="dial">#D9F6F7FA</color>
+    <color name="hub">#1565C0</color>
 </resources>

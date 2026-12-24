@@ -37,7 +37,7 @@ glasslet-cli clock alarm next --count 5            # 다음에 울릴 시각들
 glasslet-cli clock timer start 25m --label 차      # 실행 중인 Clock 필요(없으면 종료 코드 3)
 glasslet-cli clock timer stop 3f                   # 원래 길이로 멈춤. 지우기는 `timer rm`
 glasslet-cli clock remind "약 먹기" --in 30m
-glasslet-cli clock face flip                       # 시계판: analog, digital, flip, next(바꿔 가며). 인자 없으면 현재 값
+glasslet-cli clock face flip                       # 시계판: analog, flip, next(바꿔 가며). 인자 없으면 현재 값
 glasslet-cli clock doctor                          # Clock 실행 여부, 폴더, 트레이, 소리 점검
 ```
 

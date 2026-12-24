@@ -4,7 +4,15 @@ use glasslet_num::{to_f32, to_int};
 use serde_json::{Map, Value, json};
 
 /// The clock faces, in the order the menu offers them.
-pub const FACES: [&str; 3] = ["analog", "digital", "flip"];
+pub const FACES: [&str; 2] = ["analog", "flip"];
+
+/// A face by its name. "digital", the segment digits up to 0.4.6, is the
+/// flip clock now.
+#[must_use]
+pub fn face_named(w: &str) -> Option<&'static str> {
+    let w = if w == "digital" { "flip" } else { w };
+    FACES.into_iter().find(|f| *f == w)
+}
 
 /// What the faces show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +49,7 @@ pub struct Settings {
     /// Numbers on the dial: 0 none, 1 = 12·3·6·9, 2 = all twelve.
     pub numbers: u8,
     pub dial: DialFlags,
-    /// The face: "analog", "digital" (segment digits) or "flip" (cards).
+    /// The face: "analog" or "flip" (the digital flip clock).
     pub face: String,
     pub show_lunar: bool,
     pub sound: String,
@@ -158,9 +166,7 @@ impl Settings {
                 digital: flag("digital", def.dial.digital),
                 show_date: flag("date", def.dial.show_date),
             },
-            face: Some(text_of("face", &def.face))
-                .filter(|f| FACES.contains(&f.as_str()))
-                .unwrap_or(def.face),
+            face: face_named(&text_of("face", &def.face)).map_or(def.face, Into::into),
             show_lunar: flag("lunar", def.show_lunar),
             sound: text_of("sound", &def.sound),
             volume: num("volume", 80).min(100) as u8,
@@ -267,5 +273,7 @@ mod tests {
         assert_eq!((s.tint.as_str(), s.face.as_str()), ("ocean", "analog"));
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert!(s.to_text().contains("future"));
+        // The segment digits up to 0.4.6 are the flip clock now.
+        assert_eq!(Settings::parse(r#"{"face":"digital"}"#).face, "flip");
     }
 }

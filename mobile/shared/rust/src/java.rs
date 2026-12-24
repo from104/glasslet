@@ -300,6 +300,47 @@ pub fn schedule_alarms(list: &[(i64, String)]) {
     });
 }
 
+/// When Dismiss was pressed on an alarm's notice (Unix ms), once.
+#[must_use]
+pub fn take_dismissed() -> Option<i64> {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        env.call_static_method(
+            class,
+            "takeDismissed",
+            "(Landroid/app/Activity;)J",
+            &[JValue::Object(act)],
+        )?
+        .j()
+    })
+    .filter(|at| *at != 0)
+}
+
+/// What keeps an alarm off a dark, locked screen (Alarms.java): "notices",
+/// "screen" or "".
+#[must_use]
+pub fn alarm_blocked() -> String {
+    with_env(|env, act, class| {
+        let class = jni::objects::JClass::from(env.new_local_ref(class)?);
+        let s = env
+            .call_static_method(
+                class,
+                "alarmBlocked",
+                "(Landroid/app/Activity;)Ljava/lang/String;",
+                &[JValue::Object(act)],
+            )?
+            .l()?;
+        let s = jni::objects::JString::from(s);
+        Ok(env.get_string(&s)?.into())
+    })
+    .unwrap_or_default()
+}
+
+/// Open the system's page where [`alarm_blocked`] is allowed.
+pub fn alarm_unblock() {
+    act_only("alarmUnblock");
+}
+
 /// The phone's font size setting (Settings > Display > Font size), 1.0 at
 /// the default.
 #[must_use]

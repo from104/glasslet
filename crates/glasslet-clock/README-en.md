@@ -2,11 +2,11 @@
 
 [한국어](README.md)
 
-A glass clock (hands, digit or flip-card face) that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
+A glass clock (hands or flip-clock face) that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
 
 ## Features
 
-- **The clock.** A face with a digital line, the lunar date and clocks for other time zones. The face is hands, digits (the seconds as an arc on the rim) or flip cards. Change it with the *Face* setting, the face menu, `F` on the clock tab or `glasslet-cli clock face`. Flip cards fold over on a change, and at once with reduced motion.
+- **The clock.** A face with a digital line, the lunar date and clocks for other time zones. The face is hands or the flip clock (digital). The digital line under the hands is a small flip clock too. Change it with the *Face* setting, the face menu, `F` on the clock tab or `glasslet-cli clock face`. Flip cards fold over on a change, and at once with reduced motion.
 - **Android home-screen widget.** The time, the date and the next alarm (with its name). A tap opens Clock. Glass look, light and dark, resizable.
 - **Alarms without a limit.** Days of the week, every n days or weeks, monthly (`15`, `last`, `3rd tue`), yearly, Korean lunar dates (1900–2050, leap months too), and skipping Korean public holidays. Deleted alarms go to a trash with Undo.
 - **Timers and stopwatches**, several at once, with laps.

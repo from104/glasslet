@@ -13,18 +13,49 @@
         android:hasCode="true" android:enableOnBackInvokedCallback="true"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-        <activity android:name="android.app.NativeActivity" android:exported="true"
+        <activity android:name="io.github.from104.glasslet.clock.ClockActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|locale"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
+            <meta-data android:name="android.app.lib_name" android:value="glasslet_clock" />
+        </activity>
+        <!-- The launcher entry keeps the name it had up to 0.4.6: a new one
+             would take the icon off the home screen at the update.
+             NativeActivity reads lib_name from the name it was opened by. -->
+        <activity-alias android:name="android.app.NativeActivity" android:exported="true"
+            android:targetActivity="io.github.from104.glasslet.clock.ClockActivity">
             <meta-data android:name="android.app.lib_name" android:value="glasslet_clock" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
         <receiver android:name="io.github.from104.glasslet.AlarmReceiver" android:exported="false" />
-        <!-- The home screen widget: time, date, next alarm. -->
+        <!-- The home screen widgets: time, date, next alarm. -->
+        <receiver android:name="io.github.from104.glasslet.clock.FlipWidget" android:exported="false"
+            android:label="@string/flip_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="io.github.from104.glasslet.WIDGET" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/flip_widget" />
+        </receiver>
+        <receiver android:name="io.github.from104.glasslet.clock.DialWidget" android:exported="false"
+            android:label="@string/dial_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="io.github.from104.glasslet.WIDGET" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/dial_widget" />
+        </receiver>
         <receiver android:name="io.github.from104.glasslet.clock.ClockWidget" android:exported="false"
             android:label="@string/widget_label">
             <intent-filter>

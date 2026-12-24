@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_label">Clock</string>
+    <string name="widget_label">Text clock</string>
     <string name="widget_description">The time, the date and the next alarm</string>
     <string name="tomorrow">Tomorrow</string>
     <!-- Only for the widget picker preview; the widget itself uses the locale's pattern. -->
     <string name="date_format" translatable="false">EEEE, MMMM d</string>
     <string name="next_alarm">Next alarm: %1$s</string>
+    <string name="flip_label">Digital clock</string>
+    <string name="flip_description">A flip clock with the date and the next alarm</string>
+    <string name="dial_label">Analog clock</string>
+    <string name="dial_description">A dial with hands, the date and the next alarm</string>
 </resources>

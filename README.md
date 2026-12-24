@@ -23,7 +23,7 @@ Glasslet은 Rust와 [Slint](https://slint.dev)로 만든 네이티브 프로그�
 | [Glasslet Calc](crates/glasslet-calc/README.md) | `glasslet-calc` | [QCalc](https://github.com/from104/qcalc)의 후속작. 계산·단위·환율·진법·수식 다섯 계산기, 64자리 정밀도, 기록 | 동작함, QCalc 0.13.7 기능 전부 |
 | [Glasslet Memo](crates/glasslet-memo/README.md) | `glasslet-memo` | 바탕화면의 유리 스티커 메모. md 파일로 저장. 목록, 보드, 공유, 휴지통, 잠금(암호화) | 0.3.0에 포함, 0.4.1에 잠금 |
 | [glasslet-cli](crates/glasslet-cli/README.md) | `glasslet-cli` | 스크립트용 명령줄 도구 하나에 앱마다 하위 명령 | `calc`, `clock`, `day`, `memo`, `todo` 동작 |
-| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | 트레이에 사는 유리 시계(바늘·숫자·넘김 시계판). 알람(음력도), 타이머, 스톱워치, Android 홈 화면 위젯 | 0.3.0에 포함, 0.4.1에 시계판과 위젯 |
+| [Glasslet Clock](crates/glasslet-clock/README.md) | `glasslet-clock` | 트레이에 사는 유리 시계(바늘·플립 시계판). 알람(음력도), 타이머, 스톱워치, Android 홈 화면 위젯 | 0.3.0에 포함, 0.4.1에 시계판과 위젯 |
 | [Glasslet Day](crates/glasslet-day/README.md) | `glasslet-day` | 구글 캘린더와 같은 키·마우스로 쓰는 달력. 일·4일·주·월·목록 보기, 음력, 구글 캘린더나 CalDAV와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 | [Glasslet Todo](crates/glasslet-todo/README.md) | `glasslet-todo` | 구글 태스크와 같은 키·마우스로 쓰는 할 일 목록. 목록, 하위 할 일, 마감일, 구글 태스크와 양방향 동기화 | 첫 버전, 0.4.0에 포함 |
 

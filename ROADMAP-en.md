@@ -137,6 +137,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Windows widget for Clock (Widgets board, or a small always-on-top desktop clock if the board cannot host it)
 - [x] Digital faces for the main window: segment digits and flip cards, chosen in settings, the face menu, the F key or `glasslet-cli clock face`
 - [x] Digital faces for the widgets (the Android widget is a digital clock)
+- [x] Flip clock redesign (2026-12-25): one digital face, the flip clock; the rounded rectangle behind the dial removed; Android digital (flip) and analog widgets; alarms on a locked screen completed
 
 ## Memo and board locks (기현님, 2026-12-10)
 - [x] Memo lock, stage 1: one app password and a recovery key, locked memos hidden from the list's previews and search, auto-lock, `glasslet-cli memo lock|unlock` (`docs/MEMO-LOCK-DESIGN-en.md`)

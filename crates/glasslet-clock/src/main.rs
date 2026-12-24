@@ -470,6 +470,23 @@ fn phone_alarms(app: &Shared, now: i64) {
         list.truncate(16);
         list
     };
+    // Something is to ring: say what would keep it off a locked screen.
+    let blocked = if list.is_empty() {
+        String::new()
+    } else {
+        glasslet_mobile_shell::java::alarm_blocked()
+    };
+    let why = match blocked.as_str() {
+        "notices" => t("Notifications are off: alarms cannot ring while Clock is closed."),
+        "screen" => {
+            t("Full-screen notifications are off: a locked phone stays dark when an alarm rings.")
+        }
+        _ => "",
+    };
+    let ui = app.borrow().ui.clone_strong();
+    if ui.get_blocked() != why {
+        ui.set_blocked(why.into());
+    }
     let changed = SENT.with(|s| {
         let mut s = s.borrow_mut();
         // A second's drift of a timer's end is no change.
@@ -553,7 +570,13 @@ fn beat(app: &Shared) {
         ring::timer_ended(app, &tm, now);
     }
     #[cfg(target_os = "android")]
-    phone_alarms(app, now);
+    {
+        // Dismissed on the notice: what rang until then stops here too.
+        if let Some(at) = glasslet_mobile_shell::java::take_dismissed() {
+            ring::dismiss_until(app, at);
+        }
+        phone_alarms(app, now);
+    }
 
     // Desktop notification buttons.
     let answers: Vec<crate::platform::desktop::Answer> = app.borrow().notes.1.try_iter().collect();

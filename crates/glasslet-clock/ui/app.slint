@@ -6,9 +6,7 @@ import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHa
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
-import { ClockFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
-// The digital face's segment digits.
-import "@glasslet-ui/fonts/glasslet-lcd-italic.ttf";
+import { ClockFace, FlipClock, FlipFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
 
 export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow }
@@ -346,9 +344,10 @@ export component ClockWindow inherits Window {
     in property <string> face-top;
     in property <string> face-bottom;
     in property <string> face-foot;
-    in property <string> digital;
-    // The face: 0 hands, 1 segment digits, 2 flip cards; and its time text.
-    in property <int> face-style;
+    // The time on small flip cards under the dial.
+    in property <bool> digital;
+    // The face: hands, or the flip clock; and the time as text.
+    in property <bool> flip;
     in property <string> face-hh;
     in property <string> face-mm;
     in property <string> face-ss;
@@ -358,6 +357,8 @@ export component ClockWindow inherits Window {
     in property <[WorldClock]> world;
 
     // Alarms tab.
+    // A phone: why an alarm would not show on a locked screen, or "".
+    in property <string> blocked;
     in property <string> next-alarm;
     in property <[AlarmRow]> alarms;
     in property <bool> alarm-search;
@@ -684,6 +685,27 @@ export component ClockWindow inherits Window {
                     ClockTab { text: @tr("Stopwatch"); icon: ClockIcons.stopwatch; active: root.tab == 3; accent: root.tint.accent; clicked => { root.tab-chosen(3); } }
                 }
 
+                // A phone that would stay dark when an alarm rings: a tap opens
+                // the system's page to allow it. It goes once that is allowed.
+                if root.blocked != "" && root.page == "" && !root.compact: Rectangle {
+                    property <bool> open;
+                    init => { self.open = true; }
+                    height: self.open ? why.height + 20px : 0px;
+                    animate height { duration: Motion.move; easing: Ease.out; }
+                    clip: true;
+                    border-radius: 10px;
+                    background: Look.fg.with-alpha(bt.pressed ? 0.18 : 0.09);
+                    animate background { duration: Motion.hover; }
+                    accessible-role: button;
+                    accessible-label: root.blocked + " " + @tr("Allow");
+                    accessible-action-default => { root.header("unblock"); }
+                    // Placed by hand: a layout asks a wrapped text for its
+                    // height before its width is known.
+                    why := Text { accessible-role: none; x: 12px; y: 10px; width: parent.width - allow.width - 36px; height: self.preferred-height; text: root.blocked; color: Look.fg.with-alpha(0.9); font-size: 13px; wrap: word-wrap; }
+                    allow := Text { accessible-role: none; x: parent.width - self.width - 12px; y: 10px; width: self.preferred-width; height: why.height; text: @tr("Allow"); color: Look.ink(root.tint.accent); font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    bt := TouchArea { clicked => { root.header("unblock"); } }
+                }
+
                 // The pages slide over the tabs. Phones: a sideways swipe goes to
                 // the next or previous tab; the page follows the finger a little.
                 tab-swipe := SwipeGestureHandler {
@@ -723,12 +745,18 @@ export component ClockWindow inherits Window {
                                 }
                             }
                         }
-                        property <length> foot: (root.digital != "" ? 34px : 0px) + (root.today-line != "" ? 20px : 0px) + (root.world.length > 0 && !root.compact ? 116px : 0px) + (root.compact ? 0px : 12px);
+                        property <bool> line: root.digital && !root.flip;
+                        property <length> foot: (line ? 42px : 0px) + (root.today-line != "" ? 20px : 0px) + (root.world.length > 0 && !root.compact ? 116px : 0px) + (root.compact ? 0px : 12px);
                         property <length> face: max(80px, min(parent.width - 24px, parent.height - foot - 12px));
-                        face := ClockFace {
+                        property <length> face-height: root.flip ? cards.height : face;
+                        // Compact, a phone, or the low flip clock: in the middle, top to bottom.
+                        property <length> face-y: root.compact || root.mobile || root.flip ? max(6px, (self.height - foot - face-height) / 2) : 6px;
+                        ClockFace {
+                            opacity: root.flip ? 0 : 1;
+                            animate opacity { duration: Motion.calm; easing: Ease.out; }
+                            visible: self.opacity > 0.01;
                             x: (parent.width - self.width) / 2;
-                            // Compact, or a phone: face and time in the middle, top to bottom.
-                            y: root.compact || root.mobile ? max(6px, (parent.height - parent.foot - self.width) / 2) : 6px;
+                            y: root.flip ? (parent.height - parent.foot - self.height) / 2 : parent.face-y;
                             flat: root.mobile;
                             width: parent.face;
                             tint: root.tint;
@@ -741,25 +769,33 @@ export component ClockWindow inherits Window {
                             bottom-text: root.face-bottom;
                             foot-text: root.face-foot;
                             marks: root.marks;
-                            style: root.face-style;
+                        }
+                        cards := FlipFace {
+                            opacity: root.flip ? 1 : 0;
+                            animate opacity { duration: Motion.calm; easing: Ease.out; }
+                            visible: self.opacity > 0.01;
+                            x: 12px;
+                            y: max(6px, (parent.height - parent.foot - self.height) / 2);
+                            width: parent.width - 24px;
+                            room: parent.height - parent.foot - 12px;
+                            tint: root.tint;
                             hh: root.face-hh;
                             mm: root.face-mm;
-                            ss: root.face-ss;
+                            ss: root.show-seconds ? root.face-ss : "";
                             ampm: root.face-ampm;
+                            top-text: root.face-top;
+                            bottom-text: root.face-bottom;
+                            foot-text: root.face-foot;
                         }
                         VerticalLayout {
-                            y: face.y + face.height + 8px;
+                            y: parent.face-y + parent.face-height + 8px;
                             width: parent.width;
                             height: parent.height - self.y;
                             spacing: 4px;
                             alignment: start;
-                            if root.digital != "": Text {
-                                text: root.digital;
-                                color: Look.fg.with-alpha(0.88);
-                                font-size: 24px;
-                                font-weight: 300;
-                                letter-spacing: 1px;
-                                horizontal-alignment: center;
+                            if parent.line: Rectangle {
+                                height: 34px;
+                                FlipClock { y: 2px; width: parent.width; height: 28px; line: true; size: 28px; hh: root.face-hh; mm: root.face-mm; ss: root.face-ss; ampm: root.face-ampm; tint: root.tint; }
                             }
                             if root.today-line != "": Text {
                                 text: root.today-line;

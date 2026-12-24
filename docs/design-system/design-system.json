@@ -64,8 +64,8 @@
  },
  "lastChange": {
   "by": "기현",
-  "at": "2026-12-20T15:55:00Z",
+  "at": "2026-12-24T17:30:00Z",
   "via": "Claude Code",
-  "note": "컴포넌트 27개(bundle.js·bundle.css·index.d.ts·미리보기), 앱 아이콘 5개 추가"
+  "note": "FlipClock 추가(Clock 디지털 시계), ClockFace는 둥근 판 하나만"
  }
 }

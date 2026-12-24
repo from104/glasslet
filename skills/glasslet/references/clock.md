@@ -38,7 +38,7 @@ Usage:
   clock history [--since 7d]                      rang, missed, dismissed …
   clock snooze-all 1h | clock resume-all          all alarms quiet for a while
   clock doctor                                    is Clock running, folders, tray, sound
-  clock face [analog|digital|flip|next]           the clock face (no word: show it)
+  clock face [analog|flip|next]                   the clock face (no word: show it)
 
 Options: --json, --config-dir DIR, --data-dir DIR
 Times: 07:30, 7:30pm, 0730, 오후 7시 30분. Lengths: 25m, 1h30m, 90s, 1:30:00.

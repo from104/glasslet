@@ -137,6 +137,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] Clock의 Windows 위젯(위젯 보드, 보드가 담지 못하면 작은 항상 위 바탕화면 시계)
 - [x] 주 창의 디지털 시계판: 세그먼트 숫자, 넘김 카드. 설정·시계판 메뉴·F 키·`glasslet-cli clock face`로 선택
 - [x] 위젯용 디지털 시계판(Android 위젯은 숫자 시계)
+- [x] 플립 시계 개편(2026-12-25): 디지털 시계판을 플립 시계 하나로, 아날로그 판 뒤 둥근 사각형 제거, Android 디지털(플립)·아날로그 위젯, 잠긴 화면 알람 보완
 
 ## Memo와 보드 잠금 (기현님, 2026-12-10)
 - [x] 메모 잠금 1단계: 앱 공통 암호와 복구 키, 잠긴 메모는 목록 미리보기와 검색에서 숨김, 자동 잠김, `glasslet-cli memo lock|unlock` (`docs/MEMO-LOCK-DESIGN.md`)

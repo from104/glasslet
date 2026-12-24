@@ -265,41 +265,18 @@ fn draw_face(a: &App, now: i64) {
     });
     a.ui.set_hours(f32::from(p.h % 12) + min / 60.0);
     a.ui.set_show_seconds(true);
-    // A face of digits already says the time: no line under it.
-    let digital = if !s.dial.digital || s.face != "analog" {
-        String::new()
-    } else if s.h24 {
-        format!("{:02}:{:02}:{:02}", p.h, p.m, p.s)
+    a.ui.set_digital(s.dial.digital);
+    a.ui.set_flip(s.face == "flip");
+    let (hh, half) = if s.h24 {
+        (format!("{:02}", p.h), "")
     } else {
         let h12 = if p.h.is_multiple_of(12) { 12 } else { p.h % 12 };
-        let ampm = half_of_day(a.lang, p.h);
-        if a.lang == "ko" {
-            format!("{ampm} {h12}:{:02}:{:02}", p.m, p.s)
-        } else {
-            format!("{h12}:{:02}:{:02} {ampm}", p.m, p.s)
-        }
+        (h12.to_string(), half_of_day(a.lang, p.h))
     };
-    a.ui.set_digital(digital.into());
-    let style = match s.face.as_str() {
-        "digital" => 1,
-        "flip" => 2,
-        _ => 0,
-    };
-    if a.ui.get_face_style() != style {
-        a.ui.set_face_style(style);
-    }
-    if style != 0 {
-        let (hh, half) = if s.h24 {
-            (format!("{:02}", p.h), "")
-        } else {
-            let h12 = if p.h.is_multiple_of(12) { 12 } else { p.h % 12 };
-            (h12.to_string(), half_of_day(a.lang, p.h))
-        };
-        a.ui.set_face_hh(hh.into());
-        a.ui.set_face_mm(format!("{:02}", p.m).into());
-        a.ui.set_face_ss(format!("{:02}", p.s).into());
-        a.ui.set_face_ampm(half.into());
-    }
+    a.ui.set_face_hh(hh.into());
+    a.ui.set_face_mm(format!("{:02}", p.m).into());
+    a.ui.set_face_ss(format!("{:02}", p.s).into());
+    a.ui.set_face_ampm(half.into());
 }
 
 /// The face's foot: the soonest running timer, else the next alarm.

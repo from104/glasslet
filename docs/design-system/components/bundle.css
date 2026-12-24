@@ -219,6 +219,22 @@
 .gl-clock .gl-sec-hand { stroke: var(--t-ink); stroke-width: 1.5; stroke-linecap: round; }
 .gl-clock text { fill: var(--ink); font: 600 15px "Noto Sans", system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 
+/* FlipClock: opaque cards (--h high, as wide), split in the middle; hours, minutes, small seconds. */
+.gl-flip { display: inline-flex; align-items: flex-end; gap: calc(var(--h) * .08); --h: 96px;
+  --card-a: color-mix(in srgb, var(--t-paper-top) 78%, white); --card-b: color-mix(in srgb, var(--t-paper-top) 86%, white);
+  --card-c: color-mix(in srgb, var(--t-paper-top) 91%, white); --card-d: color-mix(in srgb, var(--t-paper-top) 96%, white); }
+[data-theme="light"] .gl-flip { --card-a: #fff; --card-b: color-mix(in srgb, var(--t-note) 30%, white);
+  --card-c: color-mix(in srgb, var(--t-note) 55%, white); --card-d: color-mix(in srgb, var(--t-note) 85%, white); }
+.gl-flip .gl-card { position: relative; width: var(--h); height: var(--h); border-radius: calc(var(--h) * .1); display: grid; place-items: center;
+  background: linear-gradient(180deg, var(--card-a) 0, var(--card-b) 50%, var(--card-c) 50%, var(--card-d) 100%);
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); box-shadow: 0 calc(var(--h) * .03) calc(var(--h) * .1) rgb(0 0 0 / .28);
+  color: var(--ink); font-size: calc(var(--h) * .72); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+[data-theme="light"] .gl-flip .gl-card { box-shadow: 0 calc(var(--h) * .03) calc(var(--h) * .1) rgb(0 0 0 / .12); }
+.gl-flip .gl-card::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - var(--h) * .008); height: max(1px, calc(var(--h) * .016)); background: rgb(0 0 0 / .45); }
+[data-theme="light"] .gl-flip .gl-card::after { background: rgb(0 0 0 / .16); }
+.gl-flip .gl-card small { position: absolute; left: 8%; top: 6%; font-size: calc(var(--h) * .11); font-weight: 600; color: var(--ink-soft); }
+.gl-flip .gl-card.gl-sec { --h: var(--hs, 40px); color: var(--t-ink); }
+
 @media (prefers-reduced-motion: reduce) {
   .gl-switch .gl-knob { transition: none; }
 }

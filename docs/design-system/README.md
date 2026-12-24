@@ -71,7 +71,7 @@
 - Actions: WindowButton, HeadButton, BarButton, IconButton, SmallButton
 - Inputs: SearchField, Picker, Swatch, ColourBar, Switch, Chip
 - Overlays: PopupMenu, ConfirmDialog, ModalDialog, TipsDialog, KeyTooltip, ToastStack
-- Data: MiniMonth, ClockFace, LcdDisplay, TimeKeypad
+- Data: MiniMonth, ClockFace, FlipClock, LcdDisplay, TimeKeypad
 - Layout: SettingsPage, KeyFocus, ScrollHint
 - Media: Icon
 

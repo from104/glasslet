@@ -19,7 +19,10 @@ Status words: **확인** = seen on the emulator (Android 15, x86_64),
 | Sound | the app's WAV through MediaPlayer at **alarm volume**, growing louder | 확인 (alarm-usage playback from the app) |
 | App closed or killed | next alarms (a week of each), timers and snoozes go to AlarmManager; at the time an alarm notice sounds and opens the app, which takes the ring over | 확인 (timer and every-day alarm, app killed; a week of entries handed over) |
 | Screen off, app in the background | the screen wakes, the ring screen comes up, one sound | 확인 (no lock screen set on the emulator) |
-| Over a **lock screen** | shown over it while ringing only | 미확인 |
+| Over a **lock screen** (PIN) | the screen turns on and the ring shows over it from the first frame (`ClockActivity`); Dismiss there gives the lock screen back | 확인 |
+| Dismiss on the notice | silent without unlocking; the app drops the ring too (`Alarms.dismiss`, `takeDismissed`) | 확인 |
+| Notices or full-screen notices refused | a row under the tabs says why a locked phone would stay dark; a tap opens the system's page | 확인 |
+| Home-screen widgets | digital (flip clock), analog (dial), text; date and next alarm on each | 확인 |
 | After a reboot | BootReceiver sets the alarms again | 미확인 |
 | Notification permission (Android 13+) | asked at first start; **if denied, alarms ring only while the app runs** | 확인 (prompt shown, app kept running) |
 | Late alarms | rings late within "Ring late alarms up to"; past that the notice goes when the app opens | 확인 (late 0) |
@@ -38,4 +41,4 @@ yet).
 - An alarm notice nobody opens stops after ten minutes, as the app's ring
   does. A repeating alarm keeps its next eight days scheduled.
 - Not checked on the A35: sound level, Samsung's battery limits on exact
-  alarms, lock screen.
+  alarms, lock screen (Samsung).

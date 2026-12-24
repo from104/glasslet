@@ -15,13 +15,19 @@ import java.util.Calendar;
 import java.util.Locale;
 
 /**
- * The home screen widget: the time and date (TextClock keeps them current)
- * and the next alarm Clock set. A tap opens Clock.
+ * The home screen widgets: the time and date (TextClock and AnalogClock keep
+ * them current) and the next alarm Clock set. A tap opens Clock. This one is
+ * plain text; FlipWidget and DialWidget are the same with another layout.
  * The alarm list is the one Alarms.schedule keeps; it sends REFRESH.
  */
-public final class ClockWidget extends AppWidgetProvider {
+public class ClockWidget extends AppWidgetProvider {
     /** Sent by Alarms.schedule (any change to the list). */
     public static final String REFRESH = "io.github.from104.glasslet.WIDGET";
+
+    /** The layout, with root, date and alarm views. */
+    int layout() {
+        return R.layout.clock_widget;
+    }
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
@@ -47,14 +53,14 @@ public final class ClockWidget extends AppWidgetProvider {
         }
     }
 
-    static void refresh(Context c) {
+    private void refresh(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
-        int[] ids = m.getAppWidgetIds(new ComponentName(c, ClockWidget.class));
+        int[] ids = m.getAppWidgetIds(new ComponentName(c, getClass()));
         if (ids.length > 0) m.updateAppWidget(ids, views(c));
     }
 
-    private static RemoteViews views(Context c) {
-        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.clock_widget);
+    private RemoteViews views(Context c) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), layout());
         String day = DateFormat.getBestDateTimePattern(Locale.getDefault(), "MMMMdEEEE");
         v.setCharSequence(R.id.date, "setFormat12Hour", day);
         v.setCharSequence(R.id.date, "setFormat24Hour", day);

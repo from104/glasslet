@@ -122,10 +122,10 @@ fn face_menu(s: &Settings) -> Vec<MenuEntry> {
         sep(),
         entry(
             "face",
-            match s.face.as_str() {
-                "analog" => "Digital face",
-                "digital" => "Flip-card face",
-                _ => "Face with hands",
+            if s.face == "flip" {
+                "Face with hands"
+            } else {
+                "Flip clock face"
             },
             "F",
         ),
@@ -357,6 +357,8 @@ pub fn header(app: &Shared, what: &str) {
             app.borrow().ui.window().set_minimized(true);
         }
         "close" => close(app),
+        #[cfg(target_os = "android")]
+        "unblock" => glasslet_mobile_shell::java::alarm_unblock(),
         _ => {}
     }
 }
@@ -785,10 +787,10 @@ fn row(id: &str, label: &str, kind: i32, on: bool, value: &str) -> SettingRow {
 
 /// The name of a face, as the settings row and the toast say it.
 fn face_word(face: &str) -> &'static str {
-    match face {
-        "digital" => "Digits",
-        "flip" => "Flip cards",
-        _ => "Hands",
+    if face == "flip" {
+        "Digital (flip clock)"
+    } else {
+        "Hands"
     }
 }
 
@@ -1149,7 +1151,7 @@ pub fn help_text() -> String {
         "",
         t("Tabs: 1 Clock · 2 Alarms · 3 Timers · 4 Stopwatch, or ← →."),
         t("+, N or Ctrl+N: add (a world clock, an alarm, a timer, a stopwatch)."),
-        t("F on the clock: the face (hands, digits, flip cards)."),
+        t("F on the clock: hands or the flip clock."),
         t("Space: switch the chosen alarm on or off; start or pause the chosen timer or stopwatch."),
         t("L: lap · R: reset · E: edit · Enter: open · Delete: delete (to the trash)."),
         t("/ or Ctrl+F: search alarms · Ctrl+A: select all · Esc: close or clear."),

@@ -23,7 +23,7 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 | [Glasslet Calc](crates/glasslet-calc/README-en.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
 | [Glasslet Memo](crates/glasslet-memo/README-en.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards, shares in and out, a trash and locked (encrypted) memos | In 0.3.0; lock in 0.4.1 |
 | [glasslet-cli](crates/glasslet-cli/README-en.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day`, `memo` and `todo` work |
-| [Glasslet Clock](crates/glasslet-clock/README-en.md) | `glasslet-clock` | A glass clock in the tray (hands, digit or flip-card face): alarms (also lunar dates), timers, stopwatches and an Android home-screen widget | In 0.3.0; faces and widget in 0.4.1 |
+| [Glasslet Clock](crates/glasslet-clock/README-en.md) | `glasslet-clock` | A glass clock in the tray (hands or flip-clock face): alarms (also lunar dates), timers, stopwatches and an Android home-screen widget | In 0.3.0; faces and widget in 0.4.1 |
 | [Glasslet Day](crates/glasslet-day/README-en.md) | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 |
 | [Glasslet Todo](crates/glasslet-todo/README-en.md) | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 |
 

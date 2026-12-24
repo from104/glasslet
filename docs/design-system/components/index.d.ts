@@ -21,7 +21,8 @@ export interface TipsDialogProps { tips: string[]; index: number; onStart: boole
 export interface KeyTooltipProps { text: string; kind: 0 | 1 }
 export interface ToastStackProps { toasts: { text: string; kind: 0 | 1 | 2; action?: string }[] }
 export interface MiniMonthProps { year: number; month: number; picked?: string; today?: string; busy?: boolean[] }
-export interface ClockFaceProps { time: string; seconds?: boolean; style?: 0 | 1 }
+export interface ClockFaceProps { time: string; seconds?: boolean }
+export interface FlipClockProps { time: string; seconds?: string; half?: string; size?: number }
 export interface LcdDisplayProps { text: string; seconds?: string; size?: number }
 export interface TimeKeypadProps { value: string }
 export interface SettingsPageProps { sections: { title: string; rows: { label: string; note?: string; kind: "switch" | "choice" | "step" | "button" }[] }[] }

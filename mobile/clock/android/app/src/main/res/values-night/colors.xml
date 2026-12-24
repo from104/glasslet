@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="glass_top">#B82A2A33</color>
-    <color name="glass_bottom">#A0141418</color>
+    <color name="glass_top">#D12A2A33</color>
+    <color name="glass_bottom">#D1141418</color>
     <color name="glass_rim">#33FFFFFF</color>
     <color name="ink">#F0F4F4F8</color>
     <color name="ink_soft">#B3F4F4F8</color>
+    <color name="flip_a">#4C4E5A</color>
+    <color name="flip_b">#3D3F4A</color>
+    <color name="flip_c">#333540</color>
+    <color name="flip_d">#282A33</color>
+    <color name="flip_split">#80000000</color>
+    <color name="dial">#C81F2028</color>
+    <color name="hub">#42A5F5</color>
 </resources>

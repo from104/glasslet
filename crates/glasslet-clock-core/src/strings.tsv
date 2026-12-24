@@ -260,12 +260,13 @@ Short tips	짧은 팁
 Previous tip	이전 팁
 Next tip	다음 팁
 Show tips at start	시작 시 팁 보이기
-Digital face	디지털 시계판
-Flip-card face	넘김 카드 시계판
+Flip clock face	플립 시계판
 Face with hands	바늘 시계판
 Face	시계판
-Digits	숫자
-Flip cards	넘김 카드
+Digital (flip clock)	디지털(플립 시계)
 Hands	바늘
-F on the clock: the face (hands, digits, flip cards).	시계 탭에서 F: 시계판 바꾸기(바늘, 숫자, 넘김 카드).
+F on the clock: hands or the flip clock.	시계 탭에서 F: 시계판 바꾸기(바늘, 플립 시계).
 F5: sync now · F6: short tips · Ctrl+C: copy laps · Menu key: the menu.	F5: 지금 동기화 · F6: 짧은 팁 · Ctrl+C: 랩 복사 · Menu 키: 메뉴.
+Notifications are off: alarms cannot ring while Clock is closed.	알림이 꺼져 있어 Clock을 닫으면 알람이 울리지 않습니다.
+Full-screen notifications are off: a locked phone stays dark when an alarm rings.	전체 화면 알림이 꺼져 있어 잠긴 휴대전화에서 알람 화면이 켜지지 않습니다.
+Allow	허용

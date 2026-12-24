@@ -414,6 +414,21 @@ pub fn act(app: &Shared, what: &str, key: &str) {
     view::refresh_timers(app);
 }
 
+/// Dismiss what rang up to `at` (a phone's alarm notice, dismissed there).
+#[cfg(target_os = "android")]
+pub fn dismiss_until(app: &Shared, at: i64) {
+    let keys: Vec<String> = app
+        .borrow()
+        .ringing
+        .iter()
+        .filter(|r| r.at <= at)
+        .map(|r| r.key.clone())
+        .collect();
+    for k in keys {
+        act(app, "dismiss", &k);
+    }
+}
+
 /// A phone: the ring fills the one window (its size is known only once the
 /// app's surface is up, maybe after the ring started).
 fn fit_phone(r: &RingWindow) {

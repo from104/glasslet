@@ -16,18 +16,19 @@
 
 - A large screen shows **Snooze** and **Dismiss**. Back is Snooze.
 - Allow notifications so alarms ring while the app is closed.
+- Allow full-screen notifications so a locked phone turns its screen on; the alarm is dismissed without unlocking.
 
 %%
 
 #### Faces
 
-- **Face** in Settings picks hands, digits or flip cards.
+- **Face** in Settings picks hands or the flip clock.
 
 %%
 
 #### Home-screen widget
 
-- Long-press the home screen, pick Glasslet Clock in Widgets: the time, date and next alarm. A tap opens Clock.
+- Long-press the home screen, pick a digital (flip), analog or text clock of Glasslet Clock in Widgets: the time, date and next alarm. A tap opens Clock.
 
 %%
 

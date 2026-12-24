@@ -211,7 +211,27 @@ public final class Helper {
         });
     }
 
-    static boolean ringing() {
+    /** The notice's Dismiss: silent before the app hears of it. */
+    static void hush() {
+        ui.post(Helper::stopNow);
+    }
+
+    /** See Alarms.takeDismissed. */
+    public static long takeDismissed(Activity a) {
+        return Alarms.takeDismissed(a.getApplicationContext());
+    }
+
+    /** See Alarms.blocked. */
+    public static String alarmBlocked(Activity a) {
+        return Alarms.blocked(a.getApplicationContext());
+    }
+
+    /** See Alarms.unblock. */
+    public static void alarmUnblock(Activity a) {
+        onUi(a, () -> Alarms.unblock(a));
+    }
+
+    public static boolean ringing() {
         return player != null && player.isLooping();
     }
 

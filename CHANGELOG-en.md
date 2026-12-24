@@ -8,6 +8,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Clock (Android): a digital (flip) clock widget and an analog clock widget, with the date and the next alarm.
+- Clock (Android): Dismiss on the alarm notice, without unlocking.
+- Clock (Android): when notifications or full-screen notifications are off, a row says why an alarm would not show on a locked screen, with Allow.
+
+### Changed
+- Clock: the digital face is a flip clock; the hour, minute and second cards fold over as they change. The digital line under the hands is a small flip clock too. The segment-digit face is gone (its setting becomes the flip clock).
+- Clock (Android): a ringing alarm shows over the lock screen from the app's first frame.
+
+### Fixed
+- Clock: the rounded rectangle that showed behind the analog dial.
+
 ## [0.4.6] 2026-12-23
 
 Changes since 0.4.5. Fixed: Esc and other keys lost right after a dialog opened, the 403 on moving an event between Google calendars, and accounts added outside the window not being seen, windows of all five apps freezing on a busy disk, text typed in Memo going nowhere, and Calc's first height on a low screen. Tab makes a subtask in Todo. Code cleanup (clippy pedantic, split modules). Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

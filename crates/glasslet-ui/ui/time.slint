@@ -83,7 +83,6 @@ component FlipCard inherits Rectangle {
     property <length> half: root.size / 2;
     width: root.size;
     height: root.size;
-    accessible-role: none;
     // The card's shadow.
     Rectangle {
         border-radius: root.size * 0.1;
@@ -150,7 +149,8 @@ component FlipCard inherits Rectangle {
 }
 
 // The time on flip cards: hours, minutes and the seconds in the accent ink.
-export component FlipClock inherits HorizontalLayout {
+// It has no accessible property, so a face that speaks for it adds no node.
+component FlipCards inherits HorizontalLayout {
     in property <Tint> tint;
     // The hours as shown (12 or 24 hours), the half of the day or "".
     in property <string> hh;
@@ -167,8 +167,6 @@ export component FlipClock inherits HorizontalLayout {
     out property <float> span: (root.line ? 3 : 2.42) + 0.16;
     alignment: center;
     spacing: root.size * 0.08;
-    accessible-role: image;
-    accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
     if root.line && root.ampm != "": Text {
         accessible-role: none;
         text: root.ampm;
@@ -189,6 +187,12 @@ export component FlipClock inherits HorizontalLayout {
             turn-time: 300ms;
         }
     }
+}
+
+// The flip cards on their own: a screen reader reads the time once.
+export component FlipClock inherits FlipCards {
+    accessible-role: image;
+    accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
 }
 
 // The digital face: the date, the flip clock, and the lines under it. Give
@@ -214,7 +218,7 @@ export component FlipFace inherits Rectangle {
         width: parent.width;
         spacing: root.words * 0.5;
         if root.top-text != "": Text { accessible-role: none; text: root.top-text; color: Look.soft(0.72); font-size: root.words; horizontal-alignment: center; }
-        clock := FlipClock { accessible-role: none; hh: root.hh; mm: root.mm; ss: root.ss; ampm: root.ampm; size: root.size; tint: root.tint; }
+        clock := FlipCards { hh: root.hh; mm: root.mm; ss: root.ss; ampm: root.ampm; size: root.size; tint: root.tint; }
         if root.bottom-text != "": Text { accessible-role: none; text: root.bottom-text; color: Look.soft(0.62); font-size: root.words * 0.9; horizontal-alignment: center; }
         if root.foot-text != "": Text { accessible-role: none; text: root.foot-text; color: Look.ink(root.tint.accent); font-size: root.words * 0.9; font-weight: 600; horizontal-alignment: center; }
     }

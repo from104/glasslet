@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock (Android): a ringing alarm shows over the lock screen from the app's first frame.
 
 ### Fixed
+- Calc, Memo and Clock (Android): folding or unfolding the device restarted the app and closed the open memo or sheet.
 - Clock: the rounded rectangle that showed behind the analog dial.
 
 ## [0.4.6] 2026-12-23

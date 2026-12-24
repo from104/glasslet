@@ -85,6 +85,7 @@ Clock's own page: [crates/glasslet-clock/README-en.md](../crates/glasslet-clock/
 | [LICENSES.md](LICENSES.md) | Third-party works in the apps and their licenses; how to update THIRD-PARTY-LICENSES.txt | Reference |
 | [MOBILE-CALC.md](MOBILE-CALC.md), [MOBILE-MEMO.md](MOBILE-MEMO.md), [MOBILE-CLOCK.md](MOBILE-CLOCK.md) | What each phone app has and lacks | Built (Calc, Memo, Clock) |
 | [MOBILE-DAY.md](MOBILE-DAY.md), [MOBILE-TODO.md](MOBILE-TODO.md) | What Day and Todo have on a phone and how they differ from the desktop | Built; real phone not checked |
+| [ADAPTIVE-DESIGN.md](ADAPTIVE-DESIGN.md) | Tablets and foldables: window sizes, folding without losing the screen, wide Clock and Memo | Design |
 
 ## New apps
 

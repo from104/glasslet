@@ -323,7 +323,11 @@ pub fn toggle_list(app: &Shared) {
     // A phone's list folds away beside the memo.
     if platform::MOBILE {
         let list = app.borrow().list.clone_strong();
-        list.set_list_folded(!list.get_list_folded());
+        if list.get_two() {
+            list.set_list_folded(!list.get_list_folded());
+        } else {
+            show_list(app, false);
+        }
         return;
     }
     let shown = {

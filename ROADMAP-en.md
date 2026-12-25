@@ -51,6 +51,9 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Glasslet Todo, first version: Google Tasks' look, keys and mouse, lists as columns of one board; Google Tasks mirror and Drive sync (docs/TODO-DESIGN.md)
 - [x] Google sync for the Suite with a built-in client, one Google block in every app's settings, several accounts (docs/GOOGLE-ACCOUNTS-DESIGN.md)
 - [x] Calc, Memo, Clock, Day and Todo on Android from the desktop code (docs/MOBILE-BUILD.md)
+- [x] Tablet and foldable layouts: two panes by window width, the half-open posture (docs/ADAPTIVE-DESIGN.md stages 1-5)
+- [ ] Memo boards on a wide screen (docs/ADAPTIVE-DESIGN.md stage 6)
+- [ ] Check on a real foldable and tablet: folding, the half-open posture, Korean composition while folding, TalkBack order
 - [x] Window snapping for every Suite window; Memo's board memos are frames inside one board window
 - [ ] Check with a real Google account: sign-in, every kind of sync, several accounts
 - [ ] Check on real systems: Korean typing across board memo frames, board memos on Windows, touch on a tablet

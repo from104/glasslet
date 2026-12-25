@@ -513,6 +513,7 @@ export component ClockWindow inherits Window {
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {
+                    if (root.tips-open) { root.tips-act("tips-close"); return accept; }
                     // The confirm dialog first: it sits over everything.
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; keys.focus(); return accept; }
@@ -810,7 +811,7 @@ export component ClockWindow inherits Window {
                         property <bool> strip: !root.compact && (root.world.length > 0 || root.two);
                         // A low, wide pane (a phone standing half open): what is
                         // under the hands goes beside them, and they fill it.
-                        property <float> t-low: root.two && !root.flip && self.width > self.height * 1.5 ? 1 : 0;
+                        property <float> t-low: Posture.stand && root.two && !root.flip && self.width > self.height * 1.5 ? 1 : 0;
                         animate t-low { duration: Motion.move; easing: Ease.both; }
                         property <length> foot: (line ? 42px : 0px) + (root.today-line != "" ? 20px : 0px) + (strip ? 116px : 0px) + (root.compact ? 0px : 12px);
                         property <length> face: max(80px, min(self.width * (1 - 0.5 * t-low) - 24px, self.height - foot * (1 - t-low) - 12px));

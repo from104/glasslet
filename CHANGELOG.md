@@ -26,6 +26,7 @@ Glasslet의 주요 변경 사항 기록.
 - Calc·Memo·Clock(Android): 폴더블을 접거나 펴면 앱이 다시 시작해 보던 메모와 열어 둔 창이 닫히던 문제 해결.
 - Android: 태블릿의 떠 있는 창에서 시스템 제목 막대가 앱의 위쪽 단추를 덮던 문제 해결.
 - Day·Todo·Clock·Memo(Android): 넓은 화면의 짧은 팁이 휴대폰 배치를 설명하던 문제 해결.
+- Day·Todo·Clock·Memo(Android): 뒤로 가기가 열린 짧은 팁을 닫지 않던 문제 해결.
 - Clock: 아날로그 시계판 뒤에 비치던 둥근 사각형 제거.
 
 ## [0.4.6] 2026-12-23

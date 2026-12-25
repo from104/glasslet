@@ -26,6 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Calc, Memo and Clock (Android): folding or unfolding the device restarted the app and closed the open memo or sheet.
 - Android: in a tablet's floating window the system title bar covered the app's top buttons.
 - Day, Todo, Clock and Memo (Android): on a wide screen the short tips described the phone layout.
+- Day, Todo, Clock and Memo (Android): Back did not close open short tips.
 - Clock: the rounded rectangle that showed behind the analog dial.
 
 ## [0.4.6] 2026-12-23

@@ -336,10 +336,12 @@ export component ListWindow inherits Window {
     property <float> t-open: root.pane-open ? 1 : 0;
     animate t-open { duration: Motion.move; easing: Ease.out; }
     property <length> area: root.width - root.inset-left - root.inset-right;
-    property <length> side-w: Posture.book ? max(260px, Posture.left - root.inset-left) : clamp(root.area * 0.38, 260px, 360px);
+    property <length> side-w: Posture.book ? clamp(Posture.left - root.inset-left, 260px, max(260px, root.area - 260px)) : clamp(root.area * 0.38, 260px, 360px);
     property <length> list-w: root.area + (root.side-w - root.area) * root.t-two;
     property <length> list-x: root.inset-left - root.side-w * root.t-two * (1 - root.t-side);
     // Its own window and frames share these sizes with Rust (the … menu).
+    // Something of the list's own is open over both panes: Back is for it.
+    property <bool> overlaid: root.tips-open || root.confirm-id != "" || root.pw-open || root.menu-open || root.popup-open || root.glass-open;
     out property <length> pane-x: root.inset-left + root.side-w * root.t-two * root.t-side + (1 - root.t-two) * (1 - root.t-open) * 24px * Motion.shift;
     out property <length> pane-w: root.width - root.pane-x - root.inset-right;
     // As Calc (tone and manner).
@@ -501,9 +503,10 @@ export component ListWindow inherits Window {
             accessible-delegate-focus: root.page == "" && root.current >= 0 && root.current < root.items.length && root.items[root.current].kind == 0 ? root.current : -1;
             capture-key-pressed(e) => {
                 // The memo beside or over the list has the keys: they are its own.
-                if (FrameCalls.has-keys) { return reject; }
+                if (FrameCalls.has-keys && !root.overlaid) { return reject; }
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
+                    if (root.tips-open) { root.tips-act("tips-close"); return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.pw-open) { root.pw-answer("cancel", "", "", ""); keys.focus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; return accept; }
@@ -523,7 +526,7 @@ export component ListWindow inherits Window {
             }
             changed has-focus => { if (self.has-focus) { FrameCalls.focus-frame = -1; } }
             key-pressed(e) => {
-                if (FrameCalls.has-keys) { return reject; }
+                if (FrameCalls.has-keys && !root.overlaid) { return reject; }
                 // An open dialog or menu keeps its keys: no shortcut acts behind it.
                 if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.confirm-id != "" || root.pw-open || root.pw-recovery != "" || root.popup-open || root.menu-open)) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }

@@ -1,7 +1,9 @@
 #### One key per tab
 
-- **1** Clock, **2** Alarms, **3** Timers, **4** Stopwatch. **← →** move too.
-- **+** or **N**: add a world clock, an alarm, a timer or a stopwatch to this tab.
+[narrow] - **1** Clock, **2** Alarms, **3** Timers, **4** Stopwatch. **← →** move too.
+[wide] - The clock stays in sight. **2** Alarms, **3** Timers, **4** Stopwatch. **← →** move too.
+[narrow] - **+** or **N**: add a world clock, an alarm, a timer or a stopwatch to this tab.
+[wide] - The **+** at the top or **N**: add an alarm, a timer or a stopwatch to this tab. The **+** under the clock adds a world clock.
 
 %%
 

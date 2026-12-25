@@ -584,6 +584,7 @@ export component DayWindow inherits Window {
                 // Android's Back: the top thing closes, one at a time; with
                 // nothing open the app goes (MOBILE-DESIGN §8.2).
                 if (root.touch && e.text == Key.Back) {
+                    if (root.tips-open) { root.tips-act("tips-close"); return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.popup-open) { root.popup-open = false; root.refocus(); return accept; }
                     if (root.menu-open) { root.menu-open = false; keys.focus(); return accept; }

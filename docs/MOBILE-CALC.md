@@ -53,6 +53,11 @@ the window's saved size and place, glass opacity (the phone window is
 opaque), hover tooltips and key letters. Keyboard shortcuts work when a
 keyboard is attached (미확인).
 
+## Half-open screens
+
+Standing half open, the result and history sit above the bend and the keys
+below it. See ADAPTIVE-DESIGN.md.
+
 ## Not done yet
 
 - QCalc's swipe actions on history cards. The same actions are in the

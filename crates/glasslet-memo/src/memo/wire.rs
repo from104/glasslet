@@ -216,10 +216,12 @@ pub fn on_memo_new_memo(weak: &Weak<RefCell<App>>, id: i32) {
 
 pub fn on_memo_hide_memo(weak: &Weak<RefCell<App>>, id: i32) {
     if let Some(app) = weak.upgrade() {
-        if crate::platform::MOBILE && pane::to_list(&app) {
-            return;
+        if !crate::platform::MOBILE {
+            hide_memo(&app, id);
+        } else if !pane::to_list(&app) {
+            // Also a deleted memo that still shows its Undo.
+            crate::list::show_list(&app, false);
         }
-        hide_memo(&app, id);
     }
 }
 

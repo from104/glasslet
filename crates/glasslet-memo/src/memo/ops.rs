@@ -45,7 +45,10 @@ pub fn put_away(app: &Shared, id: i32) -> bool {
     let ui = a.wins[i].ui.clone_strong();
     // A locked memo whose key is shut shows no text (lock stage 1 and up):
     // that is not an empty memo, and closing it never trashes it.
-    let empty = ui.get_source().trim().is_empty() && ui.get_lock_stage() == 0;
+    // Nor is one that only filled a wide screen and was never used.
+    let empty = ui.get_source().trim().is_empty()
+        && ui.get_lock_stage() == 0
+        && !(platform::MOBILE && a.pane.auto);
     // A hidden window kept its renderer and surfaces (about 5 MB each: 40
     // memos opened and closed once held 196 MB). Saved and asking nothing,
     // it goes; opening the memo makes a new one. So does a phone's frame.

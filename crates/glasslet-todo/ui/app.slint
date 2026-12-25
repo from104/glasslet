@@ -542,6 +542,7 @@ export component TodoWindow inherits Window {
                 // Android's Back: what Escape closes, one layer at a time
                 // (pop-up, sheet, field, detail, page, search); then the app goes.
                 if (root.touch && e.text == Key.Back) {
+                    if (root.tips-open) { root.tips-act("tips-close"); return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.close-popups()) { return accept; }
                     if (root.side-edit-id != "") { root.side-edit-done(false); keys.focus(); return accept; }

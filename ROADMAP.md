@@ -51,6 +51,9 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Glasslet Todo 첫 버전: Google Tasks의 모양, 키, 마우스, 목록을 한 보드의 열로 배치. Google Tasks 미러와 Drive 동기화(docs/TODO-DESIGN.md)
 - [x] 내장 클라이언트로 Suite의 Google 동기화, 모든 앱 설정에 Google 블록 하나, 여러 계정(docs/GOOGLE-ACCOUNTS-DESIGN.md)
 - [x] 데스크톱 코드로 Android에서 Calc, Memo, Clock, Day, Todo 동작(docs/MOBILE-BUILD.md)
+- [x] 태블릿·폴더블 배치: 창 폭에 따른 두 칸, 반쯤 접은 자세(docs/ADAPTIVE-DESIGN.md 1~5단계)
+- [ ] 넓은 화면의 Memo 보드(docs/ADAPTIVE-DESIGN.md 6단계)
+- [ ] 실제 폴더블·태블릿에서 확인: 접기, 반쯤 접은 자세, 접는 동안의 한글 조합, TalkBack 순서
 - [x] 모든 Suite 창의 창 스냅. Memo의 보드 메모는 한 보드 창 안의 프레임
 - [ ] 실제 Google 계정으로 확인: 로그인, 모든 종류의 동기화, 여러 계정
 - [ ] 실제 시스템에서 확인: 보드 메모 프레임 사이의 한글 입력, Windows의 보드 메모, 태블릿 터치

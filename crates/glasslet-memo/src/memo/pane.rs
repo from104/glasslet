@@ -32,7 +32,9 @@ pub fn shown(a: &App) -> Option<(i32, String)> {
 /// file changed outside), and stays.
 pub fn clear(app: &Shared) -> bool {
     let now = shown(&app.borrow());
-    let Some((id, _)) = now else { return true };
+    let Some((id, path)) = now else { return true };
+    // Its name may have changed since it opened.
+    app.borrow_mut().pane.last = path;
     let deleted = {
         let a = app.borrow();
         a.win(id).is_some_and(|i| a.wins[i].deleted.is_some())
@@ -54,8 +56,11 @@ pub fn open(app: &Shared, path: &str, focus: bool, auto: bool) {
     let idx = match open {
         // Kept while its save still failed, or its lock asked something.
         Some(i) => {
-            let a = app.borrow();
-            a.pane.frames.show(a.wins[i].id);
+            let (frames, id) = {
+                let a = app.borrow();
+                (a.pane.frames.clone(), a.wins[i].id)
+            };
+            frames.show(id);
             i
         }
         None => match make(app, path) {
@@ -63,6 +68,12 @@ pub fn open(app: &Shared, path: &str, focus: bool, auto: bool) {
             None => return,
         },
     };
+    // The show can call back into the app: no borrow is held over it.
+    let list = app.borrow().list.clone_strong();
+    if !there {
+        list.set_list_folded(false);
+    }
+    let _ = list.show();
     let (ui, id) = {
         let mut a = app.borrow_mut();
         a.pane.auto = auto;
@@ -71,7 +82,6 @@ pub fn open(app: &Shared, path: &str, focus: bool, auto: bool) {
         a.list.set_menu_open(false);
         a.list.set_glass_open(false);
         a.list.set_open_path(path.into());
-        let _ = a.list.show();
         (a.wins[idx].ui.clone_strong(), a.wins[idx].id)
     };
     if focus {
@@ -121,9 +131,9 @@ pub fn panes_changed(app: &Shared) {
         if let Some(p) = path {
             self::open(app, &p, false, true);
         }
-    } else if !two && open && auto {
-        clear(app);
-        app.borrow().list.invoke_focus_keys();
+    } else if !two && open && auto && clear(app) {
+        let list = app.borrow().list.clone_strong();
+        list.invoke_focus_keys();
     }
     // The tips name buttons, which are elsewhere now.
     let tips = app.borrow().tips.open;

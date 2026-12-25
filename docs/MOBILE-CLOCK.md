@@ -36,6 +36,11 @@ login, update checks, opening the data folder, desktop notifications for
 other apps' reminders (Memo/Todo/Day on the phone are not wired to Clock
 yet).
 
+## Wide and half-open screens
+
+Two panes from 600 dp; standing half open, the clock above the bend and the
+tabs below it. See ADAPTIVE-DESIGN.md.
+
 ## Known limits
 
 - An alarm notice nobody opens stops after ten minutes, as the app's ring

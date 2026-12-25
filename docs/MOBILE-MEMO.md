@@ -18,7 +18,7 @@ QCalc's); `mobile/memo/build.sh` reads `MY_JKS_*` from `~/work/qcalc/.env`.
 | Area | Phone | Status (emulator) |
 |---|---|---|
 | List, search, new memo, menu, trash, settings, help | same; a tap opens a memo, a long press opens its menu | 확인 (list, menu, settings, trash page) |
-| Memo: live/source/rendered, typing, md, tint | full screen; Back saves and returns to the list | 확인 (Korean composition, kept after force-stop) |
+| Memo: live/source/rendered, typing, md, tint | full screen, or beside the list from 600 dp (ADAPTIVE-DESIGN.md); Back saves and returns to the list | 확인 (Korean composition, kept after force-stop) |
 | Boards | the list groups memos by board and opens them directly; the board window (memos laid out on a desktop) is desktop only | 확인 |
 | Back | pop-ups first, then the memo → list, then the app goes | 확인 |
 | Light or dark | follows the phone, live | 확인 |

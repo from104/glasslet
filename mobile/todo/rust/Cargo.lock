@@ -1917,7 +1917,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-android-activity"
 version = "1.20.0"
-source = "git+https://github.com/fidderr/slint?rev=4cffa749dc#4cffa749dcabf2f119e3be62a9ff19f776ab5e75"
 dependencies = [
  "accesskit",
  "accesskit_android",

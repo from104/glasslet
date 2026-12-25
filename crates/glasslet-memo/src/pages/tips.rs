@@ -42,7 +42,7 @@ pub fn tips_start(app: &Shared) {
     show_tips(app);
 }
 
-fn show_tips(app: &Shared) {
+pub fn show_tips(app: &Shared) {
     let a = app.borrow();
     let (title, body, page) = a.tips.view(&tips_list(a.list.get_two()));
     let ui = &a.list;

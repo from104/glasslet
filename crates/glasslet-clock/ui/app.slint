@@ -343,6 +343,8 @@ export component ClockWindow inherits Window {
     // A wide window (ADAPTIVE-DESIGN §6): the clock stays in sight, and the
     // alarms, timers and stopwatches beside it, or under it in a tall window.
     out property <bool> two: !root.compact && (root.width >= Layout.panes || Posture.stand);
+    callback panes-changed();
+    changed two => { root.panes-changed(); }
     // The window's own shape: the keyboard must not turn the panes.
     // A phone standing half open: the clock on the upright half.
     property <bool> side: root.width >= root.height * 0.9 && !Posture.stand;

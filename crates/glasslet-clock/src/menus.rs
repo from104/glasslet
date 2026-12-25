@@ -470,6 +470,13 @@ pub fn tips_start(app: &Shared) {
     show_tips(app);
 }
 
+/// The panes changed: open tips name buttons, which are elsewhere now.
+pub fn tips_again(app: &Shared) {
+    if app.borrow().tips.open {
+        show_tips(app);
+    }
+}
+
 fn show_tips(app: &Shared) {
     let a = app.borrow();
     let (title, body, page) = a.tips.view(&tips_list(a.ui.get_two()));
@@ -1303,6 +1310,7 @@ pub fn wire(app: &Shared) {
     });
     on!(ui, up, on_menu_pick, |app, id| menu_pick(&app, &id));
     on!(ui, up, on_tips_act, |app, id| tips_act(&app, &id));
+    on!(ui, up, on_panes_changed, |app| tips_again(&app));
     on!(ui, up, on_popup_chose, |app, id| popup_chose(&app, &id));
     on!(ui, up, on_item_menu, |app, kind, id, x, y| item_menu(
         &app, &kind, &id, x, y

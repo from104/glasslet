@@ -8,6 +8,7 @@ use crate::lock::sealed_heading;
 use crate::memo::ops::{close_win, put_away};
 use crate::memo::window::ready_to_type;
 use crate::memo_ui::{Frame, Frames, Host};
+use crate::pages::tips::show_tips;
 use crate::remind::refresh_reminds;
 use slint::{ComponentHandle, Model};
 
@@ -123,6 +124,11 @@ pub fn panes_changed(app: &Shared) {
     } else if !two && open && auto {
         clear(app);
         app.borrow().list.invoke_focus_keys();
+    }
+    // The tips name buttons, which are elsewhere now.
+    let tips = app.borrow().tips.open;
+    if tips {
+        show_tips(app);
     }
 }
 

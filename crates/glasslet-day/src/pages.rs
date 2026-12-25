@@ -259,14 +259,15 @@ const TIPS: [(&str, &str); 4] = [
     ("en-phone", include_str!("../docs/tips-phone-en.md")),
 ];
 
-fn tips_list() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
+fn tips_list(wide: bool) -> Vec<(String, String)> {
+    use glasslet_shell::tips;
+    tips::parse(&tips::for_width(tips::pick_here(&TIPS, i18n::lang()), wide))
 }
 
 /// A press in the tips dialog or the menu's "Short tips".
 pub fn tips_act(app: &Shared, id: &str) {
-    let n = tips_list().len();
     let mut a = app.borrow_mut();
+    let n = tips_list(!a.ui.get_mobile()).len();
     let mut show = a.settings.show_tips;
     let (_, save) = a.tips.press(id, &mut show, n);
     if save {
@@ -279,7 +280,7 @@ pub fn tips_act(app: &Shared, id: &str) {
 
 pub fn show_tips(app: &Shared) {
     let a = app.borrow();
-    let (title, body, page) = a.tips.view(&tips_list());
+    let (title, body, page) = a.tips.view(&tips_list(!a.ui.get_mobile()));
     a.ui.set_tip_title(title.into());
     a.ui.set_tip_body(
         slint::StyledText::from_markdown(&body)

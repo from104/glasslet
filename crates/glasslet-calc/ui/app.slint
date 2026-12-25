@@ -11,14 +11,14 @@ import { Txt, KeyDef, DocLine, ConvButton, ModeTab, HistoryItem, GlassKey } from
 import { Look,
     Icons, UiTxt, Tip, Tint, Tints, PickItem, KeyFocus,
     SmallButton, Picker, MoveHandle, Toast, MenuEntry, WindowMenuItem,
-    GlassPanel, Motion, Ease, TitleBar, WindowMenu, PopupMenu, ConfirmDialog, KeyTooltip, ToastStack, Scrim,
+    GlassPanel, Motion, Layout, Posture, Ease, TitleBar, WindowMenu, PopupMenu, ConfirmDialog, KeyTooltip, ToastStack, Scrim,
  ResizeEdges} from "@glasslet-ui/shell.slint";
 import { HistoryPanel } from "history.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 
-export { Look, Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
+export { Look, Posture, Txt, UiTxt, Tip, Toast, MenuEntry, SettingRow, DocRow, DocButton }
 
 // A mode tab with QCalc's underline.
 component Tab inherits Rectangle {
@@ -110,9 +110,9 @@ component CalcFace inherits VerticalLayout {
     // the gaps, the date box (currency) and a box's padding, shared by the
     // boxes with captions. (From the face's width, not the boxes': a font
     // size may not depend on the layout it sizes.)
-    property <length> conv-label-room: (root.width - 14px - 30px - 6px * max(0, conv-bar.length - 1) - (mode == "currency" ? conv-date-room : 0px)) / (mode == "currency" ? 2 : 3) - 30px;
+    property <length> conv-label-room: (root.width - root.aside - 14px - 30px - 6px * max(0, conv-bar.length - 1) - (mode == "currency" ? conv-date-room : 0px)) / (mode == "currency" ? 2 : 3) - 30px;
     // The most a box without a caption (the rate date) takes; it elides past that.
-    property <length> conv-date-room: (root.width - 14px) * 0.3;
+    property <length> conv-date-room: (root.width - root.aside - 14px) * 0.3;
     in property <color> accent;
     in property <bool> shifted;
     // The leaving face is only a picture: no input field.
@@ -137,6 +137,23 @@ component CalcFace inherits VerticalLayout {
     property <string> sub-suffix: face.sub-suffix;
     property <string> mode: face.mode;
     property <string> memory: face.memory;
+    // Beside the history the keys stay near square (at most 1.4 times as high
+    // as wide); what that leaves of a tall window goes to the result.
+    in property <bool> fit-keys;
+    property <float> fit: root.fit-keys ? 1 : 0;
+    animate fit { duration: Motion.move; easing: Ease.both; }
+    property <int> key-rows: Math.max(1, Math.ceil(keys.length / 4));
+    property <length> keys-most: key-rows * (root.width - 14px - 27px) / 4 * 1.4 + (key-rows - 1) * 9px;
+    // The rows round the keys: the result (54), the formula, the select
+    // boxes and the converted value, with their gaps.
+    property <length> others: 12px + 54px + 8px + (face.mode == "formula" ? 56px : 0px) + (conv-bar.length > 0 ? 50px : 0px) + (face.sub-display != "" ? 53px : 0px);
+    // On a phone standing half open: how far down the keys start (0: as they
+    // come), and the room beside the result (the history's).
+    in property <length> keys-from;
+    in property <length> aside;
+    property <length> grow: max(clamp(root.height - others - keys-most, 0px, 150px) * fit, keys-from - others);
+    // The digits grow with their field, as far as the width lets them.
+    property <float> big: 1 + min(1, grow / 60px);
     spacing: 8px;
     // QCalc's insets around the calculator (ResultField q-px-sm, q-pt-md):
     // 23 px at the sides, 20 px under the tabs.
@@ -146,6 +163,7 @@ component CalcFace inherits VerticalLayout {
     // The result field and, in formula mode, the formula field: the hidden
     // formula field must not add a second gap.
     VerticalLayout {
+        padding-right: root.aside;
         spacing: mode == "formula" ? 8px : 0px;
         // Result field (QCalc ResultField): a fixed height with a label line
         // above the number; memory chip and pending operator on the left; a
@@ -153,7 +171,7 @@ component CalcFace inherits VerticalLayout {
         result-box := ResultBox {
             accessible-role: groupbox;
             accessible-label: Txt.display;
-            height: 54px;
+            height: 54px + root.grow;
             field-touch := TouchArea {
                 changed has-hover => {
                     if (!self.has-hover) {
@@ -210,31 +228,31 @@ component CalcFace inherits VerticalLayout {
                     } }
                 }
                 VerticalLayout {
-                    alignment: end;
+                    alignment: root.grow > 0px ? center : end;
                     spacing: 0px;
                     // The expression line; made only while it has words, as an
                     // empty Text is an empty label to a screen reader.
                     Rectangle {
-                        height: 16px;
+                        height: 16px * root.big;
                         if !face.memory-shown && line != "": Text {
                             width: parent.width;
                             height: parent.height;
                             text: line;
                             color: Look.well-ink(accent);
-                            font-size: 15px / lcd;
+                            font-size: 15px * (1 + (root.big - 1) / 2) / lcd;
                             horizontal-alignment: right;
                             overflow: elide;
                         }
                     }
                     main-row := HorizontalLayout {
-                        height: 34px;
+                        height: 34px * root.big;
                         alignment: end;
                         spacing: 4px;
                         accessible-role: text;
                         accessible-label: face.memory-shown ? Txt.memory + memory : Txt.result + display-prefix + display + " " + display-suffix;
                         // The digits' ink centered in the row (see sub-row.lift).
                         property <length> lift: root.lcd-lift * dnum.font-size;
-                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - main-row.lift; } }
+                        if display-prefix != "": Rectangle { width: dp-t.preferred-width; dp-t := Text { accessible-role: none; text: display-prefix; font-size: 30px * root.big / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - main-row.lift; } }
                         // A unit, symbol or base mark sits on the digits' baseline: centered,
                         // the LCD baseline is lcd-base below the middle and the affix's
                         // (ascent + descent) / 2 (its own font's metrics: Noto Sans on the
@@ -255,13 +273,13 @@ component CalcFace inherits VerticalLayout {
                                 text: face.memory-shown ? memory : display;
                                 font-family: "Glasslet LCD";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
-                                font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px);
+                                font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px * root.big);
                                 color: Look.well-ink(accent);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;
                             }
                         }
-                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - main-row.lift; } }
+                        if display-suffix != "": Rectangle { width: ds-t.preferred-width; ds-t := Text { accessible-role: none; text: display-suffix; font-size: 20px * root.big / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * dnum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - main-row.lift; } }
                     }
                 }
             }
@@ -330,6 +348,7 @@ component CalcFace inherits VerticalLayout {
         // caption and label taller, so they never spill into the box below.
         if conv-bar.length > 0: HorizontalLayout {
             min-height: 40px;
+            padding-right: root.aside;
             spacing: 6px;
             for b in conv-bar: Rectangle {
                 horizontal-stretch: b.caption != "" ? 1 : 0;
@@ -384,7 +403,7 @@ component CalcFace inherits VerticalLayout {
                 }
             }
         }
-        if sub-display != "": ResultBox {
+        if sub-display != "": VerticalLayout { padding-right: root.aside; ResultBox {
             height: 45px;
             TouchArea {
                 pointer-event(e) => {
@@ -426,7 +445,7 @@ component CalcFace inherits VerticalLayout {
                 }
                 if sub-suffix != "": Rectangle { width: ss-t.preferred-width; ss-t := Text { accessible-role: none; text: sub-suffix; font-size: 16px / lcd; color: Look.well-ink(accent); vertical-alignment: center; height: parent.height; y: root.lcd-base * snum.font-size - (self.font-metrics.ascent + self.font-metrics.descent) / 2 - sub-row.lift; } }
             }
-        }
+        } }
 
         // Keypad: 4 columns, 6 or 7 rows, placed by index.
         pad := Rectangle {
@@ -564,7 +583,7 @@ export component AppWindow inherits Window {
     in property <bool> mobile;
     // Text times this on the phone (glasslet_mobile_shell::text_scale).
     in property <float> text-scale: 1;
-    property <bool> wide-now: self.width >= 660px;
+    property <bool> wide-now: self.width >= Layout.calc-panes;
     property <bool> wide-settled;
     out property <bool> wide: settle-layout ? wide-settled : wide-now;
     changed width => {
@@ -729,6 +748,11 @@ export component AppWindow inherits Window {
     // The calculator's share of the width: 1 narrow, 0.5 wide; eased.
     property <float> split: wide ? 0.5 : 1.0;
     animate split { duration: Motion.move; easing: Ease.both; }
+    // A phone standing half open: the result (and beside it the history) on
+    // the upright half, the keys all across the lying one.
+    property <float> t-stand: Posture.stand ? 1 : 0;
+    animate t-stand { duration: Motion.move; easing: Ease.both; }
+    property <length> keys-from: t-stand * clamp(Posture.bottom - swipe.absolute-position.y + 4px, 0px, max(0px, swipe.height - 200px));
     // Mode slide: t runs 0 → 1, dir is −1 (from the left) or 1.
     property <float> mode-t: 1;
     property <float> mode-dir: 1;
@@ -915,20 +939,24 @@ export component AppWindow inherits Window {
                         move-by(dx, dy, first) => { root.move-by(dx, dy, first); }
                     }
 
-                    HorizontalLayout {
-                        spacing: 0px;
+                    panes := Rectangle {
+                        vertical-stretch: 1;
+                        property <length> aside: wide ? parent.width * (1 - split) * t-stand : 0px;
+                        property <length> page-h: self.height + (wide ? t-stand * (clamp(Posture.top - self.absolute-position.y - 4px, 120px, max(120px, self.height)) - self.height) : 0px);
 
                         // ---- the calculator ------------------------------------
                         calc-pane := VerticalLayout {
                             visible: show-calc;
-                            width: show-calc ? parent.width * split : 0px;
+                            x: 0px;
+                            width: show-calc ? parent.width * split + panes.aside : 0px;
+                            height: parent.height;
                             padding-left: 8px;
                             padding-right: 8px;
                             spacing: 8px;
 
                             // Header band (QCalc's toolbar): menu, icon tabs; history and
                             // settings in a narrow window and on every phone.
-                            Rectangle {
+                            HorizontalLayout { padding-right: panes.aside; Rectangle {
                                 height: 48px;
                                 border-radius: 12px;
                                 background: Look.well(0.18);
@@ -949,7 +977,7 @@ export component AppWindow inherits Window {
                                     if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.history; spoken: Txt.history-title; accent: tint.accent; clicked => { root.press("page:record"); fs.focus(); } } }
                                     if !wide: VerticalLayout { alignment: center; IconButton { icon: Icons.settings; spoken: Txt.settings; accent: tint.accent; clicked => { root.press("page:settings"); fs.focus(); } } }
                                 }
-                            }
+                            } }
 
                             // The face swipes on a mode change: the old one leaves as the
                             // new one comes (QCalc's animated tab panels, 180ms).
@@ -975,6 +1003,9 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     ghost := CalcFace {
+                                        fit-keys: root.wide;
+                                        keys-from: root.keys-from;
+                                        aside: panes.aside;
                                         mobile: root.mobile;
                                         text-scale: root.text-scale;
                                         visible: Motion.moves && mode-t < 1;
@@ -988,6 +1019,9 @@ export component AppWindow inherits Window {
                                         accent: tint.accent;
                                     }
                                     live-face := CalcFace {
+                                        fit-keys: root.wide;
+                                        keys-from: root.keys-from;
+                                        aside: panes.aside;
                                         mobile: root.mobile;
                                         text-scale: root.text-scale;
                                         x: (mode-dir * parent.width + root.mode-d0) * (1 - mode-t) + (swipe.swiping ? swipe.drag : 0px);
@@ -1022,12 +1056,15 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        if wide: Rectangle { width: 1px; background: Look.fg.with-alpha(0.149); }
+                        if wide: Rectangle { x: parent.width * split; y: 0px; width: 1px; height: panes.page-h; background: Look.fg.with-alpha(0.149); }
 
                         // ---- the page: history, settings, help, about ----------
                         page-pane := VerticalLayout {
                             visible: show-page;
+                            x: show-calc && wide ? parent.width * split + 1px : 0px;
+                            y: 0px;
                             width: show-page ? (wide ? parent.width * (1 - split) - 1px : parent.width) : 0px;
+                            height: panes.page-h;
                             padding-left: 8px;
                             padding-right: 8px;
                             spacing: 8px;

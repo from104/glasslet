@@ -10,14 +10,16 @@ const TIPS: [(&str, &str); 4] = [
     ("en-phone", include_str!("../../docs/tips-phone-en.md")),
 ];
 
-fn tips_list() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(&TIPS, i18n::lang()))
+/// `two`: a phone's memo is beside the list.
+fn tips_list(two: bool) -> Vec<(String, String)> {
+    use glasslet_shell::tips;
+    tips::parse(&tips::for_width(tips::pick_here(&TIPS, i18n::lang()), two))
 }
 
 /// A press in the tips dialog or the menu's "Short tips".
 pub fn tips_act(app: &Shared, id: &str) {
-    let n = tips_list().len();
     let mut a = app.borrow_mut();
+    let n = tips_list(a.list.get_two()).len();
     let mut show = a.prefs.show_tips;
     let (_, save) = a.tips.press(id, &mut show, n);
     if save {
@@ -42,7 +44,7 @@ pub fn tips_start(app: &Shared) {
 
 fn show_tips(app: &Shared) {
     let a = app.borrow();
-    let (title, body, page) = a.tips.view(&tips_list());
+    let (title, body, page) = a.tips.view(&tips_list(a.list.get_two()));
     let ui = &a.list;
     ui.set_tip_title(title.into());
     ui.set_tip_body(

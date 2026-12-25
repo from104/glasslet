@@ -80,6 +80,7 @@ pub fn android_run() -> Result<(), slint::PlatformError> {
     ui.set_text_scale(glasslet_mobile_shell::text_scale());
     glasslet_mobile_shell::java::portrait_on_phones();
     let _theme = glasslet_mobile_shell::look::follow_system();
+    glasslet_mobile_shell::follow_fold!(&ui, Posture);
     let r = run(&ui);
     drop(ui);
     glasslet_mobile_shell::finish();

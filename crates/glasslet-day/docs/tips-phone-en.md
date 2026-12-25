@@ -1,13 +1,15 @@
 #### Views
 
-- The ≡ menu picks the schedule, 1 day, 3 days, week or month.
+[narrow] - The ≡ menu picks the schedule, 1 day, 3 days, week or month.
+[wide] - The row at the top picks 1 day, 4 days, week, month or list.
 - In the month and the time grids, swipe sideways for the period before or after.
 
 %%
 
 #### A new event
 
-- **+** at the bottom right opens a new event at the next hour of the day picked.
+[narrow] - **+** at the bottom right opens a new event at the next hour of the day picked.
+[wide] - **+** at the top opens a new event at the next hour of the day picked.
 - A tap on an empty hour in a time grid opens one at that time.
 
 %%

@@ -211,7 +211,7 @@ The build is warning-free: rustc, clippy, Cargo's manifest lints and the Slint c
 
 - Check each app on its own too (`cargo check -p glasslet-day --all-targets`): `--workspace` unifies features, so it can hide a warning an app's own build has.
 - clippy runs with `pedantic` (`[workspace.lints]` in the root `Cargo.toml`, the same in each Android manifest). Numbers convert through `glasslet-num`, not `as`. Saved files name their keys apart from the fields, so grouping a settings struct leaves the format as it was.
-- Android: `cargo ndk -t arm64-v8a -P 30 check --all-targets` (and `clippy`) in `mobile/<app>/rust` needs `JAVA_HOME` (21) and `ANDROID_JAR` set as in `build.sh`; `cargo ndk` rejects `--message-format`.
+- Android: `cargo ndk -t arm64-v8a -P 30 check --all-targets` (and `clippy`) in `mobile/<app>/rust` needs `JAVA_HOME` (21), `ANDROID_JAR` and `ANDROID_BUILD_TOOLS_VERSION` set as in `build.sh`; `cargo ndk` rejects `--message-format`.
 - `glasslet-ui` is a **build-dependency** whose `ui_dir()` the build script calls. Cargo's `unused_dependencies` lint cannot see a `links`/`DEP_*` variable read, so that older way was reported as unused.
 - A fix must build on every target: code shared with Android sees the phone's stand-in types (`mobile/shared/rust/src/desktop.rs`, `Clipboard` in Calc's `platform.rs`). Stand-ins for types with fields are braced (`pub struct Mover {}`) so `Mover::default()` is right on both; `clippy --fix` on Android once rewrote it to a unit literal that broke Windows.
 - Known clippy false positive: on Android only, `missing_const_for_thread_local` fires on `thread_local!` blocks whose initializers are already `const { … }` (Calc, Day, Clock, Todo). It is not in our code; leave it, do not `allow` it.

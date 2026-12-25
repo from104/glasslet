@@ -83,6 +83,10 @@ fn wire_commands(ui: &TodoWindow, app: &Shared) {
     // A fold, a turn or a split window crossed 600 dp: the rows again.
     on!(ui, app, on_layout_changed, |app, _phone| {
         view::render(&app);
+        // The tips name buttons, which are elsewhere now.
+        if app.borrow().tips.open {
+            crate::tips::show_tips(&app);
+        }
     });
     on!(ui, app, on_tips_act, |app, id| { tips_act(&app, &id) });
     on!(ui, app, on_menu_pick, |app, id| {

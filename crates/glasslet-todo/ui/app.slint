@@ -4,7 +4,7 @@
 // Pages: settings, trash, help. Logic lives in glasslet-todo-core; this
 // file shows state and sends key ids.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges, HeadButton, PhoneButton} from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Layout, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip, ScrollHint , ResizeEdges, HeadButton, PhoneButton} from "@glasslet-ui/shell.slint";
 import { Icon, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar, SearchField } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
@@ -211,7 +211,7 @@ export component TodoWindow inherits Window {
     // detail): a touch window narrower than 600 dp (Android's compact
     // width). A tablet, an open foldable or a wide split window shows the
     // desktop's layout (dialogs, the board), still touch first.
-    out property <bool> mobile: root.touch && root.width < 600px;
+    out property <bool> mobile: root.touch && root.width < Layout.panes;
     callback layout-changed(bool);
     // Edge to edge (targetSdk 35+): the bars and the keyboard take this much.
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
@@ -231,13 +231,13 @@ export component TodoWindow inherits Window {
     // Where we are; a page over it: "settings" | "trash" | "help".
     in-out property <string> page;
     in property <string> heading;
-    out property <bool> wide: !root.mobile && root.width >= 640px;
+    out property <bool> wide: !root.mobile && root.width >= Layout.dialogs;
     // A big window (UX §10): settings, trash and help are dialogs over the
     // list; else pages that cover it.
-    out property <bool> dialogs: !root.mobile && root.width >= 640px;
+    out property <bool> dialogs: !root.mobile && root.width >= Layout.dialogs;
     // Wide enough for the lists side by side (Google Tasks): the app shows
     // the board for a list (`board`), TODO-DESIGN §24.
-    out property <bool> board-fits: !root.mobile && root.width >= 880px;
+    out property <bool> board-fits: !root.mobile && root.width >= (root.touch ? Layout.side-touch : Layout.side-desk);
     changed board-fits => { root.panel-open = false; root.board-changed(); }
     // Narrower than the board (TODO-DESIGN §25): one list, and the filters
     // and lists in a panel that slides in from the left (‹ or L).

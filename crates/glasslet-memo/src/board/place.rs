@@ -10,7 +10,7 @@ use crate::memo::ops::close_win;
 use crate::memo::save::save_and_name;
 use crate::memo_ui::MemoUi;
 use crate::platform::drag::{self, Mover};
-use crate::{memo_ui, view};
+use crate::{memo_ui, platform, view};
 use glasslet_memo_core::i18n::t;
 use glasslet_num::{to_f32, to_int};
 use slint::{ComponentHandle, SharedString};
@@ -35,6 +35,10 @@ fn frame_at_home(a: &App, w: &Win) -> bool {
 /// window goes when it comes onto an open board. Called when a board shows,
 /// moves or changes size, and after a memo moves between places.
 pub fn place_board_memos(app: &Shared) {
+    // A phone has no board windows; its one frame is the memo it shows.
+    if platform::MOBILE {
+        return;
+    }
     // (Its cards are where frames are put back.)
     flush_frame_save(app);
     let here = board_paths(&app.borrow());
@@ -81,7 +85,8 @@ fn place_frame(a: &mut App, idx: usize) {
     let MemoUi::Frame(f) = &a.wins[idx].ui else {
         return;
     };
-    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+    let Some(board) = f.host.board() else { return };
+    let (aw, ah) = (board.get_area_w(), board.get_area_h());
     let (mut fw, mut fh) = (
         to_f32(card.w).max(FRAME_MIN.0),
         to_f32(card.h).max(FRAME_MIN.1),
@@ -113,81 +118,93 @@ fn make_frame(app: &Shared, path: &str) -> Option<usize> {
     let folder = glasslet_memo_core::store::parent_of(path).to_string();
     let ui = {
         let mut a = app.borrow_mut();
-        let bi = a
+        let b = a
             .boards
             .iter()
-            .position(|b| b.folder == folder && b.ui.window().is_visible())?;
-        let memo = a.store.get(path)?.clone();
-        let (text, sealed) = a.shown_text(path)?;
-        let card = a.store.card(path);
+            .find(|b| b.folder == folder && b.ui.window().is_visible())?;
+        let (host, frames) = (memo_ui::Host::Board(b.ui.clone_strong()), b.frames.clone());
         a.next_id += 1;
         let id = a.next_id;
-        let tint_name = card
-            .as_ref()
-            .map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str())
-            .to_string();
-        let tint = a.tint_of(&tint_name);
-        let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
-        let row = FrameCard {
-            id,
-            w: FRAME_MIN.0,
-            h: FRAME_MIN.1,
-            z: card.as_ref().map_or(0.0, |c| to_f32(c.z)),
-            tint_pick: glasslet_memo_core::TINTS
-                .iter()
-                .position(|t| *t == tint_name)
-                .map_or(-1, to_int::<i32>),
-            lines: view::md_lines(&text, tint.accent, 400),
-            tint,
-            on_top: p.on_top,
-            read_only: memo.lossy || sealed,
-            locked: memo.locked,
-            lock_stage: i32::from(sealed),
-            source: text.into(),
-            memo_title: memo.title().into(),
-            notice: if memo.lossy {
-                t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.").into()
-            } else {
-                SharedString::new()
-            },
-            conflict: memo.conflict,
-            view_mode: a.prefs.view.clone().into(),
-            rendered: card.as_ref().is_some_and(|c| c.view == "render")
-                || a.prefs.view == "render"
-                || a.prefs.view == "live",
-            glass_alpha: p.alpha.map_or(0.9, to_f32),
-            edit_line: -1,
-            ..Default::default()
-        };
-        let frames = a.boards[bi].frames.clone();
-        frames.model.push(row);
-        let ui = MemoUi::Frame(memo_ui::Frame {
-            board: a.boards[bi].ui.clone_strong(),
-            frames,
-            id,
-        });
-        a.wins.push(Win {
-            id,
-            path: path.into(),
-            ui: ui.clone_strong(),
-            mover: Mover::default(),
-            dirty: false,
-            edited_at: Instant::now(),
-            held: false,
-            failed: false,
-            rows: Vec::new(),
-            gutter_from: 0,
-            left: Left::default(),
-            deleted: None,
-        });
-        ui
+        let row = frame_card(&mut a, path, id)?;
+        push_frame(&mut a, path, row, memo_ui::Frame { host, frames, id })
     };
-    sync_src_lines(&ui);
-    let i = app.borrow().win_of(path);
-    if let Some(i) = i {
-        set_baskets(&app.borrow(), i);
-    }
-    i
+    frame_ready(app, &ui, path)
+}
+
+/// What a memo's frame shows at first.
+pub fn frame_card(a: &mut App, path: &str, id: i32) -> Option<FrameCard> {
+    let memo = a.store.get(path)?.clone();
+    let (text, sealed) = a.shown_text(path)?;
+    let card = a.store.card(path);
+    let tint_name = card
+        .as_ref()
+        .map_or(glasslet_memo_core::DEFAULT_TINT, |c| c.tint.as_str())
+        .to_string();
+    let tint = a.tint_of(&tint_name);
+    let p = a.prefs.memos.get(path).cloned().unwrap_or_default();
+    Some(FrameCard {
+        id,
+        w: FRAME_MIN.0,
+        h: FRAME_MIN.1,
+        z: card.as_ref().map_or(0.0, |c| to_f32(c.z)),
+        tint_pick: glasslet_memo_core::TINTS
+            .iter()
+            .position(|t| *t == tint_name)
+            .map_or(-1, to_int::<i32>),
+        lines: view::md_lines(&text, tint.accent, 400),
+        tint,
+        on_top: p.on_top,
+        read_only: memo.lossy || sealed,
+        locked: memo.locked,
+        lock_stage: i32::from(sealed),
+        source: text.into(),
+        memo_title: memo.title().into(),
+        notice: if memo.lossy {
+            t("Read only: this file is not plain UTF-8 text, and saving it here could damage it.")
+                .into()
+        } else {
+            SharedString::new()
+        },
+        conflict: memo.conflict,
+        view_mode: a.prefs.view.clone().into(),
+        rendered: card.as_ref().is_some_and(|c| c.view == "render")
+            || a.prefs.view == "render"
+            || a.prefs.view == "live",
+        glass_alpha: p.alpha.map_or(0.9, to_f32),
+        edit_line: -1,
+        in_board: !memo.board().is_empty(),
+        ..Default::default()
+    })
+}
+
+/// The frame drawn in its window, and its memo open from now on.
+pub fn push_frame(a: &mut App, path: &str, row: FrameCard, frame: memo_ui::Frame) -> MemoUi {
+    let id = frame.id;
+    frame.frames.model.push(row);
+    let ui = MemoUi::Frame(frame);
+    a.wins.push(Win {
+        id,
+        path: path.into(),
+        ui: ui.clone_strong(),
+        mover: Mover::default(),
+        dirty: false,
+        edited_at: Instant::now(),
+        held: false,
+        failed: false,
+        rows: Vec::new(),
+        gutter_from: 0,
+        left: Left::default(),
+        deleted: None,
+    });
+    ui
+}
+
+/// The rest of a new frame: its margin's lines and where it can go.
+pub fn frame_ready(app: &Shared, ui: &MemoUi, path: &str) -> Option<usize> {
+    sync_src_lines(ui);
+    let i = app.borrow().win_of(path)?;
+    set_baskets(&app.borrow(), i);
+    Some(i)
 }
 
 /// Where a frame is on screen now (x, y physical; w, h logical): it leaves
@@ -197,13 +214,14 @@ pub fn frame_on_screen(a: &App, id: i32) -> Option<(i32, i32, u32, u32)> {
     let MemoUi::Frame(f) = &a.wins[i].ui else {
         return None;
     };
+    let board = f.host.board()?;
     let card = f.card();
-    let (bx, by, _, _) = drag::outer_rect(f.board.window())?;
-    let k = crate::platform::native::scale_factor(f.board.window());
+    let (bx, by, _, _) = drag::outer_rect(board.window())?;
+    let k = crate::platform::native::scale_factor(board.window());
     let px = |v: f32| to_int::<i32>((f64::from(v) * k).round());
     Some((
-        bx + px(f.board.get_area_x() + card.x),
-        by + px(f.board.get_area_y() + card.y),
+        bx + px(board.get_area_x() + card.x),
+        by + px(board.get_area_y() + card.y),
         to_int::<u32>(card.w.round()),
         to_int::<u32>(card.h.round()),
     ))

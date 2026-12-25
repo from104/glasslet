@@ -1,8 +1,10 @@
-//! A memo on screen: its own window on the desktop, or (later) a frame in a
-//! board window. The app reaches a memo only through this, with the names
+//! A memo on screen: its own window on the desktop, or a frame in a board
+//! window or in a phone's one window (beside or over the list). The app reaches a memo only through this, with the names
 //! Slint gives `MemoWindow` (docs/MEMO-BOARD-FRAMES-PLAN.md step 2).
 
-use crate::{BoardWindow, FrameCard, MdLine, MemoOuts, MemoWindow, MenuEntry, Tint};
+use crate::{
+    BoardWindow, FrameCalls, FrameCard, ListWindow, MdLine, MemoOuts, MemoWindow, MenuEntry, Tint,
+};
 use slint::Model;
 use slint::{ComponentHandle, ModelRc, SharedString};
 use std::cell::RefCell;
@@ -57,6 +59,12 @@ impl Frames {
             self.model.set_row_data(i, c);
         }
     }
+    /// A frame put aside (hidden, not forgotten) is drawn again.
+    pub fn show(&self, id: i32) {
+        if let Some(c) = self.hidden.borrow_mut().remove(&id) {
+            self.model.push(c);
+        }
+    }
     /// A frame was just made: a command it got before it existed is sent
     /// again (next turn, when the frame can take it).
     pub fn born(&self, id: i32) {
@@ -88,9 +96,57 @@ impl Frames {
     }
 }
 
-/// One memo drawn in a board window.
+/// The window a frame is drawn in: its board's, or on a phone the list's.
+pub enum Host {
+    Board(BoardWindow),
+    List(ListWindow),
+}
+
+impl Host {
+    pub fn window(&self) -> &slint::Window {
+        match self {
+            Host::Board(b) => b.window(),
+            Host::List(l) => l.window(),
+        }
+    }
+    /// The board it lies on (a phone's pane has no places to move it to).
+    pub fn board(&self) -> Option<&BoardWindow> {
+        match self {
+            Host::Board(b) => Some(b),
+            Host::List(_) => None,
+        }
+    }
+    fn clone_strong(&self) -> Host {
+        match self {
+            Host::Board(b) => Host::Board(b.clone_strong()),
+            Host::List(l) => Host::List(l.clone_strong()),
+        }
+    }
+    fn as_weak(&self) -> HostWeak {
+        match self {
+            Host::Board(b) => HostWeak::Board(b.as_weak()),
+            Host::List(l) => HostWeak::List(l.as_weak()),
+        }
+    }
+}
+
+pub enum HostWeak {
+    Board(slint::Weak<BoardWindow>),
+    List(slint::Weak<ListWindow>),
+}
+
+impl HostWeak {
+    fn upgrade(&self) -> Option<Host> {
+        match self {
+            HostWeak::Board(b) => b.upgrade().map(Host::Board),
+            HostWeak::List(l) => l.upgrade().map(Host::List),
+        }
+    }
+}
+
+/// One memo drawn in another window.
 pub struct Frame {
-    pub board: BoardWindow,
+    pub host: Host,
     pub frames: Frames,
     pub id: i32,
 }
@@ -140,7 +196,7 @@ impl Frame {
 
 pub enum MemoUiWeak {
     Window(slint::Weak<MemoWindow>),
-    Frame(slint::Weak<BoardWindow>, Frames, i32),
+    Frame(HostWeak, Frames, i32),
 }
 
 impl MemoUiWeak {
@@ -150,9 +206,9 @@ impl MemoUiWeak {
             MemoUiWeak::Frame(b, frames, id) => b
                 .upgrade()
                 .filter(|_| frames.row_of(*id).is_some())
-                .map(|board| {
+                .map(|host| {
                     MemoUi::Frame(Frame {
-                        board,
+                        host,
                         frames: frames.clone(),
                         id: *id,
                     })
@@ -166,7 +222,7 @@ impl MemoUi {
         match self {
             MemoUi::Window(w) => MemoUi::Window(w.clone_strong()),
             MemoUi::Frame(f) => MemoUi::Frame(Frame {
-                board: f.board.clone_strong(),
+                host: f.host.clone_strong(),
                 frames: f.frames.clone(),
                 id: f.id,
             }),
@@ -190,7 +246,7 @@ impl MemoUi {
     pub fn is_visible(&self) -> bool {
         match self {
             MemoUi::Window(w) => w.window().is_visible(),
-            MemoUi::Frame(f) => f.board.window().is_visible() && f.frames.row_of(f.id).is_some(),
+            MemoUi::Frame(f) => f.host.window().is_visible() && f.frames.row_of(f.id).is_some(),
         }
     }
     /// Its size, logical px.
@@ -201,6 +257,10 @@ impl MemoUi {
                 (s.width, s.height)
             }
             MemoUi::Frame(f) => {
+                if let Host::List(l) = &f.host {
+                    let s = l.window().size().to_logical(l.window().scale_factor());
+                    return (l.get_pane_w(), s.height);
+                }
                 let c = f.card();
                 (c.w, c.h)
             }
@@ -215,8 +275,8 @@ impl MemoUi {
                 crate::platform::native::focus(w.window());
             }
             MemoUi::Frame(f) => {
-                f.board.window().set_minimized(false);
-                crate::platform::native::focus(f.board.window());
+                f.host.window().set_minimized(false);
+                crate::platform::native::focus(f.host.window());
                 f.frames.raise(f.id);
                 // The keys too, in its editor, as a window brought forward has them.
                 f.command(|c| {
@@ -242,6 +302,10 @@ impl MemoUi {
                 if let Some(i) = f.frames.row_of(f.id) {
                     let c = f.frames.model.remove(i);
                     f.frames.hidden.borrow_mut().insert(f.id, c);
+                    // Its focus goes with it, and says nothing any more.
+                    if let Host::List(l) = &f.host {
+                        l.global::<FrameCalls>().set_has_keys(false);
+                    }
                 }
                 Ok(())
             }
@@ -250,7 +314,7 @@ impl MemoUi {
     pub fn as_weak(&self) -> MemoUiWeak {
         match self {
             MemoUi::Window(w) => MemoUiWeak::Window(w.as_weak()),
-            MemoUi::Frame(f) => MemoUiWeak::Frame(f.board.as_weak(), f.frames.clone(), f.id),
+            MemoUi::Frame(f) => MemoUiWeak::Frame(f.host.as_weak(), f.frames.clone(), f.id),
         }
     }
     pub fn set_tint(&self, v: Tint) {
@@ -268,7 +332,10 @@ impl MemoUi {
     pub fn set_tint_names(&self, v: ModelRc<SharedString>) {
         match self {
             MemoUi::Window(w) => w.set_tint_names(v),
-            MemoUi::Frame(f) => f.board.set_tint_names(v),
+            MemoUi::Frame(f) => match &f.host {
+                Host::Board(b) => b.set_tint_names(v),
+                Host::List(l) => l.set_tint_names(v),
+            },
         }
     }
     pub fn set_tint_pick(&self, v: i32) {
@@ -280,7 +347,10 @@ impl MemoUi {
     pub fn set_motion(&self, v: bool) {
         match self {
             MemoUi::Window(w) => w.set_motion(v),
-            MemoUi::Frame(f) => f.board.set_motion(v),
+            MemoUi::Frame(f) => match &f.host {
+                Host::Board(b) => b.set_motion(v),
+                Host::List(l) => l.set_motion(v),
+            },
         }
     }
     pub fn set_on_top(&self, v: bool) {
@@ -364,7 +434,7 @@ impl MemoUi {
     pub fn set_in_board(&self, v: bool) {
         match self {
             MemoUi::Window(w) => w.set_in_board(v),
-            MemoUi::Frame(_) => {}
+            MemoUi::Frame(f) => f.update(|c| c.in_board = v),
         }
     }
     pub fn set_remind_text(&self, v: SharedString) {
@@ -415,10 +485,11 @@ impl MemoUi {
             MemoUi::Frame(f) => f.update(|c| c.read_only = v),
         }
     }
-    /// The phone's own lock can open it (a window only; boards are desktop).
+    /// The phone's own lock can open it.
     pub fn set_lock_bio(&self, v: bool) {
-        if let MemoUi::Window(w) = self {
-            w.set_lock_bio(v);
+        match self {
+            MemoUi::Window(w) => w.set_lock_bio(v),
+            MemoUi::Frame(f) => f.update(|c| c.lock_bio = v),
         }
     }
 
@@ -589,7 +660,7 @@ impl MemoUi {
             MemoUi::Window(w) => w.get_keys_taken(),
             MemoUi::Frame(f) => {
                 let outs = f.frames.outs.borrow();
-                f.board.get_keys_taken()
+                f.host.board().is_some_and(BoardWindow::get_keys_taken)
                     || f.frames
                         .model
                         .iter()

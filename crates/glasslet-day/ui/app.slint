@@ -2,7 +2,7 @@
 // (first screen) and the list; narrowed, the today panel. Quick add, the
 // event sheet, the calendar panel, settings, trash and help.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Layout, Ease, KeyFocus, Scrim, Appear, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, ModalDialog, KeyTooltip , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow, DocButton } from "@glasslet-ui/pages.slint";
 import { ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
@@ -185,7 +185,7 @@ export component DayWindow inherits Window {
     // The phone's layout (schedule, drawer, +, full-screen pages): a touch
     // window narrower than 600 dp (Android's compact width). A tablet, an
     // open foldable or a wide split window shows the desktop's layout.
-    out property <bool> mobile: root.touch && root.width < 600px;
+    out property <bool> mobile: root.touch && root.width < Layout.panes;
     callback layout-changed(bool);
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
     property <length> inset-top: touch ? self.safe-area-insets.top : 0px;
@@ -195,12 +195,12 @@ export component DayWindow inherits Window {
     property <length> inset-right: touch ? self.safe-area-insets.right : 0px;
     // The room between the system bars (and above the keyboard).
     property <length> area-h: root.height - root.inset-top - root.inset-bottom;
-    // GCAL-PARITY §H: 880 px and wider, the side bar (Create, the small
+    // GCAL-PARITY §H: 880 px (touch: 840) and wider, the side bar (Create, the small
     // month, the calendars) stays beside the views; narrower, and on a
     // phone, it is a panel that slides in from the left (‹, B), and
     // `cals-open` is that panel. In a wide window `cals-open` only means the
     // calendar list has the arrow keys.
-    out property <bool> side-fits: !root.mobile && root.width >= 880px;
+    out property <bool> side-fits: !root.mobile && root.width >= (root.touch ? Layout.side-touch : Layout.side-desk);
     out property <bool> panel-mode: !root.side-fits;
     // The side bar's room beside the views (0 when it is a panel or a page covers).
     // A touch tablet's side bar is wider: its small month has finger-sized days.
@@ -253,6 +253,9 @@ export component DayWindow inherits Window {
     in-out property <string> page;
     // Narrow desktop windows only: a phone has its own views.
     out property <bool> compact: !root.mobile && root.width < 520px;
+    // A touch window without the side bar: its fingers-wide buttons leave
+    // little room, so the views' names go without icons, not the date.
+    property <bool> tight: root.touch && root.panel-mode;
     // A narrow window keeps the 1-day and 4-day grids; its week and month
     // give way to the today list (기현님, 2026-12-08).
     property <bool> compact-grid: root.compact && (root.view == "day" || root.view == "4day");
@@ -930,8 +933,8 @@ export component DayWindow inherits Window {
                     ViewChip { text: @tr("1 day"); icon: ""; active: root.view == "day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("day"); } }
                     ViewChip { text: @tr("4 days"); icon: ""; active: root.view == "4day"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("4day"); } }
                     if !root.compact: ViewChip { text: @tr("Week"); icon: ""; active: root.view == "week"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("week"); } }
-                    if !root.compact: ViewChip { text: @tr("Month"); icon: DayIcons.month; active: root.view == "month"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("month"); } }
-                    ViewChip { text: @tr("List"); icon: root.compact ? "" : DayIcons.agenda; active: root.view == "list" || root.compact-list; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
+                    if !root.compact: ViewChip { text: @tr("Month"); icon: root.tight ? "" : DayIcons.month; active: root.view == "month"; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("month"); } }
+                    ViewChip { text: @tr("List"); icon: root.compact || root.tight ? "" : DayIcons.agenda; active: root.view == "list" || root.compact-list; accent: root.tint.accent; clicked => { root.dismiss-popups(); root.header("list"); } }
                 }
 
                 // Quick add: one line, and what it read.

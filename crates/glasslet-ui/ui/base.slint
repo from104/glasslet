@@ -172,6 +172,39 @@ export global Motion {
     out property <float> shift: moves ? 1 : 0;
 }
 
+// How wide a window must be for each layout, in every app
+// (docs/ADAPTIVE-DESIGN.md). The window decides, never the kind of device: a
+// fold, a turn and a split screen are all just another width.
+export global Layout {
+    // Two panes; narrower on a touch screen is the phone's layout.
+    out property <length> panes: 600px;
+    // Pages and sheets are dialogs in the middle, not over everything.
+    out property <length> dialogs: 640px;
+    // Calc's history beside the keys: both halves keep a phone's width.
+    out property <length> calc-panes: 660px;
+    // A side bar that stays: a touch screen, and a desktop window.
+    out property <length> side-touch: 840px;
+    out property <length> side-desk: 880px;
+    // Lower than this, a big face or dialog lies sideways.
+    out property <length> low: 480px;
+    // A page of text or settings is no wider than this.
+    out property <length> text-max: 640px;
+}
+
+// How a half-opened folding phone bends, from the phone (glasslet_mobile_shell
+// ::fold); never set elsewhere. No key and no pane lies across the bend
+// (ADAPTIVE-DESIGN §4). In window coordinates.
+export global Posture {
+    // Stands on a table: the bend runs from side to side.
+    in property <bool> stand;
+    // Held like a book: from top to bottom.
+    in property <bool> book;
+    in property <length> left;
+    in property <length> top;
+    in property <length> right;
+    in property <length> bottom;
+}
+
 // The easings of the Motion tokens: arriving and moving decelerate (`out`);
 // a move that starts and ends at rest (a split, a resize) uses `both`.
 // Nothing bounces. Apart from Motion, as an app's public API (Memo exports

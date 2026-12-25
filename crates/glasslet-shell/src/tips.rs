@@ -26,6 +26,23 @@ pub fn parse(src: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `src` for a window of this width: a line that starts with `[narrow] ` or
+/// `[wide] ` is kept only for that layout (a tablet's or an open foldable's
+/// buttons are not where a phone's are).
+#[must_use]
+pub fn for_width(src: &str, wide: bool) -> String {
+    let (keep, drop) = if wide {
+        ("[wide] ", "[narrow] ")
+    } else {
+        ("[narrow] ", "[wide] ")
+    };
+    src.lines()
+        .filter(|l| !l.starts_with(drop))
+        .map(|l| l.strip_prefix(keep).unwrap_or(l))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The source for `lang` from (language, source) pairs; English otherwise.
 #[must_use]
 pub fn pick<'a>(all: &[(&str, &'a str)], lang: &str) -> &'a str {
@@ -118,5 +135,15 @@ impl Tips {
         let i = if n == 0 { 0 } else { self.index % n };
         let (t, b) = tips.get(i).cloned().unwrap_or_default();
         (t, b, format!("{}/{}", i + 1, n.max(1)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn lines_for_one_layout() {
+        let src = "both\n[narrow] - a\n[wide] - b";
+        assert_eq!(super::for_width(src, false), "both\n- a");
+        assert_eq!(super::for_width(src, true), "both\n- b");
     }
 }

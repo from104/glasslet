@@ -2,11 +2,12 @@
 // first, grouped by board, with instant search. Settings, the trash and
 // help are pages in this window, as Sticky Notes' are.
 
-import { Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PhoneButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
+import { Layout, Posture, Look, Scrim, ScrollHint, GlassPanel, MoveHandle, WindowButton, PhoneButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, Icons, Tip, Tint, Tints, UiTxt, Motion, Ease , ResizeEdges} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, MemoIcons, ColourBar } from "parts.slint";
 import { LockPanel, LockMedal, CardButton } from "lock.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
+import { FrameCard, FrameCalls, MemoFrame } from "frame.slint";
 
 // A row of the list: kind 0 memo, 1 board heading.
 export struct ListItem {
@@ -209,14 +210,17 @@ component MemoRow inherits Rectangle {
     callback menu(length, length);
     // A phone: a tap opens, a long press opens the menu.
     in property <bool> touch-ui;
+    // The memo shown beside the list.
+    in property <bool> shown-beside;
     accessible-role: list-item;
+    accessible-item-selected: root.item.selected || root.shown-beside;
     accessible-label: item.plain + ", " + item.date;
     accessible-action-default => { root.open(); }
     height: max(48px, row-col.preferred-height);
     border-radius: 12px;
-    background: item.selected ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? Look.fg.with-alpha(0.18) : rt.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
+    background: item.selected || root.shown-beside ? item.tint.accent.with-alpha(rt.has-hover ? 0.36 : 0.28) : rt.pressed ? Look.fg.with-alpha(0.18) : rt.has-hover || current ? Look.fg.with-alpha(0.122) : Look.fg.with-alpha(0.059);
     border-width: 1px;
-    border-color: item.selected ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
+    border-color: item.selected || root.shown-beside ? item.tint.accent.with-alpha(0.9) : current ? item.tint.accent.with-alpha(0.7) : Look.fg.with-alpha(0.102);
     animate background, border-color { duration: Motion.hover; }
     // Appears with a short rise.
     property <bool> shown;
@@ -308,6 +312,36 @@ export component ListWindow inherits Window {
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
     property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
     property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    property <length> inset-left: mobile ? self.safe-area-insets.left : 0px;
+    property <length> inset-right: mobile ? self.safe-area-insets.right : 0px;
+    // A phone's memo opens in this window (docs/ADAPTIVE-DESIGN.md): over
+    // the list on a narrow screen, beside it on a wide one. It is one
+    // element either way, so folding keeps its text, cursor and keyboard.
+    in property <[FrameCard]> frames;
+    // The path of the memo in it ("" none): its row is lit.
+    in property <string> open-path;
+    out property <bool> two: root.mobile && root.width >= Layout.panes;
+    // Beside the memo the list can fold away.
+    in-out property <bool> list-folded;
+    callback panes-changed();
+    changed two => { root.panes-changed(); }
+    // Back on a memo that covers the list but has no keys.
+    callback pane-back();
+    property <bool> pane-open: root.frames.length > 0;
+    property <bool> covered: root.pane-open && !root.two;
+    property <float> t-two: root.two ? 1 : 0;
+    animate t-two { duration: Motion.move; easing: Ease.out; }
+    property <float> t-side: root.list-folded && root.pane-open ? 0 : 1;
+    animate t-side { duration: Motion.move; easing: Ease.out; }
+    property <float> t-open: root.pane-open ? 1 : 0;
+    animate t-open { duration: Motion.move; easing: Ease.out; }
+    property <length> area: root.width - root.inset-left - root.inset-right;
+    property <length> side-w: Posture.book ? max(260px, Posture.left - root.inset-left) : clamp(root.area * 0.38, 260px, 360px);
+    property <length> list-w: root.area + (root.side-w - root.area) * root.t-two;
+    property <length> list-x: root.inset-left - root.side-w * root.t-two * (1 - root.t-side);
+    // Its own window and frames share these sizes with Rust (the … menu).
+    out property <length> pane-x: root.inset-left + root.side-w * root.t-two * root.t-side + (1 - root.t-two) * (1 - root.t-open) * 24px * Motion.shift;
+    out property <length> pane-w: root.width - root.pane-x - root.inset-right;
     // As Calc (tone and manner).
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
@@ -466,6 +500,8 @@ export component ListWindow inherits Window {
             // Only onto a memo row that is there (a heading has no index).
             accessible-delegate-focus: root.page == "" && root.current >= 0 && root.current < root.items.length && root.items[root.current].kind == 0 ? root.current : -1;
             capture-key-pressed(e) => {
+                // The memo beside or over the list has the keys: they are its own.
+                if (FrameCalls.has-keys) { return reject; }
                 // Android's Back: what Escape closes; on the bare list the app goes.
                 if (root.mobile && e.text == Key.Back) {
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
@@ -473,6 +509,7 @@ export component ListWindow inherits Window {
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
                     if (root.glass-open) { root.glass-open = false; return accept; }
+                    if (root.covered) { root.pane-back(); return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
                     if (!keys.has-focus) { keys.focus(); return accept; }
                     if (root.in-sub) { root.leave-sub(); return accept; }
@@ -484,7 +521,9 @@ export component ListWindow inherits Window {
                 if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 return reject;
             }
+            changed has-focus => { if (self.has-focus) { FrameCalls.focus-frame = -1; } }
             key-pressed(e) => {
+                if (FrameCalls.has-keys) { return reject; }
                 // An open dialog or menu keeps its keys: no shortcut acts behind it.
                 if (e.text != Key.Escape && e.text != Key.Tab && e.text != Key.Backtab && (root.confirm-id != "" || root.pw-open || root.pw-recovery != "" || root.popup-open || root.menu-open)) { return accept; }
                 if (e.text == Key.F1) { return root.key("help") ? accept : reject; }
@@ -529,6 +568,12 @@ export component ListWindow inherits Window {
             MoveHandle { window-width: root.width; window-height: root.height; press-down => { root.dismiss-popups(); } move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
 
             VerticalLayout {
+                x: root.list-x;
+                width: root.list-w;
+                height: 100%;
+                // Under a memo that covers it, and folded away, it is gone.
+                opacity: root.two ? root.t-side : 1 - root.t-open;
+                visible: self.opacity > 0.01;
                 padding: 8px;
                 padding-bottom: 10px;
                 spacing: 8px;
@@ -865,6 +910,7 @@ export component ListWindow inherits Window {
                                             item: it;
                                             accessible-item-index: i;
                                             current: i == root.current;
+                                            shown-beside: root.two && it.path == root.open-path;
                                             fade: root.fade;
                                             open => { root.current = i; root.open(it.path); }
                                             pick(ctrl, shift) => { root.current = i; root.pick(i, ctrl, shift); }
@@ -1030,6 +1076,45 @@ export component ListWindow inherits Window {
                 }
             }
 
+            // The memo beside or over the list, the whole height of the screen
+            // (its glass runs under the status bar).
+            if root.mobile: Rectangle {
+                x: root.pane-x;
+                y: -root.inset-top;
+                width: root.pane-w;
+                height: root.height;
+                visible: root.pane-open || root.two;
+                Text {
+                    visible: root.two && !root.pane-open;
+                    width: parent.width;
+                    height: parent.height;
+                    text: @tr("Pick a memo from the list.");
+                    color: Look.soft(0.565);
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                for card in root.frames: MemoFrame {
+                    property <bool> shown;
+                    init => { self.shown = true; }
+                    opacity: self.shown ? 1 : 0;
+                    animate opacity { duration: Motion.pop; easing: Ease.out; }
+                    width: parent.width;
+                    height: parent.height;
+                    mobile: true;
+                    framed: true;
+                    paned: root.two;
+                    inset-top: root.inset-top;
+                    inset-bottom: root.inset-bottom;
+                    in-board: card.in-board;
+                    memo-tints: root.memo-tints;
+                    tint-names: root.tint-names;
+                    motion: root.motion;
+                    m <=> card;
+                }
+            }
+
             ToastStack {
                 fade: root.fade;
                 toasts: root.toasts;
@@ -1044,7 +1129,7 @@ export component ListWindow inherits Window {
             // a11y: scrim; Escape closes it too.
             if root.glass-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.glass-open = false; keys.focus(); } }
             ColourBar {
-                x: parent.width - self.width - 8px;
+                x: root.list-x + root.list-w - self.width - 8px;
                 at-y: 42px;
                 tint: root.tint;
                 fade: root.fade;

@@ -90,7 +90,8 @@ pub fn apply_scan(app: &Shared, started: Instant, listing: glasslet_memo_core::s
                 let mut a = app.borrow_mut();
                 a.prepared.remove(p);
                 match open {
-                    Some(i) if a.wins[i].ui.is_visible() || a.wins[i].dirty => {
+                    // (One a phone opened by itself, never used, just goes.)
+                    Some(i) if (a.wins[i].ui.is_visible() && !a.pane.auto) || a.wins[i].dirty => {
                         a.wins[i].held = true;
                         a.wins[i].dirty = true;
                         a.wins[i].ui.set_outside_change(true);

@@ -126,14 +126,18 @@ pub fn move_to_basket_at(app: &Shared, id: i32, folder: &str, at: Option<(f64, f
             place_board_memos(app);
             raise_board_memos(app, Some(&new));
         } else {
-            if ui.memo_window().is_none() {
+            // Beside a phone's list it stays open.
+            let stays = platform::MOBILE && app.borrow().list.get_two();
+            if ui.memo_window().is_none() && !stays {
                 close_win(app, id);
             }
-            let _ = ui.hide();
+            if !stays {
+                let _ = ui.hide();
+            }
             let label = folder.replace('/', " › ");
             app.borrow_mut().toast(&tf("Moved to {}", &[&label]), 0, "");
             // A phone: the memo leaves the screen, the list comes back.
-            if platform::MOBILE {
+            if platform::MOBILE && !stays {
                 show_list(app, false);
             }
         }

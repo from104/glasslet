@@ -295,12 +295,15 @@ fn make_app(list: ListWindow, store: Store, prefs: Prefs, config_dir: Option<Pat
         },
         has_tray: false,
         list_board: None,
+        pane: memo::pane::Pane::default(),
         sync: sync::Sync::load(),
         settings_sync: glasslet_settings_sync::auto::Auto::new("memo"),
     }));
     {
         let a = app.borrow();
         a.list.set_items(ModelRc::from(a.list_model.clone()));
+        a.list
+            .set_frames(ModelRc::from(a.pane.frames.model.clone()));
     }
     app
 }
@@ -615,6 +618,8 @@ fn start() -> Result<(), slint::PlatformError> {
         store.pin_recovery(&st.join("memo"));
     }
     let app = make_app(list, store, prefs, config_dir);
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::follow_fold!(&app.borrow().list, Posture);
     // A phone may kill the app once it leaves the screen: save every memo then.
     #[cfg(target_os = "android")]
     glasslet_mobile_shell::on_leave({

@@ -1,25 +1,26 @@
 //! The list window's callbacks, keys and answers.
 
-use crate::ListWindow;
 use crate::app::{App, DOUBLE_PRESS, Shared};
+use crate::board::calls::wire_frames;
 use crate::board::delete::{board_confirm, undo_board};
 use crate::board::{enter_board, leave_board, open_board, rename_board_folder};
 use crate::list::menu::{item_menu, list_menu, list_popup};
 use crate::list::pick::{delete_many, list_pick, show_picks};
-use crate::list::{hide_list, list_tint_into, refresh_list};
+use crate::list::{hide_list, list_tint_into, refresh_list, show_list};
 use crate::lock::hide_locked_asked;
 use crate::lock::password::on_pw_answer;
 use crate::look::look_next;
 use crate::memo::create::new_memo;
 use crate::memo::edit::sync_key;
 use crate::memo::ops::{delete_path, undo_delete};
+use crate::memo::pane;
 use crate::memo::window::{open_memo, toast_follows, wire_os_modifiers};
 use crate::pages::settings::setting;
 use crate::pages::show_page;
 use crate::pages::tips::tips_act;
 use crate::pages::trash::{refresh_trash, trash_action};
 use crate::platform::drag;
-use crate::{platform, sync};
+use crate::{FrameCalls, ListWindow, platform, sync};
 use glasslet_num::{to_index, to_int};
 use slint::ComponentHandle;
 use std::rc::Rc;
@@ -171,11 +172,19 @@ pub fn wire_list(app: &Shared) {
         &ui,
         {
             let weak = ui.as_weak();
+            let app_weak = Rc::downgrade(app);
             move || {
                 if let Some(ui) = weak.upgrade() {
                     ui.set_popup_open(false);
                     ui.set_menu_open(false);
                     ui.set_glass_open(false);
+                }
+                // A phone's memo too.
+                if let Some(app) = app_weak.upgrade()
+                    && let Ok(a) = app.try_borrow()
+                    && let Some(i) = pane::shown(&a).and_then(|(id, _)| a.win(id))
+                {
+                    a.wins[i].ui.close_popups();
                 }
             }
         },
@@ -189,6 +198,35 @@ pub fn wire_list(app: &Shared) {
     wire_header(app, &ui);
     wire_answers(app, &ui);
     wire_moves(app, &ui);
+    if platform::MOBILE {
+        wire_pane(app, &ui);
+    }
+}
+
+/// A phone's memo in this window.
+fn wire_pane(app: &Shared, ui: &ListWindow) {
+    let frames = app.borrow().pane.frames.clone();
+    wire_frames(app, &ui.global::<FrameCalls>(), &frames);
+    // After the change that told it, outside any borrow of the app.
+    ui.on_panes_changed({
+        let weak = Rc::downgrade(app);
+        move || {
+            let weak = weak.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(app) = weak.upgrade() {
+                    pane::panes_changed(&app);
+                }
+            });
+        }
+    });
+    ui.on_pane_back({
+        let weak = Rc::downgrade(app);
+        move || {
+            if let Some(app) = weak.upgrade() {
+                show_list(&app, false);
+            }
+        }
+    });
 }
 
 /// The glass bar and the search.

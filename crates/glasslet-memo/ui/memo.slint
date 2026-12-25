@@ -3,7 +3,7 @@
 // window has focus or the pointer is over it (+ new, … menu, × hide), the
 // memo below as md source or rendered.
 
-import { Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
+import { Layout, Look, KeyFocus, KeyNav, GlassPanel, MoveHandle, WindowButton, PopupMenu, KeyTooltip, Icons, Tint, Tints, MenuEntry, Motion, Ease, ScrollHint, ResizeEdges } from "@glasslet-ui/shell.slint";
 import { Icon } from "@glasslet-ui/pages.slint";
 import { MdView, MdLine, Swatch, MenuLine, MemoIcons, ColourBar } from "parts.slint";
 import { LockPanel, LockKey } from "lock.slint";
@@ -32,6 +32,11 @@ export struct MemoOuts {
 // frame inside a board window.
 export component MemoBody inherits Rectangle {
     in property <bool> mobile;
+    // Beside the list on a wide phone screen (list.slint): ← folds the list
+    // there, and the text keeps a readable width.
+    in property <bool> paned;
+    // In a window that shows its own hover tips.
+    in property <bool> framed;
     // Room kept at the top and bottom (a phone's status bar and keyboard).
     in property <length> inset-top;
     in property <length> inset-bottom;
@@ -104,7 +109,7 @@ export component MemoBody inherits Rectangle {
     property <int> menu-hi: -1;
     property <bool> can-hide: root.locked && root.lock-stage == 0;
     function menu-has(k: int) -> bool {
-        return !((k == 0 || k == 4) && root.mobile) && (k != 3 || root.can-hide);
+        return !((k == 0 || k == 4) && root.mobile) && !(k == 1 && root.paned) && (k != 3 || root.can-hide);
     }
     // One step (d = 1 down, 6 up) to the next line shown.
     function menu-step(d: int) {
@@ -440,12 +445,13 @@ export component MemoBody inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 12px;
                     spacing: 6px;
-                    // A phone: ← back to the list where the desktop has + (new memo).
+                    // A phone: ← back to the list where the desktop has + (new memo);
+                    // beside the list, the button folds the list away.
                     WindowButton {
-                        spoken: root.mobile ? @tr("Back") : @tr("New memo");
+                        spoken: root.paned ? @tr("Memo list, show or hide") : root.mobile ? @tr("Back") : @tr("New memo");
                         accent: root.tint.accent;
-                        clicked => { root.close-popups(); if (root.mobile) { root.hide-memo(); } else { root.new-memo(); } }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.mobile ? Icons.back : Icons.add; fill: Look.fg.with-alpha(0.902); }
+                        clicked => { root.close-popups(); if (root.paned) { root.menu-chose("list-toggle"); } else if (root.mobile) { root.hide-memo(); } else { root.new-memo(); } }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.paned ? Icons.list : root.mobile ? Icons.back : Icons.add; fill: Look.fg.with-alpha(0.902); }
                     }
                     // Always on top: lit in the tint while on (no such thing on a phone).
                     if !root.mobile: WindowButton {
@@ -518,9 +524,9 @@ export component MemoBody inherits Rectangle {
                 clip: true;
                 background: Look.plate;
                 border-radius: 10px;
-                x: 12px;
+                x: 12px + (root.paned ? max(0px, (parent.width - 18px - self.width) / 2) : 0px);
                 y: 48px;
-                width: parent.width - 18px;
+                width: root.paned ? min(parent.width - 18px, Layout.text-max) : parent.width - 18px;
                 height: parent.height - 48px - 10px;
                 visible: parent.height > 100px;
 
@@ -688,7 +694,7 @@ export component MemoBody inherits Rectangle {
             if root.show-source: TouchArea {
                 x: 0;
                 y: body.y;
-                width: editor.absolute-position.x;
+                width: editor.absolute-position.x - root.absolute-position.x;
                 height: body.height;
                 mouse-cursor: MouseCursor.default;
                 pointer-event(e) => {
@@ -1063,7 +1069,7 @@ export component MemoBody inherits Rectangle {
                             name-field.select-all();
                         }
                     }
-                    MenuLine {
+                    if !root.paned: MenuLine {
                         lit: root.menu-hi == 1;
                         enabled: root.menu-open;
                         icon: Icons.list;
@@ -1171,11 +1177,11 @@ export component MemoBody inherits Rectangle {
 
             // Hover tips of the band buttons (Tip). On a board the board's
             // one tooltip shows them over every frame (Tip is per window).
-            if !root.in-board: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
+            if !root.in-board && !root.framed: KeyTooltip { tint: root.tint; fade: root.fade; area-width: root.width; area-height: parent.height; }
 
             // On a board (kept inside it) or where the app places windows
             // (magnetic edges): the edges resize it here.
-            if root.in-board || root.app-resize: ResizeEdges {
+            if (root.in-board && !root.mobile) || root.app-resize: ResizeEdges {
                 resize-by(ex, ey, dx, dy, first) => { root.close-popups(); if (first) { root.press-to-front(); } root.edge-drag(ex, ey, dx, dy, first); }
             }
         }

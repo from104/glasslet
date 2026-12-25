@@ -23,6 +23,7 @@
 | NDK | **r30** (`~/Android/Sdk/ndk/30.0.16248370`) | r29는 Skia 미리 빌드본이 쓰는 `std::__ndk1::__hash_memory`가 없어 `dlopen` 실패 |
 | JDK | **21** (`/usr/lib/jvm/java-21-openjdk-amd64`) | 기본 JDK 25는 Slint Java 도우미(Java 8 소스)를 못 받음 |
 | `ANDROID_JAR` | `platforms/android-36/android.jar` | Slint Java 도우미가 API 33 클래스(`OnBackInvokedCallback`) 사용 |
+| `ANDROID_BUILD_TOOLS_VERSION` | `36.0.0` | 정하지 않으면 Slint 백엔드 빌드가 하나를 고르고 경고를 냄 |
 | 빌드 | `cargo ndk -t arm64-v8a -t x86_64 -P 30 -o …/jniLibs build --release` → Gradle(AGP 9.2.0, Gradle 9.4.1, `android.builtInKotlin=false`) | 각 앱 `build.sh` |
 | minSdk / target | 30 / 36 | D13 |
 | 패키징 | `useLegacyPackaging true` | `.so` 압축: 내려받기 약 절반(8 MB대) |

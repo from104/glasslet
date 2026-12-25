@@ -1,6 +1,7 @@
 # Slint for the Android builds, patched for Glasslet
 
-`i-slint-common`, `i-slint-core` and `i-slint-compiler` 1.20.0 from the
+`i-slint-common`, `i-slint-core`, `i-slint-compiler` and
+`i-slint-backend-android-activity` 1.20.0 from the
 upstream Android accessibility series (fidderr/slint 4cffa749dc, pinned by
 the `mobile/*` crates), normalized by `cargo vendor`, used through
 `[patch."https://github.com/fidderr/slint"]` in each `mobile/*/rust/Cargo.toml`.
@@ -21,5 +22,7 @@ Search "Glasslet patch":
   adapter), and clears the keyboard room on the new component.
 - `window::glasslet_on_deactivated(f)`: `f` runs when the window stops being
   active (Android: the app left the screen), so apps save before a kill.
+- The backend's `safeArea()` counts the system's title bar of a floating
+  window (`captionBar`) as the top inset (Java helper).
 
 Drop this folder when upstream Slint has these and the a11y series is merged.

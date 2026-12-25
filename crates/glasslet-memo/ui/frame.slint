@@ -1,0 +1,202 @@
+// Glasslet Memo — a memo drawn inside another window (a frame): on a board,
+// or beside the list on a phone. Rust keeps what it shows in a `FrameCard`
+// and hears of it through `FrameCalls`, each call with the memo's id.
+
+import { MenuEntry, Tint } from "@glasslet-ui/shell.slint";
+import { MdLine } from "parts.slint";
+import { MemoBody, MemoOuts } from "memo.slint";
+import { LockKey } from "lock.slint";
+
+// Rust to one frame, applied in this order once per event-loop turn
+// (docs/MEMO-BOARD-FRAMES-PLAN.md): close its pop-ups, take the focus
+// ("keys" or "editor"), set the editor's selection.
+export struct FrameCmd {
+    seq: int,
+    close: bool,
+    focus: string,
+    select: bool,
+    anchor: int,
+    cursor: int,
+}
+
+// One memo drawn on the board (a frame): its place in the board's area
+// (logical px), its stacking, and what its MemoBody shows.
+export struct FrameCard {
+    id: int,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    z: float,
+    tint: Tint,
+    tint-pick: int,
+    on-top: bool,
+    read-only: bool,
+    source: string,
+    memo-title: string,
+    view-mode: string,
+    rendered: bool,
+    lines: [MdLine],
+    glow: bool,
+    outside-change: bool,
+    conflict: bool,
+    lock-stage: int,
+    locked: bool,
+    lock-error: string,
+    recovery: string,
+    lock-can-cancel: bool,
+    // The phone's own lock can open it (the phone's pane only).
+    lock-bio: bool,
+    lock-heading: string,
+    lock-note: string,
+    lock-first: bool,
+    lock-keys: [LockKey],
+    baskets: [MenuEntry],
+    // Its memo is in a board (the phone's pane; a board's frames always).
+    in-board: bool,
+    remind-text: string,
+    reminds: [MenuEntry],
+    notice: string,
+    notice-ok: bool,
+    edit-line: int,
+    edit-text: string,
+    edit-cursor: int,
+    ctx-items: [MenuEntry],
+    ctx-open: bool,
+    ctx-x: length,
+    ctx-y: length,
+    ctx-anchor: int,
+    ctx-cursor: int,
+    src-lines: [string],
+    deleted: bool,
+    menu-open: bool,
+    glass-alpha: float,
+    cmd: FrameCmd,
+}
+
+// The frames' callbacks (one set in each window).
+export global FrameCalls {
+    // The frame that had the keys last (its key navigation is its own).
+    in-out property <int> focus-frame: -1;
+    // A frame's body: what it shows (MemoOuts) and that it took its command.
+    callback outs(int, MemoOuts);
+    callback cmd-done(int);
+    callback born(int, MemoOuts);
+    // A frame's callbacks, as MemoWindow's, with the memo id first.
+    callback alpha-chosen(int, float);
+    callback save-as(int, string);
+    callback line-start(int, int, int);
+    callback edit-here(int, int, int);
+    callback source-offset(int, int, int) -> int;
+    callback row-geom(int, int, length, length);
+    callback gutter(int, string, length);
+    callback line-edited(int, string);
+    callback line-key(int, string, int, int) -> bool;
+    callback undo-delete(int);
+    callback edited(int, string);
+    callback new-memo(int);
+    callback hide-memo(int);
+    callback long-press(int, length, length);
+    callback move-by(int, length, length, bool);
+    callback move-end(int);
+    callback edge-drag(int, int, int, length, length, bool);
+    callback menu-chose(int, string);
+    callback toggle-task(int, int);
+    callback open-link(int, string);
+    callback command(int, string, int, int) -> bool;
+    callback focus-changed(int, bool);
+    callback render-now(int);
+    callback view-chosen(int, bool);
+    callback outside-choice(int, bool);
+    callback lock-answer(int, string, string, string);
+    // A memo here has the keys (the phone's pane: the list's keys rest).
+    in-out property <bool> has-keys;
+}
+
+export component MemoFrame inherits MemoBody {
+    in-out property <FrameCard> m;
+    win-id: root.m.id;
+    tint: root.m.tint;
+    tint-pick: root.m.tint-pick;
+    on-top: root.m.on-top;
+    read-only: root.m.read-only;
+    source <=> root.m.source;
+    memo-title: root.m.memo-title;
+    view-mode: root.m.view-mode;
+    rendered <=> root.m.rendered;
+    lines: root.m.lines;
+    glow: root.m.glow;
+    outside-change: root.m.outside-change;
+    conflict: root.m.conflict;
+    lock-stage: root.m.lock-stage;
+    locked: root.m.locked;
+    lock-error: root.m.lock-error;
+    recovery: root.m.recovery;
+    lock-can-cancel: root.m.lock-can-cancel;
+    lock-bio: root.m.lock-bio;
+    lock-heading: root.m.lock-heading;
+    lock-note: root.m.lock-note;
+    lock-first: root.m.lock-first;
+    lock-keys: root.m.lock-keys;
+    lock-answer(p0, p1, p2) => { FrameCalls.lock-answer(root.m.id, p0, p1, p2); }
+    baskets: root.m.baskets;
+    remind-text: root.m.remind-text;
+    reminds: root.m.reminds;
+    notice <=> root.m.notice;
+    notice-ok: root.m.notice-ok;
+    edit-line <=> root.m.edit-line;
+    edit-text: root.m.edit-text;
+    edit-cursor: root.m.edit-cursor;
+    ctx-items: root.m.ctx-items;
+    ctx-open <=> root.m.ctx-open;
+    ctx-x: root.m.ctx-x;
+    ctx-y: root.m.ctx-y;
+    ctx-anchor: root.m.ctx-anchor;
+    ctx-cursor: root.m.ctx-cursor;
+    src-lines: root.m.src-lines;
+    deleted: root.m.deleted;
+    menu-open <=> root.m.menu-open;
+    glass-alpha <=> root.m.glass-alpha;
+    changed outs => { FrameCalls.outs(root.m.id, self.outs); }
+    // Made now: its state, and a command sent before it
+    // existed (a `changed` does not fire for the first value).
+    init => { FrameCalls.born(root.m.id, self.outs); }
+    property <int> cmd-seq: root.m.cmd.seq;
+    changed cmd-seq => {
+        if (root.m.cmd.close) { self.close-popups(); }
+        if (root.m.cmd.focus == "keys") { self.focus-keys(); }
+        if (root.m.cmd.focus == "editor") { self.focus-editor(); }
+        if (root.m.cmd.select) { self.select(root.m.cmd.anchor, root.m.cmd.cursor); }
+        FrameCalls.cmd-done(root.m.id);
+    }
+    alpha-chosen(p0) => { FrameCalls.alpha-chosen(root.m.id, p0); }
+    save-as(p0) => { FrameCalls.save-as(root.m.id, p0); }
+    line-start(p0, p1) => { FrameCalls.line-start(root.m.id, p0, p1); }
+    edit-here(p0, p1) => { FrameCalls.edit-here(root.m.id, p0, p1); }
+    source-offset(p0, p1) => { return FrameCalls.source-offset(root.m.id, p0, p1); }
+    row-geom(p0, p1, p2) => { FrameCalls.row-geom(root.m.id, p0, p1, p2); }
+    gutter(p0, p1) => { FrameCalls.gutter(root.m.id, p0, p1); }
+    line-edited(p0) => { FrameCalls.line-edited(root.m.id, p0); }
+    line-key(p0, p1, p2) => { return FrameCalls.line-key(root.m.id, p0, p1, p2); }
+    undo-delete() => { FrameCalls.undo-delete(root.m.id); }
+    edited(p0) => { FrameCalls.edited(root.m.id, p0); }
+    new-memo() => { FrameCalls.new-memo(root.m.id); }
+    hide-memo() => { FrameCalls.hide-memo(root.m.id); }
+    long-press(p0, p1) => { FrameCalls.long-press(root.m.id, p0, p1); }
+    move-by(p0, p1, p2) => { FrameCalls.move-by(root.m.id, p0, p1, p2); }
+    move-end() => { FrameCalls.move-end(root.m.id); }
+    edge-drag(p0, p1, p2, p3, p4) => { FrameCalls.edge-drag(root.m.id, p0, p1, p2, p3, p4); }
+    menu-chose(p0) => { FrameCalls.menu-chose(root.m.id, p0); }
+    toggle-task(p0) => { FrameCalls.toggle-task(root.m.id, p0); }
+    open-link(p0) => { FrameCalls.open-link(root.m.id, p0); }
+    command(p0, p1, p2) => { return FrameCalls.command(root.m.id, p0, p1, p2); }
+    nav-mine: root.m.id == FrameCalls.focus-frame;
+    focus-changed(p0) => {
+        if (p0) { FrameCalls.focus-frame = root.m.id; }
+        FrameCalls.has-keys = p0;
+        FrameCalls.focus-changed(root.m.id, p0);
+    }
+    render-now() => { FrameCalls.render-now(root.m.id); }
+    view-chosen(p0) => { FrameCalls.view-chosen(root.m.id, p0); }
+    outside-choice(p0) => { FrameCalls.outside-choice(root.m.id, p0); }
+}

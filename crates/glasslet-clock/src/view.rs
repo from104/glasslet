@@ -232,8 +232,8 @@ pub fn wants_frames(app: &Shared) -> bool {
     if !a.ui.window().is_visible() {
         return false;
     }
-    let tab = a.ui.get_tab();
-    (tab == 0 && a.settings.dial.sweep)
+    let tab = a.ui.get_pane_tab();
+    ((tab == 0 || a.ui.get_two()) && a.settings.dial.sweep)
         || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
 }
 

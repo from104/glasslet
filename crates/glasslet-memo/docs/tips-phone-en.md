@@ -1,7 +1,8 @@
 #### A new memo
 
 - **+** above the list opens a new memo. It saves as you type.
-- Back closes the memo and returns to the list.
+[narrow] - Back closes the memo and returns to the list.
+[wide] - A memo picked in the list opens beside it. The button at the top left of the memo folds the list away and back.
 
 %%
 

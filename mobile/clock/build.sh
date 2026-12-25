@@ -8,6 +8,8 @@ export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}
 # Slint's Java helper uses API 33 classes (OnBackInvokedCallback).
 export ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar
+# Named, or the Slint backend's build picks one and warns.
+export ANDROID_BUILD_TOOLS_VERSION=${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}
 cargo ndk -t arm64-v8a -t x86_64 -P 30 -o ../android/app/src/main/jniLibs build --release
 # The release key (MOBILE-DESIGN D14): MY_JKS_* from QCalc's .env, read into
 # the environment for Gradle only, never printed. Without it, a debug build.

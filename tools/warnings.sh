@@ -22,6 +22,8 @@ case " $* " in *" --no-mobile "*) ;; *)
   export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
   export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}
   export ANDROID_JAR=${ANDROID_JAR:-$ANDROID_HOME/platforms/android-36/android.jar}
+  # Named, or the Slint backend's build picks one and warns.
+  export ANDROID_BUILD_TOOLS_VERSION=${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}
   for d in mobile/*/rust; do
     # spike0 is a throwaway.
     case $d in mobile/spike0/rust) continue ;; esac

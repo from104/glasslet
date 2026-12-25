@@ -1,176 +1,30 @@
 //! A board window's callbacks.
 
 use crate::app::{App, Shared};
+use crate::board::calls::wire_frames;
 use crate::board::delete::{ask_delete_board, board_confirm};
-use crate::board::frames::{
-    frame_at, frame_move_by, frame_move_end, frame_resize_by, save_frame_z,
-};
+use crate::board::frames::frame_at;
 use crate::board::menu::{close_menu, hidden_menu, hidden_of, menu_was, open_menu};
 use crate::board::place::place_board_memos;
 use crate::board::{hide_board, refresh_board, rename_board};
 use crate::list::toggle_list;
 use crate::list::wire::toast_action;
 use crate::lock::board::{board_lock, on_board_lock_answer};
-use crate::lock::{hide_locked_asked, on_memo_lock_answer};
+use crate::lock::hide_locked_asked;
 use crate::look::{look_next, with_keys};
 use crate::memo::create::new_memo;
 use crate::memo::edit::keys_moved;
 use crate::memo::edit::sync_key;
 use crate::memo::window::{apply_on_top, open_context_menu, open_memo, toast_follows};
-use crate::memo::wire::{
-    on_memo_alpha_chosen, on_memo_command, on_memo_edit_here, on_memo_edited,
-    on_memo_focus_changed, on_memo_gutter, on_memo_hide_memo, on_memo_line_edited,
-    on_memo_line_key, on_memo_line_start, on_memo_menu_chose, on_memo_new_memo,
-    on_memo_outside_choice, on_memo_render_now, on_memo_row_geom, on_memo_save_as,
-    on_memo_source_offset, on_memo_toggle_task, on_memo_undo_delete, on_memo_view_chosen,
-};
 use crate::memo_ui;
 use crate::memo_ui::MemoUi;
 use crate::pages::show_page;
 use crate::platform::drag;
-use crate::{BoardWindow, MenuEntry};
+use crate::{BoardWindow, FrameCalls, MenuEntry};
 use glasslet_memo_core::i18n::t;
 use slint::{ComponentHandle, Model};
-use std::cell::RefCell;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::time::Duration;
-
-/// The board's memo frames speak as memo windows do, each call with its
-/// memo's id.
-fn wire_frames(app: &Shared, ui: &BoardWindow, frames: &memo_ui::Frames) {
-    let weak = Rc::downgrade(app);
-    ui.on_frame_outs({
-        let f = frames.clone();
-        move |id, outs| {
-            f.outs.borrow_mut().insert(id, outs);
-        }
-    });
-    ui.on_frame_born({
-        let f = frames.clone();
-        move |id, outs| {
-            f.outs.borrow_mut().insert(id, outs);
-            f.born(id);
-        }
-    });
-    ui.on_frame_cmd_done({
-        let f = frames.clone();
-        move |id| {
-            f.command_done(id);
-        }
-    });
-    wire_frame_edits(ui, &weak);
-    ui.on_frame_focus_changed({
-        let weak = weak.clone();
-        move |id, focused| {
-            on_memo_focus_changed(&weak, id, focused);
-            if focused && let Some(app) = weak.upgrade() {
-                let ui = app
-                    .try_borrow()
-                    .ok()
-                    .and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
-                if let Some(MemoUi::Frame(f)) = ui {
-                    f.frames.raise(id);
-                    save_frame_z(&app, id);
-                }
-            }
-        }
-    });
-    ui.on_frame_long_press({
-        let weak = weak.clone();
-        move |id, x, y| {
-            let Some(app) = weak.upgrade() else { return };
-            let ui = app
-                .try_borrow()
-                .ok()
-                .and_then(|a| a.win(id).map(|i| a.wins[i].ui.clone_strong()));
-            if let Some(ui) = ui {
-                open_context_menu(&ui, (f64::from(x), f64::from(y)));
-            }
-        }
-    });
-    ui.on_frame_move_by({
-        let weak = weak.clone();
-        move |id, dx, dy, _first| {
-            if let Some(app) = weak.upgrade() {
-                frame_move_by(&app, id, dx, dy);
-            }
-        }
-    });
-    ui.on_frame_move_end({
-        let weak = weak.clone();
-        move |id| {
-            if let Some(app) = weak.upgrade() {
-                frame_move_end(&app, id);
-            }
-        }
-    });
-    ui.on_frame_edge_drag({
-        let weak = weak.clone();
-        move |id, ex, ey, dx, dy, first| {
-            if let Some(app) = weak.upgrade() {
-                frame_resize_by(&app, id, ex, ey, dx, dy, first);
-            }
-        }
-    });
-    ui.on_frame_open_link(|_, url| {
-        let u = url.to_lowercase();
-        if u.starts_with("http://") || u.starts_with("https://") || u.starts_with("mailto:") {
-            crate::platform::open_url(&url);
-        }
-    });
-}
-
-/// A frame's memo callbacks that a memo window has too (`memo::wire`).
-fn wire_frame_edits(ui: &BoardWindow, weak: &Weak<RefCell<App>>) {
-    macro_rules! fwd {
-        ($on:ident, || $h:ident ()) => {
-            ui.$on({
-                let weak = weak.clone();
-                move |id| $h(&weak, id)
-            });
-        };
-        ($on:ident, |$($a:ident),+| $h:ident ($($e:expr),*)) => {
-            ui.$on({
-                let weak = weak.clone();
-                move |id $(, $a)*| $h(&weak, id $(, $e)*)
-            });
-        };
-    }
-    fwd!(on_frame_alpha_chosen, |alpha| on_memo_alpha_chosen(alpha));
-    fwd!(on_frame_save_as, |name| on_memo_save_as(&name));
-    fwd!(on_frame_line_start, |line, cursor| on_memo_line_start(
-        line, cursor
-    ));
-    fwd!(on_frame_edit_here, |line, off| on_memo_edit_here(line, off));
-    fwd!(on_frame_source_offset, |line, off| on_memo_source_offset(
-        line, off
-    ));
-    fwd!(on_frame_row_geom, |k, y, h| on_memo_row_geom(k, y, h));
-    fwd!(on_frame_gutter, |kind, y| on_memo_gutter(&kind, y));
-    fwd!(on_frame_line_edited, |text| on_memo_line_edited(&text));
-    fwd!(on_frame_line_key, |key, anchor, cursor| on_memo_line_key(
-        &key, anchor, cursor
-    ));
-    fwd!(on_frame_undo_delete, || on_memo_undo_delete());
-    fwd!(on_frame_edited, |_text| on_memo_edited());
-    fwd!(on_frame_new_memo, || on_memo_new_memo());
-    fwd!(on_frame_hide_memo, || on_memo_hide_memo());
-    fwd!(on_frame_menu_chose, |what| on_memo_menu_chose(&what));
-    fwd!(on_frame_toggle_task, |line| on_memo_toggle_task(line));
-    fwd!(on_frame_command, |cmd, anchor, cursor| on_memo_command(
-        &cmd, anchor, cursor
-    ));
-    fwd!(on_frame_render_now, || on_memo_render_now());
-    fwd!(on_frame_view_chosen, |rendered| on_memo_view_chosen(
-        rendered
-    ));
-    fwd!(on_frame_outside_choice, |theirs| on_memo_outside_choice(
-        theirs
-    ));
-    fwd!(on_frame_lock_answer, |what, p1, p2| on_memo_lock_answer(
-        &what, &p1, &p2
-    ));
-}
 
 /// The window's own events: focus, right presses on a frame, moves.
 fn wire_events(app: &Shared, ui: &BoardWindow, id: i32) {
@@ -197,7 +51,7 @@ fn wire_events(app: &Shared, ui: &BoardWindow, id: i32) {
                     for c in a.boards[bi].frames.model.iter() {
                         if c.menu_open || c.ctx_open {
                             MemoUi::Frame(memo_ui::Frame {
-                                board: a.boards[bi].ui.clone_strong(),
+                                host: memo_ui::Host::Board(a.boards[bi].ui.clone_strong()),
                                 frames: a.boards[bi].frames.clone(),
                                 id: c.id,
                             })
@@ -269,7 +123,7 @@ pub fn wire_board(app: &Shared, ui: &BoardWindow, id: i32) {
         .bw(id)
         .map(|i| app.borrow().boards[i].frames.clone())
         .unwrap_or_default();
-    wire_frames(app, ui, &frames);
+    wire_frames(app, &ui.global::<FrameCalls>(), &frames);
     wire_answers(app, ui, id);
     wire_look(app, ui, id);
     wire_header(app, ui, id);

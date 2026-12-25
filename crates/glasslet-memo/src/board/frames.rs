@@ -1,5 +1,6 @@
 //! Moving and sizing a memo's frame on its board.
 
+use crate::BoardWindow;
 use crate::app::{App, Shared};
 use crate::board::basket::move_to_basket;
 use crate::board::dragging::show_drop;
@@ -13,8 +14,8 @@ use std::time::Duration;
 
 /// The other frames of a board and its area (logical, board coordinates):
 /// what a frame being moved or resized pulls to.
-fn frame_pulls(f: &memo_ui::Frame) -> glasslet_shell::snap::Targets {
-    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+fn frame_pulls(f: &memo_ui::Frame, board: &BoardWindow) -> glasslet_shell::snap::Targets {
+    let (aw, ah) = (board.get_area_w(), board.get_area_h());
     let r = |x: f32, y: f32, w: f32, h: f32| {
         (
             to_int::<i32>(x.round()),
@@ -47,8 +48,9 @@ pub fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
     let MemoUi::Frame(f) = &a.wins[at].ui else {
         return;
     };
+    let Some(board) = f.host.board() else { return };
     let card = f.card();
-    let (aw, ah) = (f.board.get_area_w(), f.board.get_area_h());
+    let (aw, ah) = (board.get_area_w(), board.get_area_h());
     let want = (card.x + dx, card.y + dy);
     let pull = glasslet_shell::snap::Pull::at_scale(1.0);
     let (sx, sy) = glasslet_shell::snap::snap_move(
@@ -58,7 +60,7 @@ pub fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
             to_int::<u32>(card.w.round()),
             to_int::<u32>(card.h.round()),
         ),
-        &frame_pulls(f),
+        &frame_pulls(f, board),
         pull,
     );
     let x = to_f32(sx).clamp(0.0, (aw - card.w).max(0.0));
@@ -68,8 +70,8 @@ pub fn frame_move_by(app: &Shared, id: i32, dx: f32, dy: f32) {
         r.y = y;
     });
     // Out: its band pushed against the board's header, under the anchor.
-    let mid = f.board.get_area_x() + x + card.w / 2.0;
-    let (ax, aw2) = (f.board.get_anchor_x(), f.board.get_anchor_w());
+    let mid = board.get_area_x() + x + card.w / 2.0;
+    let (ax, aw2) = (board.get_anchor_x(), board.get_anchor_w());
     let hot = want.1 < -4.0 && mid > ax - 28.0 && mid < ax + aw2 + 28.0;
     let bid = a
         .boards
@@ -107,6 +109,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
     let MemoUi::Frame(f) = &a.wins[at].ui else {
         return;
     };
+    let Some(board) = f.host.board() else { return };
     let card = f.card();
     let r = |x: f32, y: f32, w: f32, h: f32| {
         (
@@ -127,7 +130,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
         }
         s.get().map_or(now, |(_, r)| r)
     };
-    let area = r(0.0, 0.0, f.board.get_area_w(), f.board.get_area_h());
+    let area = r(0.0, 0.0, board.get_area_w(), board.get_area_h());
     let size = (
         (to_int::<u32>(FRAME_MIN.0), to_int::<u32>(FRAME_MIN.1)),
         (area.2, area.3),
@@ -143,7 +146,7 @@ pub fn frame_resize_by(app: &Shared, id: i32, ex: i32, ey: i32, dx: f32, dy: f32
     let to = glasslet_shell::snap::snap_resize(
         to,
         (ex, ey),
-        &frame_pulls(f),
+        &frame_pulls(f, board),
         glasslet_shell::snap::Pull::at_scale(1.0),
         size,
     );
@@ -167,6 +170,9 @@ fn save_frame_place(app: &Shared, id: i32) {
         let MemoUi::Frame(f) = &a.wins[i].ui else {
             return;
         };
+        if f.host.board().is_none() {
+            return;
+        }
         (a.wins[i].path.clone(), f.card())
     };
     let (x, y, w, h) = (
@@ -258,7 +264,7 @@ pub fn frame_at(a: &App, board: i32, at: (f32, f32)) -> Option<(MemoUi, (f32, f3
                 .total_cmp(&(q.z + if q.on_top { 100_000.0 } else { 0.0 }))
         })?;
     let ui = MemoUi::Frame(memo_ui::Frame {
-        board: b.ui.clone_strong(),
+        host: memo_ui::Host::Board(b.ui.clone_strong()),
         frames: b.frames.clone(),
         id: c.id,
     });

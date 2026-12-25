@@ -12,13 +12,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock (Android): a digital (flip) clock widget and an analog clock widget, with the date and the next alarm.
 - Clock (Android): Dismiss on the alarm notice, without unlocking.
 - Clock (Android): when notifications or full-screen notifications are off, a row says why an alarm would not show on a locked screen, with Allow.
+- Clock: in a window 600 or wider, the clock beside the alarms, timers and stopwatches; one above the other in a tall window.
+- Memo (Android): on a tablet or an open foldable, the list and the memo side by side. The button at the top left of the memo folds the list away.
+- Clock and Calc (Android): on a foldable standing half open, the clock or the result on the upper half, the alarms or the keys on the lower.
 
 ### Changed
+- Day and Todo (Android): the side bar shows from a width of 840 (was 880), so also on an open foldable.
+- Calc: in a wide window a key is at most 1.4 times as high as wide; the height left goes to the result.
 - Clock: the digital face is a flip clock; the hour, minute and second cards fold over as they change. The digital line under the hands is a small flip clock too. The segment-digit face is gone (its setting becomes the flip clock).
 - Clock (Android): a ringing alarm shows over the lock screen from the app's first frame.
 
 ### Fixed
 - Calc, Memo and Clock (Android): folding or unfolding the device restarted the app and closed the open memo or sheet.
+- Android: in a tablet's floating window the system title bar covered the app's top buttons.
+- Day, Todo, Clock and Memo (Android): on a wide screen the short tips described the phone layout.
 - Clock: the rounded rectangle that showed behind the analog dial.
 
 ## [0.4.6] 2026-12-23

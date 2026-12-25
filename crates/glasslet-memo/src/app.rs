@@ -3,6 +3,7 @@
 use crate::board::BoardWin;
 use crate::board::delete::BoardPrefsSaved;
 use crate::lock::win_title;
+use crate::memo::pane::Pane;
 use crate::memo_ui::MemoUi;
 use crate::platform::drag::Mover;
 use crate::{ListItem, ListWindow, MenuWindow, Tint, Toast};
@@ -186,6 +187,8 @@ pub struct App {
     /// A phone: the board whose memos the list shows (a sub-list, entered
     /// and left as a phone's folders are); None for the top list.
     pub list_board: Option<String>,
+    /// A phone's memo, in the list's window.
+    pub pane: Pane,
 }
 
 pub type Shared = Rc<RefCell<App>>;

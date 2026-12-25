@@ -220,7 +220,7 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
             danger("purge", "Delete for good", ""),
         ],
         "face" => face_menu(&app.borrow().settings),
-        _ => list_menu(app.borrow().ui.get_tab()),
+        _ => list_menu(app.borrow().ui.get_pane_tab()),
     };
     popup(app, kind, id, items, x, y);
 }
@@ -337,7 +337,7 @@ fn preset(app: &Shared, i: usize) {
 pub fn header(app: &Shared, what: &str) {
     match what {
         "add" => {
-            let tab = app.borrow().ui.get_tab();
+            let tab = app.borrow().ui.get_pane_tab();
             match tab {
                 1 => sheet::open_alarm(app, None),
                 2 => sheet::open_timer(app, None),
@@ -437,17 +437,17 @@ const TIPS: [(&str, &str); 4] = [
     ("en-phone", include_str!("../docs/tips-phone-en.md")),
 ];
 
-fn tips_list() -> Vec<(String, String)> {
-    glasslet_shell::tips::parse(glasslet_shell::tips::pick_here(
-        &TIPS,
-        glasslet_clock_core::i18n::lang(),
-    ))
+/// `two`: the clock beside the alarms, a phone's words change.
+fn tips_list(two: bool) -> Vec<(String, String)> {
+    use glasslet_shell::tips;
+    let lang = glasslet_clock_core::i18n::lang();
+    tips::parse(&tips::for_width(tips::pick_here(&TIPS, lang), two))
 }
 
 /// A press in the tips dialog or the menu's "Short tips".
 pub fn tips_act(app: &Shared, id: &str) {
-    let n = tips_list().len();
     let mut a = app.borrow_mut();
+    let n = tips_list(a.ui.get_two()).len();
     let mut show = a.settings.show_tips;
     let (_, save) = a.tips.press(id, &mut show, n);
     if save {
@@ -472,7 +472,7 @@ pub fn tips_start(app: &Shared) {
 
 fn show_tips(app: &Shared) {
     let a = app.borrow();
-    let (title, body, page) = a.tips.view(&tips_list());
+    let (title, body, page) = a.tips.view(&tips_list(a.ui.get_two()));
     let ui = &a.ui;
     ui.set_tip_title(title.into());
     ui.set_tip_body(
@@ -710,7 +710,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("key: {k:?}");
     }
-    let tab = app.borrow().ui.get_tab();
+    // The pane the keys act on; in two panes the clock is always in sight, so
+    // the arrows go round the other three.
+    let (tab, two) = {
+        let a = app.borrow();
+        (a.ui.get_pane_tab(), a.ui.get_two())
+    };
     match k {
         "look" => {
             let m = crate::platform::look::next(crate::platform::look::current().0);
@@ -726,10 +731,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "sync" => app.borrow_mut().settings_sync.soon(),
         "undo" => return view::undo(app),
         "1" | "2" | "3" | "4" => view::set_tab(app, k.parse::<i32>().unwrap_or(1) - 1),
+        "tab-prev" if two => view::set_tab(app, (tab + 1) % 3 + 1),
+        "tab-next" if two => view::set_tab(app, tab % 3 + 1),
         "tab-prev" => view::set_tab(app, (tab + 3) % 4),
         "tab-next" => view::set_tab(app, (tab + 1) % 4),
         "add" | "n" => header(app, "add"),
-        "f" if tab == 0 => {
+        "f" if tab == 0 || two => {
             setting(app, "face");
             let f = app.borrow().settings.face.clone();
             app.borrow_mut().toast(t(face_word(&f)), 0, "");

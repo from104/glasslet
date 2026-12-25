@@ -4,12 +4,12 @@ use crate::app::{App, Left, Shared, Win};
 use crate::board::basket::set_baskets;
 use crate::board::open_board;
 use crate::list::show_list;
-use crate::lock::bio::bio_offer;
 use crate::lock::{sealed_heading, win_title};
 use crate::look::{look_into, tint_names, ui_words, with_keys};
 use crate::memo::edit::keys_moved;
 use crate::memo::edit::{line_start, sync_src_lines};
 use crate::memo::ops::close_win;
+use crate::memo::pane;
 use crate::memo::wire::wire_memo;
 use crate::memo_ui::MemoUi;
 use crate::platform::drag::{self, Mover};
@@ -51,6 +51,10 @@ pub fn open_memo(app: &Shared, path: &str, focus: bool) {
         }
         return;
     }
+    if platform::MOBILE {
+        pane::open(app, path, focus, false);
+        return;
+    }
     // Out of a board just now: its frame goes, a window comes.
     let frame = app
         .borrow()
@@ -68,11 +72,6 @@ pub fn open_memo(app: &Shared, path: &str, focus: bool) {
             None => return,
         },
     };
-    // A phone opens a locked memo by its own lock at once.
-    if platform::MOBILE && focus {
-        let id = app.borrow().wins[idx].id;
-        bio_offer(app, id);
-    }
     let a = app.borrow();
     let state = a.prefs.memos.get(path).cloned().unwrap_or_default();
     let (pos, on_top, monitor) = (state.pos, state.on_top, state.monitor);
@@ -83,8 +82,7 @@ pub fn open_memo(app: &Shared, path: &str, focus: bool) {
     else {
         return;
     };
-    // A phone shares one window among all: "visible" says nothing there.
-    let was = ui.window().is_visible() && !platform::MOBILE;
+    let was = ui.window().is_visible();
     drop(a);
     if !was {
         // Created where it was (no jump from the system's place), checked
@@ -195,7 +193,6 @@ pub fn apply_on_top(w: &slint::Window, on: bool) {
 
 fn make_win(app: &Shared, path: &str) -> Option<usize> {
     let ui = MemoWindow::new().ok()?;
-    ui.set_mobile(platform::MOBILE);
     ui_words(&ui.global::<UiTxt>());
     look_into(&ui.global::<Look>());
     let id;
@@ -213,7 +210,6 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
         let tint = a.tint_of(&tint_name);
         ui.set_win_id(id);
         ui.set_locked(memo.locked);
-        ui.set_lock_bio(a.bio.on);
         if sealed {
             ui.set_lock_heading(sealed_heading(&a, path));
         }
@@ -279,11 +275,8 @@ fn make_win(app: &Shared, path: &str) -> Option<usize> {
     wire_memo(app, &ui, id);
     // Its keys (Ctrl+N, Ctrl+E…) work without a click first, also for the
     // memos brought back at start and those laid on a board. Nothing is
-    // edited until asked; opening it to type moves the focus on. (A phone
-    // shares one window among all: focus there follows what is on screen.)
-    if !platform::MOBILE {
-        ui.invoke_focus_keys();
-    }
+    // edited until asked; opening it to type moves the focus on.
+    ui.invoke_focus_keys();
     let i = app.borrow().win(id);
     if let Some(i) = i {
         set_baskets(&app.borrow(), i);

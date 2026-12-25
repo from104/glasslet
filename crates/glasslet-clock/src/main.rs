@@ -1302,6 +1302,8 @@ fn start(args: &[String]) -> Result<(), slint::PlatformError> {
     // A phone sets GLASSLET_CONFIG_DIR to its private folder: that is the real one.
     let scratch = !platform::MOBILE && glasslet_shell::paths::is_scratch();
     let (app, found) = load_app(paths, scratch)?;
+    #[cfg(target_os = "android")]
+    glasslet_mobile_shell::follow_fold!(&app.borrow().ui, Posture);
     // A phone may kill the app once it leaves the screen: save then.
     #[cfg(target_os = "android")]
     glasslet_mobile_shell::on_leave({

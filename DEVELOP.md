@@ -211,7 +211,7 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 
 - 앱 하나씩도 본다(`cargo check -p glasslet-day --all-targets`): `--workspace`는 기능(feature)을 합치므로 앱 단독 빌드의 경고를 가릴 수 있다.
 - clippy는 `pedantic`까지 켠다(루트 `Cargo.toml`의 `[workspace.lints]`, 안드로이드 매니페스트마다 같은 설정). 숫자 `as` 변환은 `glasslet-num`으로 쓴다. 저장 파일의 키는 필드 이름과 따로 적으므로 설정 구조체를 묶어도 형식은 그대로다.
-- 안드로이드: `mobile/<앱>/rust`에서 `cargo ndk -t arm64-v8a -P 30 check --all-targets`(와 `clippy`). `build.sh`처럼 `JAVA_HOME`(21)과 `ANDROID_JAR`가 있어야 하고, `cargo ndk`는 `--message-format`을 받지 않는다.
+- 안드로이드: `mobile/<앱>/rust`에서 `cargo ndk -t arm64-v8a -P 30 check --all-targets`(와 `clippy`). `build.sh`처럼 `JAVA_HOME`(21)과 `ANDROID_JAR`, `ANDROID_BUILD_TOOLS_VERSION`이 있어야 하고, `cargo ndk`는 `--message-format`을 받지 않는다.
 - `glasslet-ui`는 빌드 스크립트가 `ui_dir()`을 부르는 **build-dependency**다. Cargo의 `unused_dependencies` 린트는 `links`/`DEP_*` 변수 읽기를 못 보므로, 예전 방식은 안 쓰는 의존성으로 잡혔다.
 - 고친 코드는 모든 대상에서 빌드돼야 한다: 안드로이드와 함께 쓰는 코드는 폰 대역 타입(`mobile/shared/rust/src/desktop.rs`, Calc `platform.rs`의 `Clipboard`)을 본다. 필드가 있는 타입의 대역은 중괄호 구조체(`pub struct Mover {}`)라서 `Mover::default()`가 양쪽에서 맞다. 안드로이드에서 `clippy --fix`가 이것을 단위 구조체로 바꿔 Windows 빌드를 깬 적이 있다.
 - 알려진 clippy 오탐: 안드로이드에서만 `missing_const_for_thread_local`이 이미 `const { … }`인 `thread_local!` 블록에 뜬다(Calc, Day, Clock, Todo). 우리 코드 문제가 아니니 두고, `allow`로 덮지 않는다.

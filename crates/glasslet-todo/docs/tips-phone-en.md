@@ -1,6 +1,7 @@
 #### A new task
 
-- **+** at the bottom right brings a sheet up. Type the title and save.
+[narrow] - **+** at the bottom right brings a sheet up. Type the title and save.
+[wide] - Press **Add a task** in a list and type the title. **+** at the top does the same.
 - Words such as "tomorrow 15:00" in the title become the due.
 
 %%

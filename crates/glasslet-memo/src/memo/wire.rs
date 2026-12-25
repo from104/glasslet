@@ -11,6 +11,7 @@ use crate::memo::edit::{
     sync_src_lines,
 };
 use crate::memo::ops::{close_win, hide_memo, memo_menu, quit_if_nothing_shown, undo_trash};
+use crate::memo::pane;
 use crate::memo::save::{save_on_leave, save_win, save_win_as};
 use crate::memo::window::{open_context_menu, wire_context_menu, with_win};
 use crate::memo_ui::MemoUi;
@@ -215,6 +216,9 @@ pub fn on_memo_new_memo(weak: &Weak<RefCell<App>>, id: i32) {
 
 pub fn on_memo_hide_memo(weak: &Weak<RefCell<App>>, id: i32) {
     if let Some(app) = weak.upgrade() {
+        if crate::platform::MOBILE && pane::to_list(&app) {
+            return;
+        }
         hide_memo(&app, id);
     }
 }
@@ -226,6 +230,9 @@ pub fn on_memo_focus_changed(weak: &Weak<RefCell<App>>, id: i32, focused: bool) 
         if let Some(app) = weak.upgrade() {
             let i = app.borrow().win(id);
             if let Some(i) = i {
+                if focused {
+                    app.borrow_mut().pane.auto = false;
+                }
                 let ui = app.borrow().wins[i].ui.clone_strong();
                 // Moving between lines of the live view hands the focus
                 // from one row to the next: only a real leave counts.

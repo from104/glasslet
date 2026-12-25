@@ -8,6 +8,7 @@ use crate::ListItem;
 use crate::app::{App, Shared};
 use crate::board::basket::set_baskets;
 use crate::memo::ops::quit_if_nothing_shown;
+use crate::memo::pane;
 use crate::memo::save::remember_geometry;
 use crate::memo::window::{after_show, bring_to_front, when_ready};
 use crate::platform::drag;
@@ -20,6 +21,9 @@ use slint::ComponentHandle;
 use std::collections::{HashMap, HashSet};
 
 pub fn show_list(app: &Shared, search: bool) {
+    // A phone's memo over the list goes back under it (one that asks
+    // something stays, with the keys).
+    let stays = platform::MOBILE && !app.borrow().list.get_two() && !pane::clear(app);
     refresh_list(app);
     let (ui, pos, first) = {
         let a = app.borrow();
@@ -44,6 +48,9 @@ pub fn show_list(app: &Shared, search: bool) {
         });
     }
     bring_to_front(ui.window());
+    if stays {
+        return;
+    }
     if search {
         ui.invoke_focus_search();
     } else {
@@ -287,6 +294,8 @@ pub fn refresh_list(app: &Shared) {
         a.list.set_current(-1);
     }
     a.list_paths = paths;
+    let shown = pane::shown(&a).map(|(_, p)| p).unwrap_or_default();
+    a.list.set_open_path(shown.into());
     // Open memo windows that match glow; their basket lists follow the folders.
     for w in &a.wins {
         w.ui.set_glow(searching && found.contains_key(&w.path));
@@ -311,10 +320,16 @@ pub fn list_tint_into(a: &App) {
 /// The title bar's list button (a memo's, a board's): the list shows, or
 /// hides when it is already shown and not minimized.
 pub fn toggle_list(app: &Shared) {
+    // A phone's list folds away beside the memo.
+    if platform::MOBILE {
+        let list = app.borrow().list.clone_strong();
+        list.set_list_folded(!list.get_list_folded());
+        return;
+    }
     let shown = {
         let a = app.borrow();
         let w = a.list.window();
-        w.is_visible() && !w.is_minimized() && !platform::MOBILE
+        w.is_visible() && !w.is_minimized()
     };
     if shown {
         hide_list(app);

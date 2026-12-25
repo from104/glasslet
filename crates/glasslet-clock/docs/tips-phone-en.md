@@ -1,7 +1,9 @@
 #### Four tabs
 
-- The tabs at the top switch between clock, alarms, timers and stopwatches.
-- **+** at the top adds a world clock, alarm, timer or stopwatch to the tab shown.
+[narrow] - The tabs at the top switch between clock, alarms, timers and stopwatches.
+[wide] - The clock stays in sight; the tabs beside or under it switch between alarms, timers and stopwatches.
+[narrow] - **+** at the top adds a world clock, alarm, timer or stopwatch to the tab shown.
+[wide] - The **+** at the top adds an alarm, timer or stopwatch to the tab shown. The **+** under the clock adds a world clock.
 
 %%
 

@@ -19,17 +19,25 @@ use std::time::Instant;
 
 /// × on a memo: hide it (not delete). An empty memo goes to the trash.
 pub fn hide_memo(app: &Shared, id: i32) {
+    if put_away(app, id) {
+        quit_if_nothing_shown(app);
+    }
+}
+
+/// A memo saved and off the screen. False: it stays (it shows Undo, or asks
+/// which text to keep).
+pub fn put_away(app: &Shared, id: i32) -> bool {
     let i = app.borrow().win(id);
-    let Some(i) = i else { return };
+    let Some(i) = i else { return false };
     if app.borrow().wins[i].deleted.is_some() {
-        return;
+        return false;
     }
     save_and_name(app, i);
     // Changed outside while typed in: it stays until the user chooses.
     if app.borrow().wins[i].held {
         let ui = app.borrow().wins[i].ui.clone_strong();
         ui.bring_to_front();
-        return;
+        return false;
     }
     remember_geometry(app);
     let mut a = app.borrow_mut();
@@ -40,11 +48,10 @@ pub fn hide_memo(app: &Shared, id: i32) {
     let empty = ui.get_source().trim().is_empty() && ui.get_lock_stage() == 0;
     // A hidden window kept its renderer and surfaces (about 5 MB each: 40
     // memos opened and closed once held 196 MB). Saved and asking nothing,
-    // it goes; opening the memo makes a new one. A phone shares one window.
+    // it goes; opening the memo makes a new one. So does a phone's frame.
     let w = &a.wins[i];
     let drop_win = empty
-        || (!platform::MOBILE
-            && ui.memo_window().is_some()
+        || ((platform::MOBILE || ui.memo_window().is_some())
             && !w.dirty
             && !w.failed
             && ui.get_lock_stage() <= 1);
@@ -70,7 +77,7 @@ pub fn hide_memo(app: &Shared, id: i32) {
     if drop_win {
         ui.forget();
     }
-    quit_if_nothing_shown(app);
+    true
 }
 
 /// The last window closed: the app stays in the tray (Quit is there). Only
@@ -116,7 +123,12 @@ pub fn delete_memo(app: &Shared, id: i32) {
             let ui = a.wins[i].ui.clone_strong();
             ui.set_menu_open(false);
             ui.set_deleted(true);
-            if a.list.window().is_visible() || a.boards.iter().any(|b| b.ui.window().is_visible()) {
+            // A phone's memo over the list says it itself, over the toast's place.
+            let covered = platform::MOBILE && !a.list.get_two();
+            if !covered
+                && (a.list.window().is_visible()
+                    || a.boards.iter().any(|b| b.ui.window().is_visible()))
+            {
                 a.toast(
                     &tf("Moved \u{201c}{}\u{201d} to the trash", &[&label]),
                     2,
@@ -337,7 +349,10 @@ pub fn move_memo(app: &Shared, path: &str, folder: &str) {
             if let Some(i) = a.win_of(path) {
                 a.wins[i].path.clone_from(&new);
                 a.wins[i].ui.set_locked(locked);
-                let _ = a.wins[i].ui.hide();
+                // (A phone's memo stays in its pane.)
+                if !platform::MOBILE {
+                    let _ = a.wins[i].ui.hide();
+                }
             }
             a.save_prefs();
             a.stale.list = true;

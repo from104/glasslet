@@ -2,14 +2,14 @@
 // (docs/CLOCK-DESIGN.md). One main window with four tabs, a ringing window,
 // and a tray icon.
 
-import { Look, Icons, Tint, Tints, UiTxt, Motion, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
+import { Look, Icons, Tint, Tints, UiTxt, Motion, Layout, Posture, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
 import { ClockFace, FlipClock, FlipFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
 import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
 
-export { Look, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow }
+export { Look, Posture, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow }
 
 component RingButton inherits Rectangle {
     in property <string> text;
@@ -187,6 +187,8 @@ export component RingWindow inherits Window {
                     }
                 }
                 // A phone: the whole screen rings, face large in the middle.
+                // A low window (a split screen, a tablet's narrow half): the
+                // face is smaller, so the buttons stay on the screen.
                 if root.mobile: VerticalLayout {
                     alignment: center;
                     spacing: 12px;
@@ -194,7 +196,7 @@ export component RingWindow inherits Window {
                     HorizontalLayout {
                         alignment: center;
                         ClockFace {
-                            width: min(240px, root.width - 96px);
+                            width: max(72px, min(240px, root.width - 96px, root.height - root.inset-top - root.inset-bottom - 300px));
                             flat: true;
                             tint: root.tint;
                             hours: root.hours;
@@ -305,6 +307,9 @@ export component ClockWindow inherits Window {
     property <length> keyboard-room: self.virtual-keyboard-size.height > 0 ? max(0px, self.height - self.virtual-keyboard-position.y) : 0px;
     property <length> inset-top: mobile ? self.safe-area-insets.top : 0px;
     property <length> inset-bottom: mobile ? max(self.safe-area-insets.bottom, keyboard-room) : 0px;
+    // Landscape: the camera cut-out and the side bars.
+    property <length> inset-left: mobile ? self.safe-area-insets.left : 0px;
+    property <length> inset-right: mobile ? self.safe-area-insets.right : 0px;
     default-font-family: "Noto Sans";
     icon: @image-url("icon.png");
     title: "Glasslet Clock";
@@ -334,6 +339,22 @@ export component ClockWindow inherits Window {
     in-out property <string> page;
     // Too small for the tabs: only the face (set from the window's size).
     in property <bool> compact;
+
+    // A wide window (ADAPTIVE-DESIGN §6): the clock stays in sight, and the
+    // alarms, timers and stopwatches beside it, or under it in a tall window.
+    out property <bool> two: !root.compact && (root.width >= Layout.panes || Posture.stand);
+    // The window's own shape: the keyboard must not turn the panes.
+    // A phone standing half open: the clock on the upright half.
+    property <bool> side: root.width >= root.height * 0.9 && !Posture.stand;
+    // What the second pane shows: the last of the three (alarms at first).
+    in-out property <int> side-tab: 1;
+    changed tab => { if (root.tab > 0) { root.side-tab = root.tab; } }
+    out property <int> pane-tab: root.two && root.tab == 0 ? root.side-tab : root.tab;
+    // 0 one pane, 1 two; 0 under, 1 beside. The panes glide between.
+    property <float> t-two: root.two ? 1 : 0;
+    property <float> t-side: root.side ? 1 : 0;
+    property <float> t-stand: Posture.stand ? 1 : 0;
+    animate t-two, t-side, t-stand { duration: Motion.move; easing: Ease.both; }
 
     // Clock tab.
     in property <float> hours;
@@ -453,10 +474,10 @@ export component ClockWindow inherits Window {
     callback resize-by(int, int, length, length, bool, length, length, length, length);
 
     property <duration> fade: Motion.pop;
-    init => { Motion.on = root.motion; }
+    init => { Motion.on = root.motion; if (root.tab > 0) { root.side-tab = root.tab; } }
     changed motion => { Motion.on = root.motion; }
     public function focus-keys() { if (root.tips-open) { tips.focus-keys(); } else { keys.focus(); } }
-    public function focus-search() { if (root.tab == 1) { search.focus-field(); } }
+    public function focus-search() { if (root.pane-tab == 1) { search.focus-field(); } }
     public function focus-sheet() { if (root.sheet == "city" || root.sheet == "memo") { pick-search.focus-field(); } else if (root.sheet == "label") { label-field.focus(); } else { sheet-keys.focus(); } }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
 
@@ -484,9 +505,9 @@ export component ClockWindow inherits Window {
             // the tab to the screen reader, and on Alarms the arrow keys'
             // current row (accessible-item-index below) is the focus.
             accessible-role: groupbox;
-            accessible-label: root.tab == 0 ? @tr("Clock") : root.tab == 1 ? @tr("Alarms") : root.tab == 2 ? @tr("Timers") : @tr("Stopwatch");
+            accessible-label: root.pane-tab == 0 ? @tr("Clock") : root.pane-tab == 1 ? @tr("Alarms") : root.pane-tab == 2 ? @tr("Timers") : @tr("Stopwatch");
             // Only onto a row that is there and shown (not a heading, not under a page).
-            accessible-delegate-focus: root.tab == 1 && root.page == "" && root.current >= 0 && root.current < root.alarms.length && root.alarms[root.current].kind != 1 ? root.current : -1;
+            accessible-delegate-focus: root.pane-tab == 1 && root.page == "" && root.current >= 0 && root.current < root.alarms.length && root.alarms[root.current].kind != 1 ? root.current : -1;
             capture-key-pressed(e) => {
                 // Android's Back: what Escape closes; with nothing open the app goes.
                 if (root.mobile && e.text == Key.Back) {
@@ -550,6 +571,8 @@ export component ClockWindow inherits Window {
 
             VerticalLayout {
                 padding: 8px;
+                padding-left: 8px + root.inset-left;
+                padding-right: 8px + root.inset-right;
                 padding-bottom: 10px;
                 spacing: 6px;
 
@@ -583,7 +606,7 @@ export component ClockWindow inherits Window {
                     if root.page == "": PhoneButton {
                         accent: root.tint.accent;
                         icon: Icons.add;
-                        spoken: root.tab == 0 ? @tr("Add a world clock") : root.tab == 1 ? @tr("New alarm") : root.tab == 2 ? @tr("New timer") : @tr("New stopwatch");
+                        spoken: root.pane-tab == 0 ? @tr("Add a world clock") : root.pane-tab == 1 ? @tr("New alarm") : root.pane-tab == 2 ? @tr("New timer") : @tr("New stopwatch");
                         clicked => { root.dismiss-popups(); root.header("add"); }
                     }
                     PhoneButton {
@@ -640,7 +663,7 @@ export component ClockWindow inherits Window {
                         }
                     }
                     if !root.compact && root.page == "": WindowButton {
-                        spoken: root.tab == 0 ? @tr("Add a world clock") : root.tab == 1 ? @tr("New alarm") : root.tab == 2 ? @tr("New timer") : @tr("New stopwatch");
+                        spoken: root.pane-tab == 0 ? @tr("Add a world clock") : root.pane-tab == 1 ? @tr("New alarm") : root.pane-tab == 2 ? @tr("New timer") : @tr("New stopwatch");
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
@@ -676,15 +699,6 @@ export component ClockWindow inherits Window {
                     }
                 }
 
-                // The four tabs.
-                if !root.compact && root.page == "": HorizontalLayout {
-                    spacing: 4px;
-                    ClockTab { text: @tr("Clock"); icon: ClockIcons.clock; active: root.tab == 0; accent: root.tint.accent; clicked => { root.tab-chosen(0); } }
-                    ClockTab { text: @tr("Alarms"); icon: ClockIcons.alarm; active: root.tab == 1; accent: root.tint.accent; clicked => { root.tab-chosen(1); } }
-                    ClockTab { text: @tr("Timers"); icon: ClockIcons.timer; active: root.tab == 2; accent: root.tint.accent; clicked => { root.tab-chosen(2); } }
-                    ClockTab { text: @tr("Stopwatch"); icon: ClockIcons.stopwatch; active: root.tab == 3; accent: root.tint.accent; clicked => { root.tab-chosen(3); } }
-                }
-
                 // A phone that would stay dark when an alarm rings: a tap opens
                 // the system's page to allow it. It goes once that is allowed.
                 if root.blocked != "" && root.page == "" && !root.compact: Rectangle {
@@ -706,37 +720,80 @@ export component ClockWindow inherits Window {
                     bt := TouchArea { clicked => { root.header("unblock"); } }
                 }
 
-                // The pages slide over the tabs. Phones: a sideways swipe goes to
+                // The tabs and what they show. Phones: a sideways swipe goes to
                 // the next or previous tab; the page follows the finger a little.
                 tab-swipe := SwipeGestureHandler {
                     vertical-stretch: 1;
                     enabled: root.mobile && root.page == "" && !root.compact;
-                    handle-swipe-left: root.tab < 3;
-                    handle-swipe-right: root.tab > 0;
-                    out property <length> drag: max(-self.width, min(self.width, self.current-position.x - self.pressed-position.x));
+                    handle-swipe-left: root.pane-tab < 3;
+                    handle-swipe-right: root.pane-tab > (root.two ? 1 : 0);
+                    out property <length> drag: max(-self.pane-w, min(self.pane-w, self.current-position.x - self.pressed-position.x));
                     swiped => {
-                        if (Math.abs(self.drag) > self.width * 0.2) {
+                        if (Math.abs(self.drag) > self.pane-w * 0.2) {
                             root.dismiss-popups();
-                            root.tab-chosen(self.drag < 0 ? root.tab + 1 : root.tab - 1);
+                            root.tab-chosen(self.drag < 0 ? root.pane-tab + 1 : root.pane-tab - 1);
                         }
                     }
+                    // Where the panes are: one under the tabs; or the clock and,
+                    // beside or under it, the tabs with their page.
+                    property <length> tabs-h: root.compact ? 0px : tabs.preferred-height + 6px;
+                    property <float> beside: root.t-two * root.t-side;
+                    // One under the other: where the clock ends and the tabs
+                    // start; on a phone standing half open, its bend.
+                    property <length> above: self.height * 0.46 + root.t-stand * (clamp(Posture.top - self.absolute-position.y, 120px, self.height - 120px) - self.height * 0.46);
+                    property <length> below: self.above + 6px + root.t-stand * max(0px, Posture.bottom - Posture.top);
+                    property <length> clock-w: self.width - self.beside * (self.width / 2 + 8px);
+                    property <length> clock-y: (1 - root.t-two) * self.tabs-h;
+                    property <length> clock-h: (1 - root.t-two) * (self.height - self.tabs-h) + root.t-two * (self.above + (self.height - self.above) * root.t-side);
+                    property <length> pane-x: self.beside * (self.width / 2 + 8px);
+                    property <length> pane-w: self.width - self.pane-x;
+                    property <length> tabs-y: root.t-two * (1 - root.t-side) * self.below;
+                    property <length> pane-y: self.tabs-y + self.tabs-h;
+                    property <length> pane-h: self.height - self.pane-y;
+                    // The finger's pull on the page.
+                    property <length> pull: self.swiping ? self.drag / 3 : 0px;
+                    animate pull { duration: Motion.move; easing: Ease.out; }
+                    // The line between the panes.
+                    Rectangle {
+                        x: tab-swipe.pane-x - 8px;
+                        width: 1px;
+                        opacity: root.page == "" ? tab-swipe.beside : 0;
+                        animate opacity { duration: Motion.pop; }
+                        visible: self.opacity > 0.01;
+                        background: Look.fg.with-alpha(0.149);
+                    }
+                    tabs := HorizontalLayout {
+                        x: tab-swipe.pane-x;
+                        y: tab-swipe.tabs-y;
+                        width: tab-swipe.pane-w;
+                        height: self.preferred-height;
+                        spacing: 4px;
+                        opacity: !root.compact && root.page == "" ? 1 : 0;
+                        animate opacity { duration: root.fade; easing: Ease.out; }
+                        visible: !root.compact && self.opacity > 0.01;
+                        // The clock needs no tab while it is beside them.
+                        if !root.two: ClockTab { text: @tr("Clock"); icon: ClockIcons.clock; active: root.tab == 0; accent: root.tint.accent; clicked => { root.tab-chosen(0); } }
+                        ClockTab { text: @tr("Alarms"); icon: ClockIcons.alarm; active: root.pane-tab == 1; accent: root.tint.accent; clicked => { root.tab-chosen(1); } }
+                        ClockTab { text: @tr("Timers"); icon: ClockIcons.timer; active: root.pane-tab == 2; accent: root.tint.accent; clicked => { root.tab-chosen(2); } }
+                        ClockTab { text: @tr("Stopwatch"); icon: ClockIcons.stopwatch; active: root.pane-tab == 3; accent: root.tint.accent; clicked => { root.tab-chosen(3); } }
+                    }
                 Rectangle {
-                    x: tab-swipe.swiping ? tab-swipe.drag / 3 : 0px;
-                    animate x { duration: Motion.move; easing: Ease.out; }
                     width: parent.width;
                     height: parent.height;
                     clip: true;
 
                     // ------------------------------------------------ clock
                     clock-page := Rectangle {
-                        property <bool> here: root.page == "" && (root.tab == 0 || root.compact);
-                        x: here ? 0px : (root.tab > 0 && !root.compact ? -30px : 30px) * Motion.shift;
-                        animate x { duration: Motion.move; easing: Ease.out; }
+                        property <bool> here: root.page == "" && (root.tab == 0 || root.compact || root.two);
+                        property <length> slide: here ? 0px : (root.tab > 0 && !root.compact ? -30px : 30px) * Motion.shift;
+                        animate slide { duration: Motion.move; easing: Ease.out; }
+                        x: self.slide + tab-swipe.pull * (1 - root.t-two);
                         opacity: here ? 1 : 0;
                         visible: self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
-                        width: parent.width;
-                        height: parent.height;
+                        y: tab-swipe.clock-y;
+                        width: tab-swipe.clock-w;
+                        height: tab-swipe.clock-h;
                         // The right button on the empty part: settings of the face.
                         TouchArea {
                             pointer-event(e) => {
@@ -746,16 +803,23 @@ export component ClockWindow inherits Window {
                             }
                         }
                         property <bool> line: root.digital && !root.flip;
-                        property <length> foot: (line ? 42px : 0px) + (root.today-line != "" ? 20px : 0px) + (root.world.length > 0 && !root.compact ? 116px : 0px) + (root.compact ? 0px : 12px);
-                        property <length> face: max(80px, min(parent.width - 24px, parent.height - foot - 12px));
+                        // World clocks; in two panes with a + of their own, as the
+                        // bar's + adds to the other pane.
+                        property <bool> strip: !root.compact && (root.world.length > 0 || root.two);
+                        // A low, wide pane (a phone standing half open): what is
+                        // under the hands goes beside them, and they fill it.
+                        property <float> t-low: root.two && !root.flip && self.width > self.height * 1.5 ? 1 : 0;
+                        animate t-low { duration: Motion.move; easing: Ease.both; }
+                        property <length> foot: (line ? 42px : 0px) + (root.today-line != "" ? 20px : 0px) + (strip ? 116px : 0px) + (root.compact ? 0px : 12px);
+                        property <length> face: max(80px, min(self.width * (1 - 0.5 * t-low) - 24px, self.height - foot * (1 - t-low) - 12px));
                         property <length> face-height: root.flip ? cards.height : face;
-                        // Compact, a phone, or the low flip clock: in the middle, top to bottom.
-                        property <length> face-y: root.compact || root.mobile || root.flip ? max(6px, (self.height - foot - face-height) / 2) : 6px;
+                        // Compact, a phone, two panes, or the low flip clock: in the middle, top to bottom.
+                        property <length> face-y: root.compact || root.mobile || root.flip || root.two ? max(6px, (self.height - foot * (1 - t-low) - face-height) / 2) : 6px;
                         ClockFace {
                             opacity: root.flip ? 0 : 1;
                             animate opacity { duration: Motion.calm; easing: Ease.out; }
                             visible: self.opacity > 0.01;
-                            x: (parent.width - self.width) / 2;
+                            x: (parent.width - self.width) / 2 - parent.t-low * min(parent.width / 4, self.width / 2 + 16px);
                             y: root.flip ? (parent.height - parent.foot - self.height) / 2 : parent.face-y;
                             flat: root.mobile;
                             width: parent.face;
@@ -788,8 +852,9 @@ export component ClockWindow inherits Window {
                             foot-text: root.face-foot;
                         }
                         VerticalLayout {
-                            y: parent.face-y + parent.face-height + 8px;
-                            width: parent.width;
+                            x: parent.t-low * parent.width / 2;
+                            y: (parent.face-y + parent.face-height + 8px) * (1 - parent.t-low) + parent.t-low * max(0px, (parent.height - parent.foot) / 2);
+                            width: parent.width * (1 - 0.5 * parent.t-low);
                             height: parent.height - self.y;
                             spacing: 4px;
                             alignment: start;
@@ -805,12 +870,13 @@ export component ClockWindow inherits Window {
                                 overflow: elide;
                             }
                             // World clocks: small faces in a row, scroll sideways.
-                            if root.world.length > 0 && !root.compact: Rectangle {
+                            if parent.strip: Rectangle {
                                 height: 110px;
                                 wf := Flickable {
-                                    content-width: max(self.width, root.world.length * 92px);
+                                    property <length> need: (root.world.length + (root.two ? 1 : 0)) * 92px;
+                                    content-width: max(self.width, self.need);
                                     HorizontalLayout {
-                                        alignment: root.world.length * 92px < wf.width ? center : start;
+                                        alignment: wf.need < wf.width ? center : start;
                                         for w in root.world: Rectangle {
                                             width: 92px;
                                             accessible-role: list-item;
@@ -834,16 +900,42 @@ export component ClockWindow inherits Window {
                                                 Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.soft(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
                                             }
                                         }
+                                        if root.two: Rectangle {
+                                            width: 92px;
+                                            accessible-role: button;
+                                            accessible-label: @tr("Add a world clock");
+                                            accessible-action-default => { root.menu-pick("city"); }
+                                            Rectangle {
+                                                y: 0px;
+                                                width: 50px;
+                                                height: 50px;
+                                                border-radius: 25px;
+                                                border-width: 1px;
+                                                border-color: Look.fg.with-alpha(0.2);
+                                                background: Look.fg.with-alpha(wt.pressed ? 0.18 : wt.has-hover ? 0.12 : 0.05);
+                                                animate background { duration: Motion.hover; }
+                                                Icon { x: 15px; y: 15px; width: 20px; height: 20px; d: Icons.add; fill: Look.fg.with-alpha(0.8); }
+                                            }
+                                            Text { accessible-role: none; y: 54px; width: parent.width; text: @tr("Add a world clock"); color: Look.soft(0.65); font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+                                            wt := TouchArea { clicked => { root.menu-pick("city"); } }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
+                    // The second pane, or in one pane the page under the tabs.
+                    Rectangle {
+                    x: tab-swipe.pane-x + tab-swipe.pull;
+                    y: tab-swipe.pane-y;
+                    width: tab-swipe.pane-w;
+                    height: tab-swipe.pane-h;
+                    clip: true;
                     // ------------------------------------------------ alarms
                     alarm-page := VerticalLayout {
-                        property <bool> here: root.page == "" && root.tab == 1 && !root.compact;
-                        x: here ? 0px : (root.tab > 1 ? -30px : 30px) * Motion.shift;
+                        property <bool> here: root.page == "" && root.pane-tab == 1 && !root.compact;
+                        x: here ? 0px : (root.pane-tab > 1 ? -30px : 30px) * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         visible: here || self.opacity > 0.01;
@@ -938,8 +1030,8 @@ export component ClockWindow inherits Window {
 
                     // ------------------------------------------------ timers
                     timer-page := VerticalLayout {
-                        property <bool> here: root.page == "" && root.tab == 2 && !root.compact;
-                        x: here ? 0px : (root.tab > 2 ? -30px : 30px) * Motion.shift;
+                        property <bool> here: root.page == "" && root.pane-tab == 2 && !root.compact;
+                        x: here ? 0px : (root.pane-tab > 2 ? -30px : 30px) * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         visible: self.opacity > 0.01;
@@ -1043,7 +1135,7 @@ export component ClockWindow inherits Window {
 
                     // ------------------------------------------------ stopwatches
                     sw-page := VerticalLayout {
-                        property <bool> here: root.page == "" && root.tab == 3 && !root.compact;
+                        property <bool> here: root.page == "" && root.pane-tab == 3 && !root.compact;
                         x: here ? 0px : (30px) * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
@@ -1142,17 +1234,18 @@ export component ClockWindow inherits Window {
                             }
                         }
                     }
+                    }
 
                     // ------------------------------------------------ pages
                     // The pages come in from the right as the tabs do.
                     SettingsPage {
                         property <bool> here: root.page == "settings";
-                        x: here ? 0px : 30px * Motion.shift;
+                        x: (parent.width - self.width) / 2 + (here ? 0px : 30px * Motion.shift);
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.pop; easing: Ease.out; }
                         visible: self.opacity > 0.01;
-                        width: parent.width;
+                        width: min(parent.width, Layout.text-max);
                         height: parent.height;
                         rows: root.settings;
                         accent: root.tint.accent;
@@ -1160,7 +1253,8 @@ export component ClockWindow inherits Window {
                     }
                     Rectangle {
                       property <bool> here: root.page == "trash";
-                      x: here ? 0px : 30px * Motion.shift;
+                      width: min(parent.width, Layout.text-max);
+                      x: (parent.width - self.width) / 2 + (here ? 0px : 30px * Motion.shift);
                       animate x { duration: Motion.move; easing: Ease.out; }
                       opacity: here ? 1 : 0;
                       animate opacity { duration: Motion.pop; easing: Ease.out; }
@@ -1236,7 +1330,8 @@ export component ClockWindow inherits Window {
 
                     Rectangle {
                         property <bool> here: root.page == "help";
-                        x: here ? 0px : 30px * Motion.shift;
+                        width: min(parent.width, Layout.text-max);
+                        x: (parent.width - self.width) / 2 + (here ? 0px : 30px * Motion.shift);
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.pop; easing: Ease.out; }
@@ -1260,7 +1355,8 @@ export component ClockWindow inherits Window {
                     // About (glasslet_shell::about): the same page in every app.
                     Rectangle {
                         property <bool> here: root.page == "about";
-                        x: here ? 0px : 30px * Motion.shift;
+                        width: min(parent.width, Layout.text-max);
+                        x: (parent.width - self.width) / 2 + (here ? 0px : 30px * Motion.shift);
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         animate opacity { duration: Motion.pop; easing: Ease.out; }
@@ -1286,12 +1382,14 @@ export component ClockWindow inherits Window {
                 property <string> last;
                 changed want => { if (self.want != "") { self.last = self.want; } }
                 property <string> kind: root.sheet != "" ? root.sheet : self.last;
-                x: 6px;
-                width: parent.width - 12px;
-                height: parent.height - 46px;
+                // One pane: under the title. Two: a dialog in the middle.
+                x: (parent.width - self.width) / 2;
+                width: parent.width - 12px - root.t-two * max(0px, parent.width - 12px - 440px);
+                height: parent.height - 46px - root.t-two * max(0px, parent.height - 46px - 620px);
                 // Rises from the foot; with reduced motion it only fades.
-                y: open ? 42px : 42px + (parent.height - 42px) * Motion.shift;
-                animate y { duration: Motion.move; easing: Ease.out; }
+                property <float> down: open ? 0 : Motion.shift;
+                animate down { duration: Motion.move; easing: Ease.out; }
+                y: 42px + (parent.height - 46px - self.height) / 2 + (parent.height - 42px) * self.down;
                 opacity: open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: open || (self.opacity > 0.01 && self.y < parent.height - 1px);

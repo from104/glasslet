@@ -8,6 +8,8 @@
         android:hasCode="true" android:enableOnBackInvokedCallback="true"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- Where a folding phone bends (Fold.java); absent on others. -->
+        <uses-library android:name="androidx.window.extensions" android:required="false" />
         <activity android:name="android.app.NativeActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|layoutDirection|density|fontScale|uiMode|colorMode|locale|keyboard|keyboardHidden|navigation|touchscreen"
             android:windowSoftInputMode="adjustResize">

@@ -94,4 +94,8 @@ pub fn layout_sync(app: &Shared) {
     }
     platform::set_phone(phone);
     view::refresh_all(app);
+    // The tips name buttons, which are elsewhere now.
+    if app.borrow().tips.open {
+        crate::pages::show_tips(app);
+    }
 }

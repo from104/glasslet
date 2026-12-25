@@ -152,8 +152,14 @@ public final class Alarms {
         return "ko".equals(java.util.Locale.getDefault().getLanguage()) ? "끄기" : "Dismiss";
     }
 
-    /** An alarm's notice is up (posted by this process). */
-    public static boolean posted() {
+    /** An alarm's notice is up, also one posted before the system ended the app. */
+    public static boolean posted(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (shown == null && nm != null) {
+            for (android.service.notification.StatusBarNotification s : nm.getActiveNotifications()) {
+                if (s.getId() == NOTICE_ID) shown = String.valueOf(s.getNotification().extras.getCharSequence(Notification.EXTRA_TITLE));
+            }
+        }
         return shown != null;
     }
 
@@ -191,7 +197,7 @@ public final class Alarms {
 
     /** The app rings now: a sounding notice goes quiet (it stays, to bring the app up). */
     static void quiet(Context c) {
-        if (shown != null) post(c, shown, false);
+        if (posted(c)) post(c, shown, false);
     }
 
     /** The ringing stopped in the app: its notice goes. */

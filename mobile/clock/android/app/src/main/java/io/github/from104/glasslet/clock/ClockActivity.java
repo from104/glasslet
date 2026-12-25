@@ -33,7 +33,7 @@ public final class ClockActivity extends NativeActivity {
 
     private void overLock(Intent in) {
         // An old intent (Recents, a re-creation) or a dismissed alarm: nothing rings.
-        if (in == null || !in.getBooleanExtra(Alarms.RING, false) || !Alarms.posted()) return;
+        if (in == null || !in.getBooleanExtra(Alarms.RING, false) || !Alarms.posted(this)) return;
         setShowWhenLocked(true);
         setTurnScreenOn(true);
         ui.removeCallbacksAndMessages(null);

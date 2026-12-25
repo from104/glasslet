@@ -37,6 +37,7 @@
     <binary>glasslet-calc</binary>
   </provides>
   <releases>
+    <release version="0.4.7" date="2026-12-25"/>
     <release version="0.4.6" date="2026-12-23"/>
     <release version="0.4.5" date="2026-12-20"/>
     <release version="0.4.4" date="2026-12-18"/>

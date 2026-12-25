@@ -48,7 +48,7 @@ def check(cid, app, what, cond, detail=""):
 def shot(name):
     png = adb("exec-out", "screencap", "-p", text=False)
     with open(os.path.join(OUT, "shots", f"{name}.png"), "wb") as f:
-        f.write(png)
+        f.write(png[max(png.find(b"\x89PNG"), 0):])  # a foldable prints a warning first
 
 
 def tree():
@@ -147,6 +147,7 @@ def size():
 
 
 W, H = size()
+FOLDS = "HALF_OPEN" in sh("cmd device_state print-states")
 
 
 def calc():
@@ -204,6 +205,23 @@ def todo():
     key(4)
 
 
+def fold(app):
+    """On a foldable: closed, half open and open again, the app lives on in the same process."""
+    launch(app)
+    if app == "memo":
+        tap("새 메모") or tap("New memo")
+        time.sleep(1)
+        text("[9003] 2026")
+    old = pid(app)
+    for state, name in ((0, "closed"), (1, "half"), (2, "open")):
+        sh(f"cmd device_state state {state}; input keyevent 224; wm dismiss-keyguard")
+        time.sleep(3)
+        shot(f"{app}-fold-{name}")
+        check(f"a.{app}.fold-{name}", app, f"same process, {name}", old and pid(app) == old, (old, pid(app)))
+        if app == "memo":
+            check(f"a.memo.fold-text-{name}", app, f"the memo is still open, {name}", visible("[9003] 2026"))
+
+
 SCEN = {"calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo}
 adb("logcat", "-c", "-b", "crash")
 for a in APPS:
@@ -214,6 +232,8 @@ for a in APPS:
             tap("닫기") or tap("Close")  # the short tips of a first run
             shot(f"{a}-01")
             SCEN[a]()
+            if FOLDS:
+                fold(a)
             check(f"a.{a}.crash", a, "no crash in logcat", not crashes(a), crashes(a))
     except Exception as e:
         result(f"a.{a}.raised", a, False, "scenario raised", repr(e))

@@ -8,6 +8,12 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
+## [0.4.7] 2026-12-25
+
+0.4.6 이후 변경. Android 태블릿과 폴더블 배치 추가(Clock과 Memo는 두 칸, 반쯤 접어 세우면 Clock과 Calc는 위아래로 나뉨). Clock에 플립 시계와 Android 홈 화면 위젯 두 가지 추가, 잠금 화면 위 알람 표시 변경. 폴더블을 접거나 펼 때 Calc, Memo, Clock이 다시 시작하던 문제 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
+
+확인 환경: 시험 중.
+
 ### 추가
 - Clock(Android): 디지털 시계(플립) 위젯과 아날로그 시계 위젯 추가. 날짜와 다음 알람 표시.
 - Clock(Android): 알람 알림에 「끄기」 단추 추가. 잠금을 풀지 않고 끈다.
@@ -29,6 +35,7 @@ Glasslet의 주요 변경 사항 기록.
 - Android: 태블릿의 떠 있는 창에서 시스템 제목 막대가 앱의 위쪽 단추를 덮던 문제 해결.
 - Day·Todo·Clock·Memo(Android): 넓은 화면의 짧은 팁이 휴대폰 배치를 설명하던 문제 해결.
 - Day·Todo·Clock·Memo(Android): 뒤로 가기가 열린 짧은 팁을 닫지 않던 문제 해결.
+- Memo(Android): 복구 키를 보여 주는 창에서 뒤로 가기를 누르면 뒤의 화면이 움직이던 문제 해결.
 - Clock: 아날로그 시계판 뒤에 비치던 둥근 사각형 제거.
 
 ## [0.4.6] 2026-12-23

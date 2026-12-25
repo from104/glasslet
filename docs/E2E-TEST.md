@@ -85,6 +85,7 @@ tools/e2e/linux/flatpak.sh $W
 - `APK_DIR`에 `calc.apk`…`todo.apk`. 스크립트가 `adb install -r`, 실행, 접근성 트리(`uiautomator dump`의 text·content-desc)로 노드를 찾아 가운데를 탭한다. Slint는 첫 화면 뒤 잠시 있다가 트리를 채우므로 `launch()`가 트리를 기다린다.
 - 휴대폰 입력기(Gboard 한국어)는 `input text`의 영문자를 한글로 조합한다. 입력하는 시험 글은 숫자와 괄호만 쓴다(`[9001] 2026`). 입력기를 끄면 Todo 시트에 글이 들어가지 않으므로 끄지 않는다.
 - 첫 실행의 알림 권한 창은 「허용」을 누른다.
+- 폴더블(`-avd glasslet-fold35`)에서는 앱마다 접기, 반쯤 접기, 펴기를 더 본다(같은 프로세스, Memo는 열어 둔 메모). 태블릿은 `qcalc35tab`.
 - Clock 홈 위젯은 손으로: 홈 길게 누르기 → 위젯 → Glasslet Clock → 미리보기 → 추가. 위젯을 누르면 Clock이 열려야 한다.
 - 에뮬레이터에는 이전 시험의 메모·위젯·화면 PIN이 남아 있을 수 있다. 첫 실행 경로는 `adb shell pm clear <패키지>`로 본다(Memo는 잠금 시험용 메모가 있으니 지우지 않는다).
 

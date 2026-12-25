@@ -23,7 +23,7 @@ Glasslet is a family of native programs written in Rust with a [Slint](https://s
 | [Glasslet Calc](crates/glasslet-calc/README-en.md) | `glasslet-calc` | The successor of [QCalc](https://github.com/from104/qcalc): five calculators (basic, unit, currency, radix, formula) with 64-digit precision and a history | Works, QCalc 0.13.7 parity |
 | [Glasslet Memo](crates/glasslet-memo/README-en.md) | `glasslet-memo` | Glass sticky notes on the desktop, kept as md files, with a list, boards, shares in and out, a trash and locked (encrypted) memos | In 0.3.0; lock in 0.4.1 |
 | [glasslet-cli](crates/glasslet-cli/README-en.md) | `glasslet-cli` | One command-line tool for scripts, a subcommand per app | `calc`, `clock`, `day`, `memo` and `todo` work |
-| [Glasslet Clock](crates/glasslet-clock/README-en.md) | `glasslet-clock` | A glass clock in the tray (hands or flip-clock face): alarms (also lunar dates), timers, stopwatches and an Android home-screen widget | In 0.3.0; faces and widget in 0.4.1 |
+| [Glasslet Clock](crates/glasslet-clock/README-en.md) | `glasslet-clock` | A glass clock in the tray (hands or flip-clock face): alarms (also lunar dates), timers, stopwatches and Android home-screen widgets | In 0.3.0; flip clock and three widgets in 0.4.7 |
 | [Glasslet Day](crates/glasslet-day/README-en.md) | `glasslet-day` | A calendar with Google Calendar's keys and mouse: day, 4-day, week, month and agenda views, lunar dates, two-way sync with Google Calendar or CalDAV | First version, in 0.4.0 |
 | [Glasslet Todo](crates/glasslet-todo/README-en.md) | `glasslet-todo` | A to-do list with Google Tasks' keys and mouse: lists, subtasks, due dates, two-way sync with Google Tasks | First version, in 0.4.0 |
 
@@ -81,9 +81,9 @@ It downloads the package of the latest release, checks it against that release's
 ### Packages by hand
 
 ```sh
-sudo apt install ./glasslet-suite_0.4.6_amd64.deb
-sudo dnf install ./glasslet-suite-0.4.6-1.x86_64.rpm
-flatpak install --user GlassletSuite-0.4.6-x86_64.flatpak
+sudo apt install ./glasslet-suite_0.4.7_amd64.deb
+sudo dnf install ./glasslet-suite-0.4.7-1.x86_64.rpm
+flatpak install --user GlassletSuite-0.4.7-x86_64.flatpak
 ```
 
 Install the Flatpak once, either `--user` or system-wide. With both, Flatpak runs the `--user` copy and its menu entries win, so an older copy there hides a newer system one; `flatpak list --app` shows both, and `flatpak uninstall --user io.github.from104.glasslet` removes the user copy (your notes and settings stay).
@@ -92,7 +92,7 @@ Each package keeps its own settings and notes, because Flatpak moves an app's fo
 
 There is no Snap after 0.4.0. The 0.4.0 Snap did not start, and a strict Snap cannot reach the UNIM input method (Korean and voice input). Its settings and notes are in `~/snap/glasslet/current/.config/glasslet` and `…/.local/share/glasslet`; copy them to the deb or Flatpak folders above, then `sudo snap remove glasslet`.
 
-Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.6-android.apk` …), all signed with the same key; there is no store.
+Calc, Memo, Clock, Day and Todo also build for Android, each as its own app ([MOBILE-BUILD.md](docs/MOBILE-BUILD.md)). Each release carries one APK per app (`GlassletCalc-0.4.7-android.apk` …), all signed with the same key; there is no store.
 
 The packages are not signed. On Windows, SmartScreen warns about an unknown publisher the first time: choose *More info*, then *Run anyway*.
 

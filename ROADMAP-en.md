@@ -122,6 +122,17 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Release step 7: sync on a real account, move an event between calendars
 - [x] Release steps 8 to 9: 2026-12-23 tag v0.4.6 (91aa0c7f) and publication (9 assets checked against SHA256SUMS), one-line install (Ubuntu 24.04 container, 0.4.6), site
 
+## 0.4.7: tablets and foldables, flip clock (2026-12-25)
+- [x] Android wide-screen layouts (docs/ADAPTIVE-DESIGN.md, stages 1 to 5): Clock and Memo in two panes, half-open Clock and Calc, Calc and Day after the desktop
+- [x] Folding or unfolding the device restarted Calc, Memo and Clock
+- [x] Clock: flip clock, Android digital and analog widgets, alarm over the lock screen with Dismiss
+- [x] Shorter CI: push 8.5 to 2.7 minutes, test build 30 to 11.5. A tag publishes the tested packages of the same commit
+- [ ] Memo boards on a wide screen (docs/ADAPTIVE-DESIGN.md, stage 6)
+- [ ] Real tablet, foldable and phone; the alarm on a locked phone
+- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [ ] Release step 7: sync with a real account
+- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)
 - [x] Android: several files at once (`SEND_MULTIPLE`, the first 10, 2026-12-13)

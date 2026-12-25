@@ -341,7 +341,7 @@ export component ListWindow inherits Window {
     property <length> list-x: root.inset-left - root.side-w * root.t-two * (1 - root.t-side);
     // Its own window and frames share these sizes with Rust (the … menu).
     // Something of the list's own is open over both panes: Back is for it.
-    property <bool> overlaid: root.tips-open || root.confirm-id != "" || root.pw-open || root.menu-open || root.popup-open || root.glass-open;
+    property <bool> overlaid: root.tips-open || root.confirm-id != "" || root.pw-open || root.pw-recovery != "" || root.menu-open || root.popup-open || root.glass-open;
     out property <length> pane-x: root.inset-left + root.side-w * root.t-two * root.t-side + (1 - root.t-two) * (1 - root.t-open) * 24px * Motion.shift;
     out property <length> pane-w: root.width - root.pane-x - root.inset-right;
     // As Calc (tone and manner).
@@ -509,6 +509,8 @@ export component ListWindow inherits Window {
                     if (root.tips-open) { root.tips-act("tips-close"); return accept; }
                     if (root.confirm-id != "") { root.confirm-chose(false); keys.focus(); return accept; }
                     if (root.pw-open) { root.pw-answer("cancel", "", "", ""); keys.focus(); return accept; }
+                    // Shown only once: its own button closes it.
+                    if (root.pw-recovery != "") { return accept; }
                     if (root.menu-open) { root.menu-open = false; return accept; }
                     if (root.popup-open) { root.popup-open = false; return accept; }
                     if (root.glass-open) { root.glass-open = false; return accept; }
@@ -524,7 +526,13 @@ export component ListWindow inherits Window {
                 if (e.text == Key.F12) { return root.key("hide-locked") ? accept : reject; }
                 return reject;
             }
-            changed has-focus => { if (self.has-focus) { FrameCalls.focus-frame = -1; } }
+            changed has-focus => {
+                if (self.has-focus) {
+                    FrameCalls.focus-frame = -1;
+                    // A memo that closed with the keys never said it lost them.
+                    FrameCalls.has-keys = false;
+                }
+            }
             key-pressed(e) => {
                 if (FrameCalls.has-keys && !root.overlaid) { return reject; }
                 // An open dialog or menu keeps its keys: no shortcut acts behind it.

@@ -273,7 +273,7 @@ component CalcFace inherits VerticalLayout {
                                 text: face.memory-shown ? memory : display;
                                 font-family: "Glasslet LCD";
                                 // QCalc uses 36px; shrink long numbers instead of clipping.
-                                font-size: clamp((root.width - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px * root.big);
+                                font-size: clamp((root.width - root.aside - 124px - display-suffix.character-count * 12px) / (max(self.text.character-count, 1) * 0.55), 20px, 36px * root.big);
                                 color: Look.well-ink(accent);
                                 horizontal-alignment: right;
                                 vertical-alignment: center;

@@ -51,6 +51,8 @@ pub fn show_list(app: &Shared, search: bool) {
     if stays {
         return;
     }
+    // Folded away beside a memo, it could not be seen to have the keys.
+    ui.set_list_folded(false);
     if search {
         ui.invoke_focus_search();
     } else {

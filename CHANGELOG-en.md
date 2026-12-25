@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Changes since 0.4.6. Layouts for Android tablets and foldables (Clock and Memo in two panes; standing half open, Clock and Calc split into an upper and a lower half). Clock has a flip clock, two Android home screen widgets and a changed alarm over the lock screen. Fixed: folding or unfolding the device restarted Calc, Memo and Clock. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-Checked on: tests under way.
+Checked on: the deb in an Ubuntu container (Korean, English), the rpm in a Fedora container (sway, KWin), the Flatpak in a separate installation, the MSI in a Windows 11 virtual machine, the five APKs on Android 15 emulators (phone, tablet, foldable). An alarm shown and dismissed on a locked phone emulator. Not checked: a real phone, tablet or foldable, resizing the widgets, sync with a real Google account.
 
 ### Added
 - Clock (Android): a digital (flip) clock widget and an analog clock widget, with the date and the next alarm.

@@ -129,9 +129,10 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] CI 시간 단축: push 8.5분 → 2.7분, 시험 빌드 30분 → 11.5분. 태그는 같은 커밋의 시험 패키지를 게시
 - [ ] 넓은 화면의 Memo 보드(docs/ADAPTIVE-DESIGN.md 6단계)
 - [ ] 실제 태블릿·폴더블·휴대폰 확인, 잠긴 휴대폰의 알람
-- [ ] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
+- [ ] Todo: 첫 실행 팁을 닫은 직후 검색을 열면 Esc와 F6이 한 번 듣지 않는 경우(e2e `tipsesc`에서만 가끔 발생, 0.4.6에도 있음, 원인 미확인)
 
 ## 공유, 첫 단계 이후 (docs/MEMO-SHARE-PLAN.md)
 - [ ] Wayland의 GNOME: 선택한 텍스트를 Memo로 보내기(그곳에서는 다른 앱의 선택을 읽을 수 없음. Memo를 띄우고 클립보드를 읽는 키로 대체, 사용자가 먼저 복사)

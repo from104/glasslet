@@ -129,9 +129,10 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Shorter CI: push 8.5 to 2.7 minutes, test build 30 to 11.5. A tag publishes the tested packages of the same commit
 - [ ] Memo boards on a wide screen (docs/ADAPTIVE-DESIGN.md, stage 6)
 - [ ] Real tablet, foldable and phone; the alarm on a locked phone
-- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [x] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync with a real account
 - [ ] Release steps 8 to 9: tag and publish, one-line install, site
+- [ ] Todo: with search opened right after the first-run tips close, Esc and F6 are sometimes lost once (seen only in e2e `tipsesc`, also in 0.4.6, cause unknown)
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)
 - [ ] GNOME on Wayland: send the selected text to Memo (no app may read another's selection there; a key that brings Memo up and reads the clipboard, the user having copied)

@@ -29,6 +29,9 @@ pub struct Settings {
     pub on_top: bool,
     /// "month" or "list".
     pub view: String,
+    /// The user picked the view. Until then an Android window shows its
+    /// layout's own first view (`window::layout_sync`).
+    pub view_picked: bool,
     /// Calendar ids not shown.
     pub hidden: Vec<String>,
     /// 0 off, 1 the 1st and 15th, 2 every day.
@@ -62,6 +65,7 @@ impl Default for Settings {
                 "month"
             }
             .into(),
+            view_picked: false,
             hidden: Vec::new(),
             lunar: 1,
             show: Show {
@@ -78,9 +82,24 @@ impl Default for Settings {
     }
 }
 
-const KNOWN: [&str; 16] = [
-    "lang", "motion", "tint", "alpha", "onTop", "view", "hidden", "lunar", "holidays", "todos",
-    "minutes", "hourH", "remind", "data_dir", "showTips", "v",
+const KNOWN: [&str; 17] = [
+    "lang",
+    "motion",
+    "tint",
+    "alpha",
+    "onTop",
+    "view",
+    "hidden",
+    "lunar",
+    "holidays",
+    "todos",
+    "minutes",
+    "hourH",
+    "remind",
+    "data_dir",
+    "showTips",
+    "viewPicked",
+    "v",
 ];
 
 impl Settings {
@@ -106,6 +125,8 @@ impl Settings {
                 view if view == "list" || crate::view::is_grid(&view) => view,
                 _ => "month".into(),
             },
+            // Files from before the key: another view than the first was picked.
+            view_picked: b("viewPicked", s("view", &d.view) != d.view),
             hidden: o
                 .get("hidden")
                 .and_then(Value::as_array)
@@ -148,7 +169,7 @@ impl Settings {
         let mut o = self.extra.clone();
         let v = json!({
             "v": 1, "lang": self.lang, "motion": self.motion, "tint": self.tint, "alpha": self.alpha, "onTop": self.on_top,
-            "view": self.view, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.show.holidays, "todos": self.show.todos,
+            "view": self.view, "viewPicked": self.view_picked, "hidden": self.hidden, "lunar": self.lunar, "holidays": self.show.holidays, "todos": self.show.todos,
             "minutes": self.minutes, "hourH": self.hour_h, "remind": self.remind, "data_dir": self.data_dir,
         });
         if let Value::Object(m) = v {
@@ -227,6 +248,14 @@ pub fn save_window(state: &Path, size: (u32, u32), pos: Option<(i32, i32)>, big:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_other_than_the_first_was_picked() {
+        let picked = |t: &str| Settings::parse(t).view_picked;
+        assert!(!picked("{}") && !picked(r#"{"view":"month"}"#));
+        assert!(picked(r#"{"view":"week"}"#));
+        assert!(picked(r#"{"view":"month","viewPicked":true}"#));
+    }
 
     #[test]
     fn round_trip_keeps_unknown_fields() {

@@ -93,7 +93,18 @@ pub fn layout_sync(app: &Shared) {
         return;
     }
     platform::set_phone(phone);
-    view::refresh_all(app);
+    // Until the user picks a view: a wide window opens on the month, as the
+    // desktop does; a phone on the list.
+    let first = if phone { "list" } else { "month" };
+    let show = {
+        let a = app.borrow();
+        !a.settings.view_picked && a.search_prev_view.is_none() && a.settings.view != first
+    };
+    if show {
+        crate::navigate::show_view(app, first);
+    } else {
+        view::refresh_all(app);
+    }
     // The tips name buttons, which are elsewhere now.
     if app.borrow().tips.open {
         crate::pages::show_tips(app);

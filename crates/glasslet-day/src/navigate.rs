@@ -135,7 +135,14 @@ pub fn go_today(app: &Shared) {
     app.borrow().ui.set_list_scroll(0.0);
 }
 
+/// A view the user picked.
 pub fn set_view(app: &Shared, v: &str) {
+    app.borrow_mut().settings.view_picked = true;
+    show_view(app, v);
+}
+
+/// Another view, by the app itself (the search, a fold).
+pub fn show_view(app: &Shared, v: &str) {
     pointer::close_cards(app);
     {
         let mut a = app.borrow_mut();

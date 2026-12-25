@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Day and Todo (Android): the side bar shows from a width of 840 (was 880), so also on an open foldable.
 - Calc: in a wide window a key is at most 1.4 times as high as wide; the height left goes to the result.
+- Calc (Android): a wide screen has the desktop's title row with the menu, the name and the colours.
+- Day (Android): until a view is picked, a wide screen starts on the month, as the desktop does.
 - Clock: the digital face is a flip clock; the hour, minute and second cards fold over as they change. The digital line under the hands is a small flip clock too. The segment-digit face is gone (its setting becomes the flip clock).
 - Clock (Android): a ringing alarm shows over the lock screen from the app's first frame.
 

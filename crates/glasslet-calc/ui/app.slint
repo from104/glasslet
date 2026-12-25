@@ -586,6 +586,9 @@ export component AppWindow inherits Window {
     property <bool> wide-now: self.width >= Layout.calc-panes;
     property <bool> wide-settled;
     out property <bool> wide: settle-layout ? wide-settled : wide-now;
+    // The title bar with ≡ and the colours: the desktop's, and a wide touch
+    // window's with room for it (not on half a screen).
+    property <bool> titled: !mobile || (wide && !Posture.stand && root.height - root.inset-top - root.inset-bottom >= Layout.low);
     changed width => {
         if (settle-layout) {
             settle-timer.running = true;
@@ -920,7 +923,8 @@ export component AppWindow inherits Window {
                     padding-bottom: 12px;
                     spacing: 4px;
 
-                    if !mobile: TitleBar {
+                    if titled: TitleBar {
+                        touch: root.mobile;
                         tint: root.tint;
                         title: Txt.app-title;
                         status: shift-locked ? Txt.lock-mark : shifted ? Txt.shift-mark : "";
@@ -965,7 +969,7 @@ export component AppWindow inherits Window {
                                     padding-right: 4px;
                                     spacing: 2px;
                                     // The phone's menu (≡), where the desktop has it in the title bar.
-                                    if mobile: VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: UiTxt.menu; active: root.menu-open; accent: tint.accent; clicked => { root.close-popups(); root.open-menu(); } } }
+                                    if mobile && !titled: VerticalLayout { alignment: center; IconButton { icon: Icons.menu; spoken: UiTxt.menu; active: root.menu-open; accent: tint.accent; clicked => { root.close-popups(); root.open-menu(); } } }
                                     for m in modes: Tab {
                                         text: m.label;
                                         icon: m.id == "calc" ? Icons.calc : m.id == "unit" ? Icons.unit : m.id == "currency" ? Icons.currency : m.id == "radix" ? Icons.radix : Icons.formula;

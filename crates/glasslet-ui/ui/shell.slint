@@ -563,6 +563,9 @@ export component TitleBar inherits Rectangle {
     in property <bool> menu-open;
     in property <bool> glass-open;
     in property <bool> on-top;
+    // A touch screen: finger-sized buttons, and no window to move, pin,
+    // minimize or close.
+    in property <bool> touch;
     // The window's size, for MoveHandle.
     in property <length> window-width;
     in property <length> window-height;
@@ -579,6 +582,7 @@ export component TitleBar inherits Rectangle {
     // Under the whole bar, so the gaps between the buttons also move the
     // window and close pop-ups.
     MoveHandle {
+        fixed: root.touch;
         window-width: root.window-width;
         window-height: root.window-height;
         press-down => { root.dismiss(); }
@@ -591,6 +595,7 @@ export component TitleBar inherits Rectangle {
         // then minimize and close.
         WindowButton {
             text: "";
+            touch: root.touch;
             spoken: UiTxt.menu;
             lit: root.menu-open;
             accent: tint.accent;
@@ -620,6 +625,7 @@ export component TitleBar inherits Rectangle {
         // small bar under this button.
         WindowButton {
             text: "";
+            touch: root.touch;
             spoken: UiTxt.glass-controls;
             lit: root.glass-open;
             accent: tint.accent;
@@ -628,7 +634,7 @@ export component TitleBar inherits Rectangle {
         }
         // Always on top: a pin, in the tint colour while on, else as
         // the window buttons.
-        WindowButton {
+        if !root.touch: WindowButton {
             text: "";
             spoken: root.on-top ? UiTxt.on-top-on : UiTxt.on-top-off;
             lit: root.on-top;
@@ -636,9 +642,9 @@ export component TitleBar inherits Rectangle {
             clicked => { root.dismiss(); root.pin-clicked(); }
             Icon { x: 5px; y: 5px; width: 14px; height: 14px; d: Icons.pin; fill: root.on-top ? Look.lift(tint.accent, 0.4) : Look.fg.with-alpha(0.851); }
         }
-        WindowButton { text: "–"; spoken: UiTxt.minimize; accent: tint.accent; clicked => { root.dismiss(); root.minimize(); } }
+        if !root.touch: WindowButton { text: "–"; spoken: UiTxt.minimize; accent: tint.accent; clicked => { root.dismiss(); root.minimize(); } }
         // ✕ is drawn: Windows' fonts lack it.
-        WindowButton {
+        if !root.touch: WindowButton {
             text: "";
             spoken: UiTxt.close;
             danger: true;

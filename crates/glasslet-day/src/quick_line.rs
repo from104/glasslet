@@ -14,7 +14,7 @@ use slint::{ComponentHandle, Model, SharedString};
 use crate::QuickChip;
 use crate::app::{Shared, Undo, civil_now, key_of, now_ms, werr};
 use crate::i18n::{t, tf};
-use crate::navigate::{set_cursor, set_view};
+use crate::navigate::{set_cursor, show_view};
 use crate::platform;
 use crate::sheet;
 use crate::sync;
@@ -139,7 +139,7 @@ fn search_edited(app: &Shared, text: &str) {
     if app.borrow().settings.view != "list" {
         let prev = app.borrow().settings.view.clone();
         app.borrow_mut().search_prev_view = Some(prev);
-        set_view(app, "list");
+        show_view(app, "list");
     }
     view::refresh_header(app);
     view::refresh_list(app);
@@ -368,7 +368,7 @@ fn search_done(app: &Shared, ok: bool) {
             // Back to the view before the search (§11).
             let prev = app.borrow_mut().search_prev_view.take();
             if let Some(v) = prev {
-                set_view(app, &v);
+                show_view(app, &v);
             }
             app.borrow_mut().quick_mode = "add".into();
             app.borrow().ui.set_quick_kind("add".into());

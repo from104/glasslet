@@ -8,7 +8,7 @@ use slint::{Model, VecModel};
 use super::{AppWindow, Toast};
 
 thread_local! {
-    /// The toasts on screen (QCalc's Notify at the top).
+    /// The toasts on screen (`QCalc`'s Notify at the top).
     pub static TOASTS: Rc<VecModel<Toast>> = Rc::new(VecModel::default());
     static TOAST_ID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
 }

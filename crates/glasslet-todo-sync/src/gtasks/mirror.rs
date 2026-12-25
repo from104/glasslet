@@ -961,7 +961,7 @@ impl Run<'_, '_, '_> {
                         .lists
                         .iter()
                         .find(|e| e.list.id == id)
-                        .is_some_and(&ok)
+                        .is_some_and(ok)
                 };
                 if fine(&loser)
                     && fine(&keeper)

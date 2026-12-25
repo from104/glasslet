@@ -316,10 +316,11 @@ async fn portal(first: mpsc::Sender<()>) -> zbus::Result<()> {
                 false
             } else if ns == NS && key == MOTION_KEY && !gnome_motion {
                 store_reduce(scheme(&v) == Some(1))
-            } else if ns == GNOME_NS && key == GNOME_KEY && gnome_motion {
-                store_reduce(flag(&v) == Some(false))
             } else {
-                false
+                ns == GNOME_NS
+                    && key == GNOME_KEY
+                    && gnome_motion
+                    && store_reduce(flag(&v) == Some(false))
             };
             if moved {
                 changed();

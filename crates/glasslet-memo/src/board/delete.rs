@@ -223,7 +223,7 @@ fn delete_board(app: &Shared, folder: &str) {
         hide_board(app, id);
     }
     let r = app.borrow_mut().store.trash_board(folder);
-    let in_sub = app.borrow().list_board.as_deref().is_some_and(&inside);
+    let in_sub = app.borrow().list_board.as_deref().is_some_and(inside);
     {
         let mut a = app.borrow_mut();
         a.stale.list = true;

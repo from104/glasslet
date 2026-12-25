@@ -17,8 +17,8 @@ import java.util.function.Consumer;
 public final class Fold {
     private Fold() {}
 
-    /** Registered by fold.rs. The bend in window pixels; `on` false: flat. */
-    private static native void changed(boolean on, int left, int top, int right, int bottom);
+    /** Registered by fold.rs. The bend in the window, in dp; `on` false: flat. */
+    private static native void changed(boolean on, float left, float top, float right, float bottom);
 
     public static void watch(Activity a) {
         a.runOnUiThread(() -> {
@@ -39,13 +39,13 @@ public final class Fold {
     private static void listen(Class<?> component, Object layout, Activity a) throws ReflectiveOperationException {
         try {
             component.getMethod("addWindowLayoutInfoListener", Activity.class, Consumer.class)
-                    .invoke(layout, a, (Consumer<Object>) Fold::tell);
+                    .invoke(layout, a, (Consumer<Object>) info -> tell(a, info));
         } catch (NoSuchMethodException e) {
             // Newer extensions may keep only the listener with their own Consumer.
             Class<?> own = Class.forName("androidx.window.extensions.core.util.function.Consumer");
             Object tell = Proxy.newProxyInstance(own.getClassLoader(), new Class<?>[] {own}, (self, m, args) -> {
                 switch (m.getName()) {
-                    case "accept": tell(args[0]); return null;
+                    case "accept": tell(a, args[0]); return null;
                     case "equals": return self == args[0];
                     case "hashCode": return System.identityHashCode(self);
                     default: return "Fold";
@@ -55,7 +55,7 @@ public final class Fold {
         }
     }
 
-    private static void tell(Object info) {
+    private static void tell(Activity a, Object info) {
         Rect at = null;
         try {
             Method features = Class.forName("androidx.window.extensions.layout.WindowLayoutInfo")
@@ -70,7 +70,10 @@ public final class Fold {
         } catch (ReflectiveOperationException | RuntimeException e) {
             android.util.Log.w("glasslet", "fold not read: " + e);
         }
+        // Divided here: an app opened again hears of the bend before Slint's
+        // window knows its own scale.
+        float dp = a.getResources().getDisplayMetrics().density;
         if (at == null) changed(false, 0, 0, 0, 0);
-        else changed(true, at.left, at.top, at.right, at.bottom);
+        else changed(true, at.left / dp, at.top / dp, at.right / dp, at.bottom / dp);
     }
 }

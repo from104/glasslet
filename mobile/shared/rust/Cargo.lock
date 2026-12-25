@@ -686,14 +686,14 @@ dependencies = [
 
 [[package]]
 name = "glasslet-num"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "num-traits",
 ]
 
 [[package]]
 name = "glasslet-shell"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "glasslet-num",
  "libc",

@@ -151,11 +151,9 @@ FOLDS = "HALF_OPEN" in sh("cmd device_state print-states")
 
 
 def calc():
-    tap("계산")  # the mode tab (the = key has the same name, F10)
-    tap("지우기")
-    for k in ["1", "2", "곱하기", "3"]:
-        tap(k)
-    tap("등호")
+    tap("계산") or tap("Calculate")  # the mode tab (the = key has the same name, F10)
+    for ko, en in (("지우기", "Clear"), ("1", "1"), ("2", "2"), ("곱하기", "Multiply"), ("3", "3"), ("등호", "Equals")):
+        tap(ko) or tap(en)
     shot("calc-02")
     check("a.calc.mul", "calc", "12×3= shows 36", visible("36"))
     key(4)  # back

@@ -22,7 +22,8 @@ export HOME=$S/home FLATPAK_USER_DIR=$W/user GLASSLET_CONFIG_DIR=$S/c GLASSLET_S
   GLASSLET_DATA_DIR=$S/d GLASSLET_MEMO_DIR=$S/m GLASSLET_SECRETS_DIR=$S/k
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway -c "$root/docs/sway-headless.conf" >"$S/sway.log" 2>&1 &
 sw=$!
-for _ in $(seq 1 40); do ls "$XDG_RUNTIME_DIR"/wayland-? >/dev/null 2>&1 && break; sleep 0.3; done
+for _ in $(seq 1 200); do ls "$XDG_RUNTIME_DIR"/wayland-? >/dev/null 2>&1 && break; sleep 0.3; done
+ls "$XDG_RUNTIME_DIR"/wayland-? >/dev/null || { echo "FAIL no headless sway"; kill $sw; exit 1; }
 WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -n 1)"); export WAYLAND_DISPLAY
 fail=0
 for a in ${APPS:-calc memo clock day todo}; do

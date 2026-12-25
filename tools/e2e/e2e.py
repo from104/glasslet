@@ -6,7 +6,7 @@ compositor, a private D-Bus and AT-SPI bus, scratch GLASSLET_* folders. Keys go
 in through wtype, state comes back from the AT-SPI tree and the data files,
 and every step leaves a screenshot for a person to look at.
 
-    e2e.py OUT_DIR [app...]      calc memo clock day todo cli tipsesc calcsize looks
+    e2e.py OUT_DIR [app...]      calc memo clock day todo cli tipsesc[:app] calcsize looks
 
 Writes OUT_DIR/results.tsv (id, app, PASS|FAIL|NOTE, what, detail),
 OUT_DIR/shots/*.png and OUT_DIR/logs/*.log. Exit status 1 when a check failed.
@@ -431,7 +431,16 @@ def looks():
     result("looks", "all", None, "light and dark shots taken", "shots/look-*")
 
 
-def tips_esc():
+def until(cond, seconds=5):
+    end = time.time() + seconds
+    while not cond():
+        if time.time() > end:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def tips_esc(only=None):
     """Esc closes the tips however soon they were opened.
 
     The keys were given to a card that its fade-in still hid; Slint drops the
@@ -439,7 +448,9 @@ def tips_esc():
     (the frames are busy then) made it near certain in Day."""
 
     for app, args, search in (("calc", (), False), ("memo", ("--list",), True), ("clock", (), False), ("day", (), True), ("todo", (), True)):
-        rounds = 3
+        if only and app != only:
+            continue
+        rounds = 10 if only else 3
         shown = closed = 0
         for _ in range(rounds):
             p = start(app, *args, wait=4)
@@ -447,11 +458,13 @@ def tips_esc():
                 keys(("m", "ctrl", "f"))
                 time.sleep(0.5)
             keys(("k", "Escape"), ("k", "F6"))
-            time.sleep(0.6)
-            shown += bool(tips(app))
+            # A busy disk can hold a frame for seconds: wait for the state, not a time.
+            seen = until(lambda: tips(app))
+            shown += seen
+            if not seen:
+                shot(f"{app}-tips-missing-{shown}")
             keys(("k", "Escape"))
-            time.sleep(0.6)
-            closed += not tips(app)
+            closed += until(lambda: not tips(app))
             alive(app, p)
             stop(p)
         check(f"tips.{app}-esc", app, "Esc closes the tips opened right after another Esc", shown == closed == rounds, f"shown {shown}, closed {closed} of {rounds}")
@@ -488,7 +501,8 @@ SCEN = {"calc": calc, "memo": memo, "clock": clock, "day": day, "todo": todo, "c
 for a in APPS:
     try:
         if E.get("E2E_MODE") != "smoke":
-            SCEN[a]()
+            name, _, only = a.partition(":")
+            SCEN[name](only) if only else SCEN[name]()
         elif a in ("calc", "memo", "clock", "day", "todo", "cli"):
             smoke(a)  # the other scenarios need keys or shots
     except Exception as e:  # a broken step must not hide the other apps

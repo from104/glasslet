@@ -186,7 +186,7 @@ Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gn
 릴리스에 싣는 패키지: deb, rpm, Flatpak, MSI, 앱별 Android APK 다섯 개. Snap과 macOS dmg는 없다. 아래를 순서대로 하고 한 단계라도 빠지면 태그를 만들지 않는다.
 
 1. **경고와 테스트.** `tools/warnings.sh`가 `warnings: 0`(아래 "경고"), `cargo test --workspace` 통과.
-2. **버전.** 루트와 `mobile/{calc,memo,clock,day,todo}/rust`의 `Cargo.toml` `version`과 각 `Cargo.lock`(`cargo update -w --offline`), 같은 다섯 앱 `android/app/build.gradle`의 `versionName`과 `versionCode`(1 올림), 모든 `packaging/*.metainfo.xml`에 `<release>`, `glasslet-suite.wxs`·`release-apks.sh` 주석의 예. `tools/licenses/gen.sh`로 `THIRD-PARTY-LICENSES.txt`를 다시 만든다.
+2. **버전.** 루트와 `mobile/{calc,memo,clock,day,todo}/rust`의 `Cargo.toml` `version`과 각 `Cargo.lock`(`cargo update -w --offline`, `mobile/shared/rust`의 것도. 빠지면 CI의 `cargo deny`가 실패), 같은 다섯 앱 `android/app/build.gradle`의 `versionName`과 `versionCode`(1 올림), 모든 `packaging/*.metainfo.xml`에 `<release>`, `glasslet-suite.wxs`·`release-apks.sh` 주석의 예. `tools/licenses/gen.sh`로 `THIRD-PARTY-LICENSES.txt`를 다시 만든다.
 3. **문서.** 두 changelog의 `[Unreleased]`를 `## [X.Y.Z] 날짜` 아래로 옮기고 확인 환경과 미확인을 적는다. 릴리스 노트는 `CHANGELOG.md`의 그 절에서 나온다. README의 패키지 파일 이름, ROADMAP. 날짜가 밀리면 changelog와 metainfo 날짜를 함께 고친다.
 4. **비밀.** 저장소 시크릿 `GLASSLET_GOOGLE_CLIENT_JSON`(`gh secret list`). 없으면 release.yml이 멈춘다. APK를 만드는 기기에는 `.secrets/google-client.json`(또는 `GLASSLET_GOOGLE_CLIENT`)이 있어야 한다. 없으면 APK가 구글 클라이언트 없이 조용히 빌드된다([GOOGLE-SIGN-IN.md](docs/GOOGLE-SIGN-IN.md)).
 5. **시험 빌드.** release.yml을 손으로 실행(`gh workflow run release.yml --ref devel`). 패키지는 그 실행의 artifact로만 남고 릴리스는 생기지 않는다. 8의 태그가 같은 커밋을 가리키면 이 패키지가 그대로 릴리스에 실린다. APK는 릴리스 키가 있는 기기에서 `sh mobile/<앱>/build.sh`.

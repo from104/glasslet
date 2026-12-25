@@ -43,7 +43,7 @@ for a in calc memo clock day todo; do f=mobile/$a/android/app/build.gradle
   sed -i "s/versionCode $c/versionCode $((c+1))/; s/versionName \"OLD\"/versionName \"NEW\"/" $f; done
 sed -i 's/OLD/NEW/g' packaging/android/release-apks.sh packaging/windows/glasslet-suite.wxs README.md README-en.md
 # 모든 packaging/*.metainfo.xml 맨 위에 <release version="NEW" date="YYYY-MM-DD"/>
-cargo update -w --offline; for a in calc memo clock day todo; do (cd mobile/$a/rust && cargo update -w --offline); done
+cargo update -w --offline; for a in calc memo clock day todo shared; do (cd mobile/$a/rust && cargo update -w --offline); done
 tools/licenses/gen.sh    # THIRD-PARTY-LICENSES.txt
 ```
 - `mobile/spike0`는 손대지 않는다(릴리스 대상 아님, versionName 0.0.0).

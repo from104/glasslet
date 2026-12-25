@@ -1,12 +1,12 @@
 //! Where a half-opened screen bends (Fold.java), for the `Posture` global of
 //! glasslet-ui. Told on every change; nothing is polled.
 use jni::objects::{JClass, JObject, JValue};
-use jni::sys::{jboolean, jint};
+use jni::sys::{jboolean, jfloat};
 use std::ffi::c_void;
 use std::sync::{Mutex, PoisonError};
 
-/// The bend in window pixels: left, top, right, bottom. None: flat.
-pub type Bend = Option<[i32; 4]>;
+/// The bend in the window, in logical pixels: left, top, right, bottom. None: flat.
+pub type Bend = Option<[f32; 4]>;
 
 type Told = Box<dyn Fn(Bend) + Send>;
 static TOLD: Mutex<Option<Told>> = Mutex::new(None);
@@ -35,7 +35,7 @@ pub fn follow(f: impl Fn(Bend) + Send + Clone + 'static) {
             &fold,
             &[jni::NativeMethod {
                 name: "changed".into(),
-                sig: "(ZIIII)V".into(),
+                sig: "(ZFFFF)V".into(),
                 fn_ptr: changed as *mut c_void,
             }],
         )?;
@@ -54,10 +54,10 @@ extern "system" fn changed(
     _env: jni::JNIEnv,
     _class: JObject,
     on: jboolean,
-    left: jint,
-    top: jint,
-    right: jint,
-    bottom: jint,
+    left: jfloat,
+    top: jfloat,
+    right: jfloat,
+    bottom: jfloat,
 ) {
     let bend = (on != 0).then_some([left, top, right, bottom]);
     if let Some(f) = &*TOLD.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -72,10 +72,7 @@ macro_rules! follow_fold {
         let weak = slint::ComponentHandle::as_weak($ui);
         $crate::fold::follow(move |bend| {
             let Some(ui) = weak.upgrade() else { return };
-            let scale = slint::ComponentHandle::window(&ui).scale_factor();
-            let [l, t, r, b] = bend
-                .unwrap_or_default()
-                .map(|v| $crate::fold::to_logical(v, scale));
+            let [l, t, r, b] = bend.unwrap_or_default();
             let p = slint::ComponentHandle::global::<$posture>(&ui);
             // Where first: the panes glide to it.
             if bend.is_some() {
@@ -88,9 +85,4 @@ macro_rules! follow_fold {
             p.set_book(bend.is_some() && r - l < b - t);
         });
     }};
-}
-
-#[must_use]
-pub fn to_logical(px: i32, scale: f32) -> f32 {
-    glasslet_num::to_f32(px) / scale.max(0.1)
 }

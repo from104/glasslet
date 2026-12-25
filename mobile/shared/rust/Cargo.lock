@@ -827,7 +827,6 @@ checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 [[package]]
 name = "i-slint-backend-android-activity"
 version = "1.20.0"
-source = "git+https://github.com/fidderr/slint?rev=4cffa749dc#4cffa749dcabf2f119e3be62a9ff19f776ab5e75"
 dependencies = [
  "android-activity 0.5.2",
  "android-activity 0.6.2",

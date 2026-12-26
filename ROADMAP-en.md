@@ -131,7 +131,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Real tablet, foldable and phone; the alarm on a locked phone
 - [x] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync with a real account
-- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+- [x] Release steps 8 to 9: tag and publish, one-line install, site
 - [ ] Todo: with search opened right after the first-run tips close, Esc and F6 are sometimes lost once (seen only in e2e `tipsesc`, also in 0.4.6, cause unknown)
 
 ## Sharing, after the first step (docs/MEMO-SHARE-PLAN.md)

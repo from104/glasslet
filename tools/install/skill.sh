@@ -12,10 +12,10 @@
 set -eu
 
 # --- pin: written by tools/install/pin-skill.sh ---
-COMMIT=f32333a9ac4ecc87398994401e7d7bbb4c22486e
+COMMIT=025528e29fd5c5e4f026c3fb2d9b7fb2c7aaeb3b
 FILES='12e666b60466b44b8c19f05aef456eef3eb97d8c77793dd668086d3c8edf9e67  SKILL.md
 fceaa56dacbd4ce9e60fba8c440792734044cda441e112157740794db3438276  references/calc.md
-b593b83c1edb9fb6e019b450dbea6bbca221be35ce1a0680588f3a53704abac6  references/clock.md
+67e39ea885dcc2664b2ed0e380e869f6eee2e77849a5be6c221850b72512f563  references/clock.md
 ab10bbe5ab1f138f1c59aebf7a9e077b64780ca67408a13e8044f7bbe6d0b1ca  references/day.md
 656ae2c7ab2c0b2ff4ff7814985719d3877f29b4ba08bda6af17e53c21cfaffd  references/memo.md
 ae6225c37069089c43e0c2676bfbd6f90ec12cb0d737979b26c450e682b80774  references/overview.md

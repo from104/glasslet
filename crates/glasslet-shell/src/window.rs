@@ -438,17 +438,17 @@ pub fn keep_in_work_area(window: &slint::Window) {
     let Some((x, y)) = crate::native::outer_position(window) else {
         return;
     };
-    let (w, h) = crate::native::outer_size(window);
-    let ((nx, ny), nh) = inside((x, y, w, h), &crate::native::work_areas(window));
-    if nh < h {
-        let k = window.scale_factor();
-        let s = window.size().to_logical(k);
+    let (width, height) = crate::native::outer_size(window);
+    let (place, fit) = inside((x, y, width, height), &crate::native::work_areas(window));
+    if fit < height {
+        let scale = window.scale_factor();
+        let size = window.size().to_logical(scale);
         window.set_size(slint::LogicalSize::new(
-            s.width,
-            s.height - to_f32(h - nh) / k,
+            size.width,
+            size.height - to_f32(height - fit) / scale,
         ));
     }
-    move_to(window, nx, ny);
+    move_to(window, place.0, place.1);
 }
 
 /// The window manager places the first window here.
@@ -458,21 +458,24 @@ pub fn keep_in_work_area(_window: &slint::Window) {}
 /// Where a window (x, y, width, height) goes to be inside the work area it
 /// is mostly on, and its height there.
 #[cfg(any(windows, test))]
-fn inside((x, y, w, h): (i32, i32, u32, u32), areas: &[(i32, i32, u32, u32)]) -> ((i32, i32), u32) {
-    let (wi, hi) = (to_int::<i32>(w), to_int::<i32>(h));
-    let shared = |a: &&(i32, i32, u32, u32)| {
-        let over = |p: i32, l: i32, q: i32, m: u32| {
-            i64::from(((p + l).min(q + to_int::<i32>(m)) - p.max(q)).max(0))
+fn inside(
+    (x, y, width, height): (i32, i32, u32, u32),
+    areas: &[(i32, i32, u32, u32)],
+) -> ((i32, i32), u32) {
+    let (wide, tall) = (to_int::<i32>(width), to_int::<i32>(height));
+    let shared = |area: &&(i32, i32, u32, u32)| {
+        let over = |start: i32, len: i32, from: i32, span: u32| {
+            i64::from(((start + len).min(from + to_int::<i32>(span)) - start.max(from)).max(0))
         };
-        over(x, wi, a.0, a.2) * over(y, hi, a.1, a.3)
+        over(x, wide, area.0, area.2) * over(y, tall, area.1, area.3)
     };
-    let Some(a) = areas.iter().max_by_key(shared) else {
-        return ((x, y), h);
+    let Some(area) = areas.iter().max_by_key(shared) else {
+        return ((x, y), height);
     };
-    let nh = h.min(a.3);
-    let right = (a.0 + to_int::<i32>(a.2) - wi).max(a.0);
-    let foot = a.1 + to_int::<i32>(a.3 - nh);
-    ((x.clamp(a.0, right), y.clamp(a.1, foot)), nh)
+    let fit = height.min(area.3);
+    let right = (area.0 + to_int::<i32>(area.2) - wide).max(area.0);
+    let foot = area.1 + to_int::<i32>(area.3 - fit);
+    ((x.clamp(area.0, right), y.clamp(area.1, foot)), fit)
 }
 
 /// Windows holds the app in its own modal loop while the user drags the

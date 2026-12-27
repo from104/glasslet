@@ -1830,7 +1830,7 @@ export component ClockWindow inherits Window {
             }
 
             // a11y: scrim; Escape closes it too.
-            if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
+            if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; root.refocus(); } }
             PopupMenu {
                 tint: root.tint;
                 fade: root.fade;

@@ -1191,7 +1191,7 @@ export component ListWindow inherits Window {
 
             // Below the header, so its buttons still work while the menu is open.
             // a11y: scrim; Escape closes it too.
-            if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; } }
+            if root.popup-open: TouchArea { y: 40px; height: parent.height - 40px; clicked => { root.popup-open = false; keys.focus(); } }
             PopupMenu {
                 keep-focus: root.mobile;
                 tint: root.tint;

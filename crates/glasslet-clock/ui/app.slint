@@ -994,6 +994,7 @@ export component ClockWindow inherits Window {
                                         right-clicked(x, y) => { root.current = i; root.item-menu("alarm", r.id, x, y); }
                                     }
                                     if r.kind == 1: Text {
+                                        x: 0px;
                                         text: r.label;
                                         color: Look.lift(root.tint.accent, 0.3);
                                         font-size: 12px;

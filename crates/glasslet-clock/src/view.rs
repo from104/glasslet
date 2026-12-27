@@ -700,9 +700,10 @@ pub fn set_alarms_on(app: &Shared, ids: &[String], on: Option<bool>) {
             .iter()
             .all(|id| a.alarms.get(id).is_some_and(|al| al.on));
         let to = on.unwrap_or(!all_on);
+        let now = glasslet_shell::time::now_ms();
         for id in ids {
             if let Some(al) = a.alarms.get_mut(id) {
-                al.on = to;
+                al.switch(to, now);
             }
         }
         a.save_alarms();

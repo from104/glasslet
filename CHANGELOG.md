@@ -22,6 +22,10 @@ Glasslet의 주요 변경 사항 기록.
 - Clock 날짜와 음력을 시계판 밖으로 이동(바늘과 겹치지 않음). 새로 설치한 PC의 첫 창 크기 400×740.
 - Clock 숫자판과 요일 단추 확대. Android 플립·아날로그 위젯도 같은 타일 모양.
 
+### 수정
+
+- Clock에서 날짜가 지난 한 번짜리 알람을 다시 켜면 켜짐으로 보이면서 울리지 않던 문제 해결. 그 시각이 다음에 오는 날(오늘 또는 내일)로 날짜를 옮긴다. `glasslet-cli clock alarm on`도 같다.
+
 ## [0.4.7] 2026-12-25
 
 0.4.6 이후 변경. Android 태블릿과 폴더블 배치 추가(Clock과 Memo는 두 칸, 반쯤 접어 세우면 Clock과 Calc는 위아래로 나뉨). Clock에 플립 시계와 Android 홈 화면 위젯 두 가지 추가, 잠금 화면 위 알람 표시 변경. 폴더블을 접거나 펼 때 Calc, Memo, Clock이 다시 시작하던 문제 수정. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.

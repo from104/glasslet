@@ -479,7 +479,7 @@ fn alarm_change(ctx: &Ctx, sub: &str, args: &[String]) -> CliResult<()> {
         _ => {
             for id in &ids {
                 if let Some(a) = alarms.get_mut(id) {
-                    a.on = sub == "on";
+                    a.switch(sub == "on", glasslet_shell::time::now_ms());
                 }
             }
         }
@@ -917,7 +917,7 @@ fn alarm_options(args: &mut Vec<String>, al: &mut Alarm) -> CliResult<()> {
         al.on = false;
     }
     if take_flag(args, "--on") {
-        al.on = true;
+        al.switch(true, glasslet_shell::time::now_ms());
     }
     if take_flag(args, "--skip-holidays") {
         al.skip_holidays = true;

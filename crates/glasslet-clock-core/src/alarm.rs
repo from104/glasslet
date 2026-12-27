@@ -96,6 +96,22 @@ impl Alarm {
         None
     }
 
+    /// Switch on or off. A one-time alarm that is past gets the next day its
+    /// time comes: on its old date it would never ring.
+    pub fn switch(&mut self, on: bool, now: i64) {
+        self.on = on;
+        let tz = zone::zone(&self.tz);
+        let past = |d| zone::instant(d, self.hour, self.minute, &tz).is_none_or(|t| t <= now);
+        if on && self.rule.is_none() && past(self.start) {
+            let today = zone::parts(now, &tz).date;
+            self.start = if past(today) {
+                today.add_days(1)
+            } else {
+                today
+            };
+        }
+    }
+
     /// The next `n` ringings after `after`.
     #[must_use]
     pub fn upcoming(&self, after: i64, n: usize, holidays: &Holidays) -> Vec<(i64, Date)> {
@@ -332,6 +348,21 @@ mod tests {
         let once = seoul(9, 0, "2026-12-24", None);
         assert_eq!(next(&once, "2026-12-24", 8), Some(d("2026-12-24")));
         assert_eq!(next(&once, "2026-12-24", 9), None);
+    }
+
+    #[test]
+    fn a_past_one_time_alarm_switched_on_rings_next() {
+        let on = |start: &str, h: u8| {
+            let mut a = seoul(9, 0, start, None);
+            a.switch(
+                true,
+                zone::instant(d("2026-12-28"), h, 0, &zone::zone("Asia/Seoul")).unwrap(),
+            );
+            a.start
+        };
+        assert_eq!(on("2026-12-25", 8), d("2026-12-28"));
+        assert_eq!(on("2026-12-25", 9), d("2026-12-29"));
+        assert_eq!(on("2027-01-05", 9), d("2027-01-05")); // still to come
     }
 
     #[test]

@@ -22,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock: the date and the lunar date are off the dial, clear of the hands. The first window on a new PC is 400×740.
 - Clock: larger keypad and weekday buttons. The Android flip and analog widgets have the same tiles.
 
+### Fixed
+
+- Clock: a one-time alarm whose date had passed looked on when switched on again but never rang. It now moves to the next day its time comes (today or tomorrow). The same goes for `glasslet-cli clock alarm on`.
+
 ## [0.4.7] 2026-12-25
 
 Changes since 0.4.6. Layouts for Android tablets and foldables (Clock and Memo in two panes; standing half open, Clock and Calc split into an upper and a lower half). Clock has a flip clock, two Android home screen widgets and a changed alarm over the lock screen. Fixed: folding or unfolding the device restarted Calc, Memo and Clock. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

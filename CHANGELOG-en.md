@@ -21,10 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock's ringing screen is made of tiles. On a phone Dismiss takes all the room left.
 - Clock: the date and the lunar date are off the dial, clear of the hands. The first window on a new PC is 400×740.
 - Clock draws the sweeping hand and a running stopwatch 30 times a second, for less CPU.
+- Clock: cards and words grow with a wide window.
 - Clock: larger keypad and weekday buttons. The Android flip and analog widgets have the same tiles.
 
 ### Fixed
 
+- Clock: the list to pick a city or a memo ran out of its window and did not scroll.
 - Clock: a one-time alarm whose date had passed looked on when switched on again but never rang. It now moves to the next day its time comes (today or tomorrow). The same goes for `glasslet-cli clock alarm on`.
 - Android Clock: after an alarm or timer was dismissed, Back left the app from any page.
 

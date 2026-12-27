@@ -125,41 +125,43 @@ export component AlarmTile inherits GlassTile {
     accessible-label: item.time + (item.ampm != "" ? " " + item.ampm : "") + " " + item.label + ", " + item.repeat + (item.next != "" && item.on ? ", " + item.next : "");
     accessible-checked: item.on;
     accessible-action-default => { root.clicked(false, false); }
-    property <length> pad: root.touch ? 16px : 13px;
+    // How much taller than usual the tile is.
+    property <float> big: Math.clamp(root.height / (root.touch ? 166px : 138px), 1, 1.5);
+    property <length> pad: (root.touch ? 16px : 13px) * root.big;
     HorizontalLayout {
         x: root.pad;
         y: root.pad - 2px;
         width: parent.width - root.pad - pen.width - 8px;
-        height: 22px;
+        height: 22px * root.big;
         spacing: 5px;
         if item.selected: Icon { y: 3px; width: 16px; height: 16px; d: Icons.check; fill: root.ink; }
         if item.memo: Icon { y: 4px; width: 14px; height: 14px; d: ClockIcons.note; fill: root.soft-ink; }
-        Text { accessible-role: none; text: item.label; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { accessible-role: none; text: item.label; color: root.ink; font-size: 14px * root.big; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
     }
     HorizontalLayout {
         x: root.pad;
         y: foot.y - self.height + (root.touch ? -3px : 2px);
         width: parent.width - 2 * root.pad;
-        height: Math.min(54px, parent.height - 2 * root.pad - 56px);
+        height: Math.min(54px * root.big, parent.height - 2 * root.pad - 56px * root.big);
         spacing: 5px;
-        FitText { horizontal-stretch: 1; size: Math.min(44px, parent.height * 0.94); text: item.time; like: "00:00"; ink: root.on ? root.ink : Look.soft(0.7); }
-        if item.ampm != "": Text { accessible-role: none; text: item.ampm; color: root.soft-ink; font-size: 13px; vertical-alignment: center; }
+        FitText { horizontal-stretch: 1; size: Math.min(44px * root.big, parent.height * 0.94); text: item.time; like: "00:00"; ink: root.on ? root.ink : Look.soft(0.7); }
+        if item.ampm != "": Text { accessible-role: none; text: item.ampm; color: root.soft-ink; font-size: 13px * root.big; vertical-alignment: center; }
     }
     foot := HorizontalLayout {
         x: root.pad;
-        y: parent.height - root.pad - 34px;
+        y: parent.height - root.pad - 34px * root.big;
         width: parent.width - 2 * root.pad;
-        height: 18px;
+        height: 18px * root.big;
         spacing: 6px;
-        Text { accessible-role: none; text: item.repeat; color: root.soft-ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { accessible-role: none; text: item.repeat; color: root.soft-ink; font-size: 12px * root.big; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
     }
     HorizontalLayout {
         x: root.pad;
-        y: foot.y + 18px;
+        y: foot.y + 18px * root.big;
         width: parent.width - 2 * root.pad;
-        height: 18px;
+        height: 18px * root.big;
         // On or off in words too, not by the colour alone.
-        Text { accessible-role: none; text: item.on ? (item.next != "" ? item.next : @tr("On")) : @tr("Off"); color: root.soft-ink; font-size: 11px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { accessible-role: none; text: item.on ? (item.next != "" ? item.next : @tr("On")) : @tr("Off"); color: root.soft-ink; font-size: 11px * root.big; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
     }
     pen := TileButton {
         x: parent.width - self.width - (root.touch ? 6px : 7px);
@@ -260,14 +262,16 @@ export component TimerTile inherits GlassTile {
     accessible-role: button;
     accessible-label: (card.label != "" ? card.label + " " : "") + card.left;
     accessible-action-default => { root.clicked(false, false); }
-    property <length> pad: root.touch ? 16px : 13px;
+    // How much taller than usual the tile is.
+    property <float> big: Math.clamp(root.height / (root.touch ? 140px : 104px), 1, 1.5);
+    property <length> pad: (root.touch ? 16px : 13px) * root.big;
     HorizontalLayout {
         x: root.pad;
         y: root.pad - 2px;
         width: parent.width - 2 * root.pad;
-        height: 20px;
+        height: 20px * root.big;
         spacing: 5px;
-        Text { accessible-role: none; text: card.label != "" ? card.label : card.total; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { accessible-role: none; text: card.label != "" ? card.label : card.total; color: root.ink; font-size: 14px * root.big; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
         if card.repeat: Icon { y: 2px; width: 16px; height: 16px; d: ClockIcons.repeat; fill: root.soft-ink; }
     }
     FitText {
@@ -275,14 +279,14 @@ export component TimerTile inherits GlassTile {
         y: go.y;
         width: go.x - root.pad - 6px;
         height: go.height;
-        size: 32px;
+        size: 32px * root.big;
         text: card.left;
         ink: root.ink;
     }
     go := TileButton {
         x: parent.width - self.width - root.pad + 4px;
         y: parent.height - self.height - root.pad + 4px;
-        size: root.touch ? 46px : 38px;
+        size: (root.touch ? 46px : 38px) * root.big;
         solid: true;
         icon: card.running ? ClockIcons.pause : card.done ? Icons.replay : ClockIcons.play;
         spoken: card.running ? @tr("Pause") : card.done ? @tr("Start again") : @tr("Start");
@@ -297,21 +301,23 @@ export component SwTile inherits GlassTile {
     accessible-role: button;
     accessible-label: (card.label != "" ? card.label + " " : "") + card.time;
     accessible-action-default => { root.clicked(false, false); }
-    property <length> pad: root.touch ? 16px : 13px;
-    Text { accessible-role: none; x: root.pad; y: root.pad - 2px; width: parent.width - 2 * root.pad; height: 20px; text: card.label != "" ? card.label : @tr("Stopwatch"); color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+    // How much taller than usual the tile is.
+    property <float> big: Math.clamp(root.height / (root.touch ? 130px : 100px), 1, 1.5);
+    property <length> pad: (root.touch ? 16px : 13px) * root.big;
+    Text { accessible-role: none; x: root.pad; y: root.pad - 2px; width: parent.width - 2 * root.pad; height: 20px * root.big; text: card.label != "" ? card.label : @tr("Stopwatch"); color: root.ink; font-size: 14px * root.big; font-weight: 600; vertical-alignment: center; overflow: elide; }
     FitText {
         x: root.pad;
         y: go.y;
         width: go.x - root.pad - 6px;
         height: go.height;
-        size: 26px;
+        size: 26px * root.big;
         text: card.time;
         ink: root.ink;
     }
     go := TileButton {
         x: parent.width - self.width - root.pad + 4px;
         y: parent.height - self.height - root.pad + 4px;
-        size: root.touch ? 46px : 38px;
+        size: (root.touch ? 46px : 38px) * root.big;
         solid: true;
         icon: card.running ? ClockIcons.pause : ClockIcons.play;
         spoken: card.running ? @tr("Stop") : @tr("Start");
@@ -325,10 +331,12 @@ export component WorldCard inherits GlassTile {
     accessible-role: button;
     accessible-label: city.name + " " + city.time + " " + city.offset + (city.day != "" ? ", " + city.day : "");
     accessible-action-default => { root.clicked(false, false); }
-    property <length> pad: root.touch ? 16px : 13px;
-    property <length> dial: root.touch ? 50px : 42px;
-    Text { accessible-role: none; x: root.pad; y: root.pad - 2px; width: parent.width - 2 * root.pad - root.dial; height: 22px; text: city.name; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+    // How much taller than usual the tile is.
+    property <float> big: Math.clamp(root.height / (root.touch ? 148px : 122px), 1, 1.5);
+    property <length> pad: (root.touch ? 16px : 13px) * root.big;
+    property <length> dial: (root.touch ? 50px : 42px) * root.big;
+    Text { accessible-role: none; x: root.pad; y: root.pad - 2px; width: parent.width - 2 * root.pad - root.dial; height: 22px * root.big; text: city.name; color: root.ink; font-size: 14px * root.big; font-weight: 600; vertical-alignment: center; overflow: elide; }
     ClockFace { x: parent.width - self.width - root.pad + 3px; y: root.pad - 3px; width: root.dial; small: true; flat: root.touch; night: city.night; tint: root.tint; hours: city.hours; minutes: city.minutes; show-seconds: false; }
-    FitText { x: root.pad; y: parent.height - root.pad - 18px - self.height; width: parent.width - 2 * root.pad; height: 40px; size: 32px; text: city.time; ink: root.ink; }
-    Text { accessible-role: none; x: root.pad; y: parent.height - root.pad - 18px; width: parent.width - 2 * root.pad; height: 20px; text: city.offset + (city.day != "" ? " · " + city.day : ""); color: root.soft-ink; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    FitText { x: root.pad; y: parent.height - root.pad - 18px * root.big - self.height; width: parent.width - 2 * root.pad; height: 40px * root.big; size: 32px * root.big; text: city.time; ink: root.ink; }
+    Text { accessible-role: none; x: root.pad; y: parent.height - root.pad - 18px * root.big; width: parent.width - 2 * root.pad; height: 20px * root.big; text: city.offset + (city.day != "" ? " · " + city.day : ""); color: root.soft-ink; font-size: 12px * root.big; vertical-alignment: center; overflow: elide; }
 }

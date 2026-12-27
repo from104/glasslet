@@ -348,6 +348,10 @@ export component ClockWindow inherits Window {
     pure function columns(w: length, least: length) -> int {
         return Math.max(2, Math.floor((w + root.gap) / (least + root.gap)));
     }
+    // Tiles and their words grow with a pane wider than 760 px.
+    pure function grown(w: length) -> float {
+        return Math.clamp(w / 760px, 1, 1.5);
+    }
     // The arrow keys moved last, not the pointer: their place shows.
     in-out property <bool> by-keys;
     // The alarm grid's columns, for ↑ and ↓.
@@ -942,9 +946,9 @@ export component ClockWindow inherits Window {
                             al-flick := Flickable {
                                 // Alarms first, side by side; then the other
                                 // apps' reminders, a line each.
-                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <int> cols: root.columns(self.width, (root.mobile ? 164px : 150px) * root.grown(self.width));
                                 property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
-                                property <length> tile-h: root.mobile ? 166px : 138px;
+                                property <length> tile-h: (root.mobile ? 166px : 138px) * root.grown(self.width);
                                 property <int> n: root.alarm-count;
                                 property <int> places: self.n + (root.query == "" ? 1 : 0);
                                 property <length> grid-h: Math.ceil(self.places / self.cols) * (self.tile-h + root.gap);
@@ -1095,9 +1099,9 @@ export component ClockWindow inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
                             tl-flick := Flickable {
-                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <int> cols: root.columns(self.width, (root.mobile ? 164px : 150px) * root.grown(self.width));
                                 property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
-                                property <length> tile-h: root.mobile ? 140px : 104px;
+                                property <length> tile-h: (root.mobile ? 140px : 104px) * root.grown(self.width);
                                 // All but the big one.
                                 property <int> n: root.timers.length - (timer-page.chosen ? 1 : 0);
                                 content-height: Math.ceil(self.n / self.cols) * (self.tile-h + root.gap);
@@ -1215,10 +1219,10 @@ export component ClockWindow inherits Window {
                             }
                             FitText {
                                 x: pad;
-                                y: pad + 24px;
+                                y: pad + 28px;
                                 width: parent.width - 2 * pad;
                                 height: parent.height - self.y - pad + 6px;
-                                size: min(110px, self.height * 0.96);
+                                size: min(110px, self.height * 0.88);
                                 text: sw-page.chosen ? root.sw-big : "0:00.00";
                                 like: self.text.character-count > 8 ? "0:00:00.00" : self.text.character-count > 7 ? "00:00.00" : "0:00.00";
                             }
@@ -1227,9 +1231,9 @@ export component ClockWindow inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
                             sl-flick := Flickable {
-                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <int> cols: root.columns(self.width, (root.mobile ? 164px : 150px) * root.grown(self.width));
                                 property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
-                                property <length> tile-h: root.mobile ? 130px : 100px;
+                                property <length> tile-h: (root.mobile ? 130px : 100px) * root.grown(self.width);
                                 property <int> n: root.sws.length - (sw-page.chosen ? 1 : 0);
                                 property <length> lap-h: root.mobile ? 40px : 32px;
                                 property <length> laps-h: root.laps.length == 0 ? 0px : root.laps.length * self.lap-h + 16px;
@@ -1333,9 +1337,9 @@ export component ClockWindow inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
                             wd-flick := Flickable {
-                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <int> cols: root.columns(self.width, (root.mobile ? 164px : 150px) * root.grown(self.width));
                                 property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
-                                property <length> tile-h: root.mobile ? 148px : 122px;
+                                property <length> tile-h: (root.mobile ? 148px : 122px) * root.grown(self.width);
                                 content-height: Math.ceil((root.world.length + 1) / self.cols) * (self.tile-h + root.gap);
                                 TouchArea {
                                     width: parent.width;
@@ -1506,8 +1510,9 @@ export component ClockWindow inherits Window {
 
             // ------------------------------------------------ the sheet
             Scrim {
-                y: 40px;
-                height: parent.height - 40px;
+                // The title bar stays free to drag and close the window; a phone has none.
+                y: root.mobile ? 0px : 40px;
+                height: parent.height - self.y;
                 dim: #00000040;
                 shown: root.sheet != "";
                 clicked => { root.sheet-done(false); }
@@ -1713,7 +1718,10 @@ export component ClockWindow inherits Window {
                         VerticalLayout {
                             visible: sheet-box.kind == "city" || sheet-box.kind == "memo";
                             vertical-stretch: self.visible ? 1 : 0;
-                            height: self.visible ? self.preferred-height : 0px;
+                            // The room that is left, not the whole list: it scrolls.
+                            min-height: self.visible ? 100px : 0px;
+                            max-height: self.visible ? 10000px : 0px;
+                            preferred-height: self.visible ? 100px : 0px;
                             spacing: 6px;
                             pick-search := SearchField {
                                 text <=> root.sheet-query;

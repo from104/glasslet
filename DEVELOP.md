@@ -179,6 +179,8 @@ grim shot.png
 
 파일 이름은 고정이다(`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …). 업데이트 확인(`glasslet-shell::update`)이 릴리스에서 이 이름을 찾는다. 패키지마다 어떻게 설치됐는지 적은 표시 파일을 남긴다(`/usr/share/glasslet/package`, 실행 파일 옆 `package.txt`). 표시가 없는 사본(zip, 소스 빌드)은 새 릴리스를 알리기만 하고 업데이트하지 않는다.
 
+Windows(MSVC) 실행 파일은 C 런타임을 안에 넣는다(`.cargo/config.toml`의 `crt-static`). `VCRUNTIME140.dll`은 새 Windows에 없으므로 `packaging/build.sh msi`는 이 DLL을 찾는 실행 파일을 거부한다. 설치 시험은 재배포 패키지가 없는 깨끗한 Windows에서 한다.
+
 Linux에서 Windows 빌드: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). 아이콘(`packaging/icons/`, `glasslet.svg`에서 만듦)은 모든 패키지에, 그리고 `build.rs`를 거쳐 `glasslet.exe`에 들어간다. Android APK는 아래 릴리스 절차의 `release-apks.sh`로 만든다(docs/MOBILE-BUILD.md).
 
 ### 릴리스

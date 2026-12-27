@@ -179,6 +179,8 @@ grim shot.png
 
 The file names are fixed (`glasslet-suite_<v>_amd64.deb`, `GlassletSuite-<v>-x86_64.msi` …): the update check (`glasslet-shell::update`) looks for them on the release. Each package leaves a marker saying how it was installed (`/usr/share/glasslet/package`, `package.txt` beside the exes); a copy without one (a zip, a build from source) is only told about a release, never updated.
 
+The Windows (MSVC) programs carry the C runtime (`crt-static` in `.cargo/config.toml`). A new Windows has no `VCRUNTIME140.dll`, so `packaging/build.sh msi` refuses programs that need it. Test an install on a clean Windows without the redistributable.
+
 A Windows build from Linux: `cargo build --release --target x86_64-pc-windows-gnu` (mingw-w64). The icon (`packaging/icons/`, from `glasslet.svg`) goes into every package and, through `build.rs`, into `glasslet.exe`. Android APKs are built by `release-apks.sh` in the release steps below (docs/MOBILE-BUILD.md).
 
 ### Release

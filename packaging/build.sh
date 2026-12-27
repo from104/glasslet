@@ -145,6 +145,11 @@ build_flatpak() {
 
 # On Windows, after `cargo build --release`.
 build_msi() {
+  # A clean Windows has no VC++ runtime (.cargo/config.toml links it in).
+  if grep -alis 'vcruntime140' target/release/glasslet-*.exe; then
+    echo "these programs need VCRUNTIME140.dll: build them with crt-static" >&2
+    return 1
+  fi
   local root="$ROOT"
   # Git Bash paths (/c/…) mean nothing to wix.exe.
   command -v cygpath >/dev/null && root="$(cygpath -w "$ROOT")"

@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - Clock: the list to pick a city or a memo ran out of its window and did not scroll.
+- Windows: no app nor the CLI started on a PC without the Visual C++ runtime (`VCRUNTIME140.dll` missing). The runtime is now inside the programs.
+- Windows: a window opened for the first time could end under the taskbar. All five apps.
 - Clock: a one-time alarm whose date had passed looked on when switched on again but never rang. It now moves to the next day its time comes (today or tomorrow). The same goes for `glasslet-cli clock alarm on`.
 - Android Clock: after an alarm or timer was dismissed, Back left the app from any page.
 

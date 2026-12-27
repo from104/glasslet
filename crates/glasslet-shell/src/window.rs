@@ -394,7 +394,10 @@ pub fn restore_place(
             ))
         })
         .or(pos);
-    let Some((x, y)) = want else { return };
+    let Some((x, y)) = want else {
+        keep_in_work_area(window);
+        return;
+    };
     let (ww, wh) = crate::native::outer_size(window);
     let (ww, wh) = (to_int::<i32>(ww), to_int::<i32>(wh));
     let fits = |m: &crate::native::Monitor| {
@@ -423,6 +426,53 @@ pub fn restore_place(
         )
     };
     move_to(window, x, y);
+}
+
+/// The first window has no saved place. Windows puts it a little lower and
+/// further right each time, whatever its height, so its foot can end under
+/// the taskbar: move it inside the work area, and make it lower when it is
+/// taller than that. Call it once the window shows. Elsewhere the window
+/// manager does this.
+#[cfg(windows)]
+pub fn keep_in_work_area(window: &slint::Window) {
+    let Some((x, y)) = crate::native::outer_position(window) else {
+        return;
+    };
+    let (w, h) = crate::native::outer_size(window);
+    let ((nx, ny), nh) = inside((x, y, w, h), &crate::native::work_areas(window));
+    if nh < h {
+        let k = window.scale_factor();
+        let s = window.size().to_logical(k);
+        window.set_size(slint::LogicalSize::new(
+            s.width,
+            s.height - to_f32(h - nh) / k,
+        ));
+    }
+    move_to(window, nx, ny);
+}
+
+/// The window manager places the first window here.
+#[cfg(not(windows))]
+pub fn keep_in_work_area(_window: &slint::Window) {}
+
+/// Where a window (x, y, width, height) goes to be inside the work area it
+/// is mostly on, and its height there.
+#[cfg(any(windows, test))]
+fn inside((x, y, w, h): (i32, i32, u32, u32), areas: &[(i32, i32, u32, u32)]) -> ((i32, i32), u32) {
+    let (wi, hi) = (to_int::<i32>(w), to_int::<i32>(h));
+    let shared = |a: &&(i32, i32, u32, u32)| {
+        let over = |p: i32, l: i32, q: i32, m: u32| {
+            i64::from(((p + l).min(q + to_int::<i32>(m)) - p.max(q)).max(0))
+        };
+        over(x, wi, a.0, a.2) * over(y, hi, a.1, a.3)
+    };
+    let Some(a) = areas.iter().max_by_key(shared) else {
+        return ((x, y), h);
+    };
+    let nh = h.min(a.3);
+    let right = (a.0 + to_int::<i32>(a.2) - wi).max(a.0);
+    let foot = a.1 + to_int::<i32>(a.3 - nh);
+    ((x.clamp(a.0, right), y.clamp(a.1, foot)), nh)
 }
 
 /// Windows holds the app in its own modal loop while the user drags the
@@ -613,5 +663,23 @@ impl OsModifiers {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inside;
+
+    #[test]
+    fn a_first_window_ends_inside_the_work_area() {
+        let one = [(0, 0, 1280, 752)];
+        // Low: up. Taller than the area: lower. Inside: as it is.
+        assert_eq!(inside((157, 157, 400, 740), &one), ((157, 12), 740));
+        assert_eq!(inside((157, 157, 400, 800), &one), ((157, 0), 752));
+        assert_eq!(inside((10, 5, 400, 600), &one), ((10, 5), 600));
+        // The monitor it is mostly on, left of the first too.
+        let two = [(0, 0, 1280, 752), (-1920, 0, 1920, 1040)];
+        assert_eq!(inside((-500, 600, 400, 740), &two), ((-500, 300), 740));
+        assert_eq!(inside((5, 5, 400, 740), &[]), ((5, 5), 740));
     }
 }

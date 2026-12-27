@@ -147,6 +147,8 @@ pub fn restore_window(ui: &AppWindow, app: &Shared) {
             }
             if let Some(p) = saved_pos {
                 restore_position(&ui, p);
+            } else {
+                glasslet_shell::window::keep_in_work_area(ui.window());
             }
         });
     }

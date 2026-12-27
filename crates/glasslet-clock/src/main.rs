@@ -330,6 +330,8 @@ pub fn show(app: &Shared, tab: Option<i32>) {
                 apply_on_top(ui.window(), on_top);
                 if let Some(p) = pos {
                     crate::platform::window::restore_position(ui.window(), p);
+                } else {
+                    crate::platform::window::keep_in_work_area(ui.window());
                 }
             }
         });

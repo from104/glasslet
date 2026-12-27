@@ -1232,7 +1232,9 @@ fn frame_timers(app: &Shared) -> (Rc<slint::Timer>, slint::Timer) {
     };
     frame.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(16),
+        // 30 a second: a sweep of 0.2 degrees a frame, half a pixel at the
+        // rim, for half the drawing.
+        Duration::from_millis(33),
         frame_tick,
     );
     let frame_gate = slint::Timer::default();

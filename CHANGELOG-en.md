@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock timers: a tile is filled as high as the time left. Lap and Stop, and the timer presets, are large buttons at the foot.
 - Clock's ringing screen is made of tiles. On a phone Dismiss takes all the room left.
 - Clock: the date and the lunar date are off the dial, clear of the hands. The first window on a new PC is 400×740.
+- Clock draws the sweeping hand and a running stopwatch 30 times a second, for less CPU.
 - Clock: larger keypad and weekday buttons. The Android flip and analog widgets have the same tiles.
 
 ### Fixed

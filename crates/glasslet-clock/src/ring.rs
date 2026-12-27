@@ -477,6 +477,10 @@ fn show_ring(app: &Shared) {
                 let _ = ui.show();
             }
             let _ = r.hide();
+            // Without a focused item Back would leave the app from any page.
+            if crate::platform::MOBILE {
+                app.borrow().ui.clone_strong().invoke_focus_keys();
+            }
         }
         return;
     }

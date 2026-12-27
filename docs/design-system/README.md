@@ -41,8 +41,8 @@
 ## 간격과 모서리
 
 - 간격: 6px이 가장 흔하고, 그다음이 8px이다. 2, 4, 10, 12, 16, 20px 단계도 쓴다.
-- 모서리: 단추와 카드는 12px, 입력 칸과 키는 10px, 토스트는 8px, 팝업 유리판은 16px, 말풍선은 6px이다.
-- 그림자는 팝업에만 쓴다(`shadow-popup`, 라이트는 `shadow-popup-light`).
+- 모서리: 단추와 카드는 12px, 입력 칸과 키는 10px, 토스트는 8px, 팝업 유리판은 16px, 말풍선은 6px이다. 타일(GlassTile)은 데스크톱 20px, 터치 26px이다.
+- 그림자는 팝업과 타일, 시계판에만 쓴다(`shadow-popup`, 라이트는 `shadow-popup-light`).
 
 ## 창 크기와 배치
 
@@ -56,7 +56,7 @@
 | 낮음 | 보이는 높이 480 미만 | 머리줄을 줄이고 본문은 스크롤 |
 
 - 두 칸 사이는 세로선 1px(`ink` 15%)이다. 칸 안의 여백은 한 칸일 때와 같다.
-- Clock: 왼쪽에 시계와 세계 시계, 오른쪽에 알람·타이머·스톱워치. 세로로 긴 창에서는 시계가 위로 간다.
+- Clock: 탭이 없다. 첫 화면은 시계 타일과 다음 알람·타이머·스톱워치·세계 시각 타일이고, 타일을 누르면 그 화면으로 간다. 넓은 창에서는 첫 화면이 왼쪽에 남고 고른 화면이 오른쪽에 뜬다. 세로로 긴 창에서는 첫 화면이 위로 간다. 반쯤 접은 자세에서는 시계 타일만 접힘선 위에 있다. 낮고 넓은 칸에서는 시계 타일이 왼쪽, 작은 타일이 오른쪽이다.
 - Memo: 왼쪽 목록은 폭의 38%(260~360px), 오른쪽은 고른 메모. 고른 줄은 틴트로 채운다.
 - 넓은 터치 창의 Calc·Day·Todo는 데스크톱의 넓은 창과 같은 배치다. 창 단추(고정·최소화·닫기)만 없고, 단추는 손가락 크기다. Day는 보기를 고르기 전까지 월 보기로 연다.
 - 넓은 창의 추가·설정 창은 가운데 대화 상자(ModalDialog)로 연다.
@@ -87,7 +87,7 @@
 
 원본은 `glasslet-ui/ui/*.slint`이다. 여기 실린 것은 Slint 컴포넌트를 HTML과 CSS로 옮긴 참고용 견본이다(`components/bundle.css`의 `gl-` 클래스, `Glasslet.<이름>()`이 견본 마크업을 돌려준다). 틴트는 `.gl-tint-<이름>`으로 고른다.
 
-- Surfaces: GlassPanel, TitleBar
+- Surfaces: GlassPanel, GlassTile, TitleBar
 - Actions: WindowButton, HeadButton, BarButton, IconButton, SmallButton
 - Inputs: SearchField, Picker, Swatch, ColourBar, Switch, Chip
 - Overlays: PopupMenu, ConfirmDialog, ModalDialog, TipsDialog, KeyTooltip, ToastStack

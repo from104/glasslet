@@ -64,8 +64,8 @@
  },
  "lastChange": {
   "by": "기현",
-  "at": "2026-12-25T01:15:00Z",
+  "at": "2026-12-27T14:45:00Z",
   "via": "Claude Code",
-  "note": "창 크기와 배치 추가(태블릿·폴더블, Clock·Memo 두 칸)"
+  "note": "GlassTile 추가, Clock 첫 화면을 타일로(탭 없앰), 시계판과 플립 카드 갱신"
  }
 }

@@ -13,7 +13,7 @@ export component FitText inherits Rectangle {
     in property <TextHorizontalAlignment> align: left;
     // The measure: digits of one width, so running figures do not breathe.
     in property <string> like: text;
-    out property <length> fitted: Math.min(root.size, root.width / Math.max(0.01, ruler.preferred-width / 100px));
+    out property <length> fitted: Math.max(1px, Math.min(root.size, root.width / Math.max(0.01, ruler.preferred-width / 100px)));
     preferred-height: root.size * 1.2;
     // Both texts are placed by hand (x, y), so a layout takes no size from
     // them: the place decides, never the text.
@@ -144,10 +144,17 @@ export component GlassTile inherits Rectangle {
         Rectangle {
             // A jump (reset, a minute more) glides; the steady fall of a
             // running timer is small steps, and needs no animation.
-            property <float> level: Math.clamp(root.fill, 0, 1);
+            property <float> want: Math.clamp(root.fill, 0, 1);
+            property <float> level;
+            property <bool> jump;
+            init => { self.level = self.want; }
+            changed want => {
+                self.jump = Math.abs(self.want - self.level) > 0.02;
+                self.level = self.want;
+            }
             y: parent.height - self.height;
             height: parent.height * self.level;
-            animate level { duration: Motion.move; easing: Ease.out; }
+            animate level { duration: self.jump ? Motion.move : 0ms; easing: Ease.out; }
             background: @linear-gradient(180deg, root.fill-ink.transparentize(Look.light ? 0.5 : 0.6) 0%, root.fill-ink.transparentize(Look.light ? 0.62 : 0.76) 100%);
             Rectangle { y: 0; height: 1px; background: root.fill-ink.transparentize(0.35); }
         }

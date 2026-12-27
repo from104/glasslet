@@ -138,7 +138,7 @@ export component AlarmTile inherits GlassTile {
     }
     HorizontalLayout {
         x: root.pad;
-        y: foot.y - self.height + 2px;
+        y: foot.y - self.height + (root.touch ? -3px : 2px);
         width: parent.width - 2 * root.pad;
         height: Math.min(54px, parent.height - 2 * root.pad - 56px);
         spacing: 5px;
@@ -217,13 +217,25 @@ export component OtherLine inherits Rectangle {
     border-color: Look.fg.with-alpha(root.current ? 0.8 : 0.08);
     animate border-color { duration: Motion.hover; }
     ot := TouchArea {
-        double-clicked => { root.open(); }
+        property <bool> held;
+        clicked => { if (!self.held) { root.open(); } }
         pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.held = false; }
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
     }
+    // A finger has no right button: a long press.
+    Timer {
+        interval: 550ms;
+        running: ot.pressed && !ot.held;
+        triggered => {
+            ot.held = true;
+            root.menu(ot.absolute-position.x + ot.mouse-x, ot.absolute-position.y + ot.mouse-y);
+        }
+    }
+    KeyFocus { radius: 16px; press => { root.open(); } }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;

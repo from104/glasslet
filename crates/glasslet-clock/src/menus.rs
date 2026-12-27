@@ -576,12 +576,18 @@ pub fn show_page(app: &Shared, page: &str) {
 fn alarm_place(k: &str, cur: i32, cols: i32, alarms: i32, rows: i32) -> i32 {
     let first_line = alarms + 1;
     if cur < 0 {
-        return if alarms > 0 { 0 } else { first_line };
+        return match k {
+            "last" => rows - 1,
+            _ if alarms > 0 => 0,
+            _ => first_line,
+        };
     }
-    if cur > alarms {
+    // On a line, or left on the heading when the last alarm went.
+    if cur >= alarms {
         return match k {
             "down" | "right" => (cur + 1).min(rows - 1),
             "first" if alarms > 0 => 0,
+            "first" => first_line,
             "last" => rows - 1,
             _ if cur > first_line => cur - 1,
             _ if alarms > 0 => alarms - 1,
@@ -767,10 +773,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
     }
     // The page the keys act on; in two panes the first screen is always in
     // sight, so the arrows go round the other four.
-    let (tab, two) = {
+    let (tab, two, folded) = {
         let a = app.borrow();
-        (a.ui.get_pane_tab(), a.ui.get_two())
+        (a.ui.get_pane_tab(), a.ui.get_two(), a.ui.get_folded())
     };
+    // With alarms on show, ← and → go from tile to tile.
+    let away = tab != 1 || app.borrow().row_ids.is_empty();
     match k {
         "look" => {
             let m = crate::platform::look::next(crate::platform::look::current().0);
@@ -786,12 +794,12 @@ pub fn key(app: &Shared, k: &str) -> bool {
         "sync" => app.borrow_mut().settings_sync.soon(),
         "undo" => return view::undo(app),
         "1" | "2" | "3" | "4" | "5" => view::set_tab(app, k.parse::<i32>().unwrap_or(1) - 1),
-        "left" if tab != 1 && two => view::set_tab(app, (tab + 2) % 4 + 1),
-        "right" if tab != 1 && two => view::set_tab(app, tab % 4 + 1),
-        "left" if tab != 1 => view::set_tab(app, (tab + 4) % 5),
-        "right" if tab != 1 => view::set_tab(app, (tab + 1) % 5),
+        "left" if away && two => view::set_tab(app, (tab + 2) % 4 + 1),
+        "right" if away && two => view::set_tab(app, tab % 4 + 1),
+        "left" if away => view::set_tab(app, (tab + 4) % 5),
+        "right" if away => view::set_tab(app, (tab + 1) % 5),
         "add" | "n" => header(app, "add"),
-        "f" if tab == 0 || two => {
+        "f" if tab == 0 || two || folded => {
             setting(app, "face");
             let f = app.borrow().settings.face.clone();
             app.borrow_mut().toast(t(face_word(&f)), 0, "");
@@ -1507,7 +1515,10 @@ mod tests {
         assert_eq!(go("right", 4, 2, 5, 8), 4);
         assert_eq!(go("last", 0, 2, 5, 8), 7);
         assert_eq!(go("last", 0, 2, 5, 5), 4);
+        assert_eq!(go("last", -1, 2, 5, 8), 7);
         assert_eq!(go("down", -1, 2, 0, 3), 1); // only lines
         assert_eq!(go("up", 1, 2, 0, 3), 1);
+        assert_eq!(go("first", 2, 2, 0, 3), 1);
+        assert_eq!(go("right", 0, 2, 0, 3), 1); // off the heading
     }
 }

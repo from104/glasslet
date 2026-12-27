@@ -153,6 +153,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Digital faces for the main window: segment digits and flip cards, chosen in settings, the face menu, the F key or `glasslet-cli clock face`
 - [x] Digital faces for the widgets (the Android widget is a digital clock)
 - [x] Flip clock redesign (2026-12-25): one digital face, the flip clock; the rounded rectangle behind the dial removed; Android digital (flip) and analog widgets; alarms on a locked screen completed
+- [x] Full redesign (2026-12-28): every screen as glass tiles, four tiles on the first screen in place of the tabs, a world clock page, the Android widget "Alarm and timer" (`docs/CLOCK-DESIGN.md` §3)
 
 ## Memo and board locks (기현님, 2026-12-10)
 - [x] Memo lock, stage 1: one app password and a recovery key, locked memos hidden from the list's previews and search, auto-lock, `glasslet-cli memo lock|unlock` (`docs/MEMO-LOCK-DESIGN-en.md`)

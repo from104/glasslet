@@ -36,8 +36,21 @@ export component Hero inherits Rectangle {
     in property <length> gap: 8px;
     callback menu(length, length);
 
+    // The words beside the time, for a screen reader.
+    property <string> words-said: root.compact ? "" : root.weekday + " " + root.date + " " + root.lunar + " " + root.today-line;
     property <bool> dated: root.weekday != "" || root.lunar != "";
     property <length> pad: root.compact ? 6px : 14px;
+
+    // Under the dial: its alarm marks tell their label to a pointer over them.
+    ta := TouchArea {
+        property <bool> held;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.held = false; }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- hands
     hands := Rectangle {
@@ -98,17 +111,18 @@ export component Hero inherits Rectangle {
         visible: self.opacity > 0.01;
         accessible-role: image;
         accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
+        accessible-description: root.words-said;
         property <length> round: root.compact ? 12px : root.touch ? 26px : 20px;
         // A low, wide place: hours, minutes, and the third column.
         property <bool> flat-row: root.width > root.height * 1.5;
         property <bool> tail: !root.compact || self.flat-row;
         property <length> half-w: self.flat-row ? (root.width - 2 * root.gap) * 0.36 : (root.width - root.gap) / 2;
         property <length> tall: self.flat-row || !self.tail ? Math.min(root.height, self.half-w * 1.4) : Math.min((root.height - root.gap) * 0.62, self.half-w * 1.36);
-        property <length> low: self.flat-row ? (self.tall - root.gap) / 2 : self.tail ? Math.min(root.height - root.gap - self.tall, 150px) : 0px;
+        property <length> low: self.flat-row ? (self.tall - root.gap) / 2 : self.tail ? Math.max(0px, Math.min(root.height - root.gap - self.tall, 150px)) : 0px;
         property <length> top: Math.max(0px, (root.height - self.tall - (self.flat-row || !self.tail ? 0px : self.low + root.gap)) / 2);
         property <length> third: self.flat-row ? root.width - 2 * self.half-w - 2 * root.gap : root.width;
         property <bool> plain: root.compact || !root.dated;
-        property <length> sec-w: self.flat-row || self.plain ? self.third : Math.min(self.low * 1.05, self.third * 0.42);
+        property <length> sec-w: !root.show-seconds && !self.plain && !self.flat-row ? -root.gap : self.flat-row || self.plain ? self.third : Math.min(self.low * 1.05, self.third * 0.42);
         FlipCard { x: 0; y: cards.top; size: cards.tall; wide: cards.half-w; round: cards.round; text: root.hh; corner: root.ampm; tint: root.tint; }
         FlipCard { x: cards.half-w + root.gap; y: cards.top; size: cards.tall; wide: cards.half-w; round: cards.round; text: root.mm; tint: root.tint; }
         if cards.tail && !cards.plain: GlassTile {
@@ -140,15 +154,6 @@ export component Hero inherits Rectangle {
             ink: Look.ink(root.tint.accent);
             tint: root.tint;
             turn-time: 300ms;
-        }
-    }
-    ta := TouchArea {
-        property <bool> held;
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { self.held = false; }
-            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
         }
     }
     Timer {
@@ -192,7 +197,7 @@ export component HomeTile inherits GlassTile {
     }
     if root.value != "": HorizontalLayout {
         x: root.pad + (root.thin ? 28px : 1px);
-        y: root.thin ? (parent.height - self.height) / 2 : parent.height - self.height - root.pad + 3px - (root.three ? 18px : 0px);
+        y: root.thin ? (parent.height - self.height) / 2 : parent.height - self.height - root.pad + 3px - (root.three ? (root.height >= 128px ? 23px : 18px) : 0px);
         width: parent.width - root.pad - self.x;
         height: root.thin ? 32px : Math.min(46px, parent.height - 2 * root.pad - 14px - (root.three ? 18px : 0px));
         spacing: 5px;
@@ -231,7 +236,7 @@ export component WorldTile inherits GlassTile {
     in property <string> empty;
     accessible-role: button;
     accessible-label: root.caption + (root.world.length == 0 ? ", " + root.empty : "");
-    accessible-description: root.world.length == 0 ? "" : root.world[0].name + " " + root.world[0].time + (root.world.length > 1 ? ", " + root.world[1].name + " " + root.world[1].time : "") + (root.world.length > 2 ? ", " + root.world[2].name + " " + root.world[2].time : "");
+    accessible-description: root.world.length == 0 ? "" : root.world[0].name + " " + root.world[0].time + (root.world.length > 1 ? ", " + root.world[1].name + " " + root.world[1].time : "") + (root.world.length > 2 ? ", " + root.world[2].name + " " + root.world[2].time : "") + (root.rows > 3 ? ", " + root.world[3].name + " " + root.world[3].time : "") + (root.rows > 4 ? ", " + root.world[4].name + " " + root.world[4].time : "");
     accessible-action-default => { root.clicked(false, false); }
     property <length> pad: root.height < 90px ? 9px : 14px;
     property <int> fits: Math.clamp(Math.floor((root.height - root.pad * 1.4) / 26px), 1, 5);

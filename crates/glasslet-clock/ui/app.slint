@@ -147,8 +147,12 @@ export component RingWindow inherits Window {
                 property <bool> extra: self.has && (self.first.can-open || self.first.can-done);
                 property <length> act-x: self.low ? (self.width + self.gap) / 2 : 0px;
                 property <length> act-w: self.width - self.act-x;
-                property <length> more-h: root.items.length < 2 ? 0px : 34px + (root.expanded ? min(4, root.items.length - 1) * (root.mobile ? 52px : 40px) : 0px);
-                property <length> top-h: self.low ? self.height : root.mobile ? max(170px, self.height * 0.44) : 168px;
+                // The list of the rest never takes the buttons' room: it
+                // scrolls in what is left.
+                property <length> act-least: !root.mobile ? 60px : self.extra ? 190px : 130px;
+                property <length> list-h: min(4, root.items.length - 1) * (root.mobile ? 52px : 40px);
+                property <length> more-h: root.items.length < 2 ? 0px : 34px + (root.expanded ? min(self.list-h, max(0px, self.height - self.more-y - 34px - self.gap - self.act-least)) : 0px);
+                property <length> top-h: self.low ? self.height : root.mobile ? max(170px, self.height * (root.expanded ? 0.32 : 0.44)) : 168px;
                 property <length> more-y: self.low ? 0px : self.top-h + self.gap;
                 property <length> act-y: self.more-y + (self.more-h > 0px ? self.more-h + self.gap : 0px);
                 property <length> act-h: max(60px, self.height - self.act-y);
@@ -188,9 +192,12 @@ export component RingWindow inherits Window {
                             max-lines: root.mobile ? 3 : 1;
                             overflow: elide;
                         }
-                        Rectangle { vertical-stretch: 1; }
+                        Rectangle { vertical-stretch: 100; }
                         FitText {
-                            height: root.mobile ? clamp(body.top-h * 0.42, 60px, 150px) : 74px;
+                            vertical-stretch: 1;
+                            preferred-height: root.mobile ? clamp(body.top-h * 0.42, 60px, 150px) : 74px;
+                            min-height: 40px;
+                            max-height: root.mobile ? 150px : 74px;
                             size: self.height * 0.92;
                             text: body.has ? body.first.when : "";
                         }
@@ -214,11 +221,12 @@ export component RingWindow inherits Window {
                         SheetButton { height: 34px; text: @tr("Dismiss all"); accent: root.tint.accent; clicked => { root.act("dismiss-all", ""); } }
                     }
                 }
-                if root.expanded: Rectangle {
+                if root.expanded: Flickable {
                     x: body.act-x;
                     y: body.more-y + 38px;
                     width: body.act-w;
-                    height: body.more-h - 34px;
+                    height: body.more-h - 38px;
+                    content-height: body.list-h;
                     // The folded alarms fade in as the list opens.
                     for it[i] in root.items: Rectangle {
                         property <bool> shown; init => { self.shown = true; }
@@ -1119,7 +1127,7 @@ export component ClockWindow inherits Window {
                             }
                             ScrollHint { x: tl-flick.width - 4px; view-height: tl-flick.height; content-height: tl-flick.content-height; content-y: tl-flick.content-y; }
                             if root.timers.length == 0: AddTile {
-                                width: min(parent.width, 340px);
+                                width: min(parent.width, 420px);
                                 height: min(parent.height, 220px);
                                 x: 0px;
                                 y: 0px;
@@ -1131,7 +1139,7 @@ export component ClockWindow inherits Window {
                         }
                         // Presets: one press starts a timer; right button edits.
                         if root.presets.length > 0: pf := Flickable {
-                            property <length> least: root.mobile ? 78px : 66px;
+                            property <length> least: root.mobile ? 68px : 66px;
                             property <length> tile-w: max(self.least, (self.width - (root.presets.length - 1) * root.gap) / root.presets.length);
                             height: root.mobile ? 74px : 54px;
                             content-width: root.presets.length * (self.tile-w + root.gap) - root.gap;
@@ -1221,7 +1229,7 @@ export component ClockWindow inherits Window {
                                 property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
                                 property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
                                 property <length> tile-h: root.mobile ? 130px : 100px;
-                                property <int> n: max(0, root.sws.length - 1);
+                                property <int> n: root.sws.length - (sw-page.chosen ? 1 : 0);
                                 property <length> lap-h: root.mobile ? 40px : 32px;
                                 property <length> laps-h: root.laps.length == 0 ? 0px : root.laps.length * self.lap-h + 16px;
                                 property <length> after: self.laps-h + (root.laps.length == 0 ? 0px : root.gap);
@@ -1265,7 +1273,7 @@ export component ClockWindow inherits Window {
                                     }
                                 }
                                 for c[i] in root.sws: SwTile {
-                                    property <int> at: i > root.sw-sel ? i - 1 : i;
+                                    property <int> at: i > root.sw-sel && sw-page.chosen ? i - 1 : i;
                                     visible: i != root.sw-sel;
                                     x: Math.mod(self.at, sl-flick.cols) * (sl-flick.tile-w + root.gap);
                                     y: sl-flick.after + Math.floor(self.at / sl-flick.cols) * (sl-flick.tile-h + root.gap);

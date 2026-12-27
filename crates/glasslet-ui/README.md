@@ -10,7 +10,8 @@ The glass UI every [Glasslet Suite](../../README-en.md) app shares, as Slint fil
 | `ui/logo.slint` | Slint's "Made with Slint" logo drawn as paths (the attribution Slint's royalty-free license asks for; the logo is CC-BY-ND-4.0, © SixtyFPS GmbH; `MadeWithSlint` in pages.slint shows it) |
 | `ui/icons.slint` | Material icon paths |
 | `ui/glass.slint` | ColourBar, SearchField |
-| `ui/time.slint` | ClockFace, Ring, TimeKeypad, Chip, Switch |
+| `ui/time.slint` | ClockFace, FlipCard, Ring, TimeKeypad, Chip, Switch |
+| `ui/tile.slint` | GlassTile, FitText, Dashes |
 
 An app lists this crate under `[build-dependencies]` and maps the library name in its `build.rs`:
 

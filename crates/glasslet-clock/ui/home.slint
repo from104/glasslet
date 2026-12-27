@@ -97,7 +97,7 @@ export component Hero inherits Rectangle {
             if root.dated && !hands.beside: HorizontalLayout {
                 height: 22px;
                 alignment: center;
-                if root.weekday != "": Text { text: root.date + " " + root.weekday + (root.lunar != "" ? ", " : ""); color: Look.fg; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                if root.weekday != "": Text { text: @tr("{0}, {1}", root.weekday, root.date) + (root.lunar != "" ? ", " : ""); color: Look.fg; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 if root.lunar != "": Text { text: root.lunar; color: Look.soft(0.7); font-size: 14px; vertical-alignment: center; }
             }
             if root.today-line != "": Text { height: 19px; text: root.today-line; color: Look.soft(0.66); font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }

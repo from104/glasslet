@@ -459,7 +459,9 @@ fn phone_alarms(app: &Shared, now: i64) {
                 } else {
                     tm.label.clone()
                 };
-                list.push((now + (end - steady), title));
+                // Marked, so the home screen widget tells timers from alarms
+                // (Alarms.java takes the mark off).
+                list.push((now + (end - steady), format!("\u{1e}{title}")));
             }
         }
         for s in &a.state.snoozes {
@@ -901,6 +903,7 @@ fn inbox(app: &Shared) {
                     "alarm" | "alarms" => Some(1),
                     "timer" | "timers" => Some(2),
                     "sw" | "stopwatch" => Some(3),
+                    "world" => Some(4),
                     _ => None,
                 };
                 show(app, tab);
@@ -995,7 +998,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch] [--timer 25m [--label L]] [--remind-memo PATH]\n\nMore: glasslet-cli clock --help"
+            "glasslet-clock [--background] [--tab clock|alarms|timers|stopwatch|world] [--timer 25m [--label L]] [--remind-memo PATH]\n\nMore: glasslet-cli clock --help"
         );
         return Ok(());
     }

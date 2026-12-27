@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two tiles: the next alarm, the next timer. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:baselineAligned="false"
+    android:orientation="horizontal"
+    android:padding="2dp">
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_glass"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
+        <TextView
+            android:id="@+id/alarm_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/ic_alarm"
+            android:drawablePadding="6dp"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:text="@string/alarm"
+            android:textColor="@color/ink_soft"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/alarm_time"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="14dp"
+            android:autoSizeMaxTextSize="44dp"
+            android:autoSizeStepGranularity="1dp"
+            android:gravity="bottom"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/none"
+            android:textColor="@color/ink" />
+        <TextView
+            android:id="@+id/alarm_day"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/ink_soft"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
+    <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/widget_glass"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
+        <TextView
+            android:id="@+id/timer_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/ic_timer"
+            android:drawablePadding="6dp"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:text="@string/timer"
+            android:textColor="@color/ink_soft"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+        <Chronometer
+            android:id="@+id/timer_time"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="14dp"
+            android:autoSizeMaxTextSize="44dp"
+            android:autoSizeStepGranularity="1dp"
+            android:gravity="bottom"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:countDown="true"
+            android:textColor="@color/hub"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/timer_none"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="14dp"
+            android:autoSizeMaxTextSize="44dp"
+            android:autoSizeStepGranularity="1dp"
+            android:gravity="bottom"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="@string/none"
+            android:textColor="@color/ink" />
+    </LinearLayout>
+</LinearLayout>

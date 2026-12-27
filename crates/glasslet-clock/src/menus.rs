@@ -162,6 +162,25 @@ fn face_menu(s: &Settings) -> Vec<MenuEntry> {
     ]
 }
 
+/// What the first screen's + makes.
+fn add_menu() -> Vec<MenuEntry> {
+    vec![
+        entry("add", "New alarm", ""),
+        entry("timer", "New timer", ""),
+        entry("sw", "New stopwatch", ""),
+        entry("city", "Add a world clock", ""),
+    ]
+}
+
+/// A tile of the first screen: what its page's + makes.
+fn home_menu(id: &str) -> Vec<MenuEntry> {
+    add_menu()
+        .into_iter()
+        .zip(["1", "2", "3", "4"])
+        .filter_map(|(e, tab)| (tab == id).then_some(e))
+        .collect()
+}
+
 /// The empty part of a list.
 fn list_menu(tab: i32) -> Vec<MenuEntry> {
     match tab {
@@ -172,6 +191,7 @@ fn list_menu(tab: i32) -> Vec<MenuEntry> {
         ],
         2 => vec![entry("new", "New timer", "N")],
         3 => vec![entry("new", "New stopwatch", "N")],
+        0 => add_menu(),
         _ => vec![entry("new", "Add a world clock", "N")],
     }
 }
@@ -220,6 +240,7 @@ fn item_menu(app: &Shared, kind: &str, id: &str, x: f32, y: f32) {
             danger("purge", "Delete for good", ""),
         ],
         "face" => face_menu(&app.borrow().settings),
+        "home" => home_menu(id),
         _ => list_menu(app.borrow().ui.get_pane_tab()),
     };
     popup(app, kind, id, items, x, y);
@@ -275,6 +296,7 @@ fn popup_chose(app: &Shared, what: &str) {
             }
         }
         "trash" => trash_act(app, what, &id),
+        "home" => menu_pick(app, what),
         "face" => match what {
             "city" => sheet::open_city(app),
             "settings" => show_page(app, "settings"),
@@ -342,7 +364,16 @@ pub fn header(app: &Shared, what: &str) {
                 1 => sheet::open_alarm(app, None),
                 2 => sheet::open_timer(app, None),
                 3 => view::new_stopwatch(app, "", false),
-                _ => sheet::open_city(app),
+                4 => sheet::open_city(app),
+                _ => {
+                    // Under the button, at the right of the title row.
+                    let w = {
+                        let a = app.borrow();
+                        let w = a.ui.window();
+                        w.size().to_logical(w.scale_factor()).width
+                    };
+                    popup(app, "home", "", add_menu(), w - 40.0, 44.0);
+                }
             }
         }
         "pin" => {
@@ -378,7 +409,7 @@ fn menu_pick(app: &Shared, id: &str) {
             view::new_stopwatch(app, "", false);
         }
         "city" => {
-            view::set_tab(app, 0);
+            view::set_tab(app, 4);
             sheet::open_city(app);
         }
         "trash" | "settings" | "help" | "about" => show_page(app, id),
@@ -539,35 +570,52 @@ pub fn show_page(app: &Shared, page: &str) {
 
 // ---------------------------------------------------------------- keys
 
-/// ↑, ↓, Home and End in the alarm list, over the headings.
+/// The arrows, Home and End on the alarms: tiles side by side in `cols`
+/// columns, the first `alarms` of `rows`; then a heading and a line for each
+/// reminder of another app. The new place, from `cur` (-1: none yet).
+fn alarm_place(k: &str, cur: i32, cols: i32, alarms: i32, rows: i32) -> i32 {
+    let first_line = alarms + 1;
+    if cur < 0 {
+        return if alarms > 0 { 0 } else { first_line };
+    }
+    if cur > alarms {
+        return match k {
+            "down" | "right" => (cur + 1).min(rows - 1),
+            "first" if alarms > 0 => 0,
+            "last" => rows - 1,
+            _ if cur > first_line => cur - 1,
+            _ if alarms > 0 => alarms - 1,
+            _ => cur,
+        };
+    }
+    match k {
+        "first" => 0,
+        "last" => (rows - 1).max(alarms - 1),
+        "left" => (cur - 1).max(0),
+        "right" => (cur + 1).min(alarms - 1),
+        "up" => {
+            if cur >= cols {
+                cur - cols
+            } else {
+                cur
+            }
+        }
+        // Down: the row under it, a shorter last row's end, then the lines.
+        _ if cur + cols < alarms => cur + cols,
+        _ if cur / cols < (alarms - 1) / cols => alarms - 1,
+        _ if rows > first_line => first_line,
+        _ => cur,
+    }
+}
+
 fn alarm_step(app: &Shared, k: &str) -> bool {
-    let (cur, n) = {
-        let a = app.borrow();
-        (a.ui.get_current(), to_int::<i32>(a.row_ids.len()))
-    };
-    if n == 0 {
+    let a = app.borrow();
+    let rows = to_int::<i32>(a.row_ids.len());
+    if rows == 0 {
         return false;
     }
-    let usable = |i: i32| {
-        app.borrow()
-            .row_ids
-            .get(to_index(i))
-            .is_some_and(|id| !id.is_empty())
-    };
-    let mut i = match k {
-        "first" => 0,
-        "last" => n - 1,
-        "down" => (cur + 1).min(n - 1),
-        _ => (cur - 1).max(0),
-    };
-    let dir = if k == "up" || k == "last" { -1 } else { 1 };
-    while i >= 0 && i < n && !usable(i) {
-        i += dir;
-    }
-    if i < 0 || i >= n {
-        return true;
-    }
-    app.borrow().ui.set_current(i);
+    let (cur, cols) = (a.ui.get_current(), a.ui.get_alarm_cols().max(1));
+    a.ui.set_current(alarm_place(k, cur, cols, a.ui.get_alarm_count(), rows));
     true
 }
 
@@ -644,7 +692,7 @@ fn alarm_key(app: &Shared, k: &str) -> bool {
             }
             view::refresh_alarms(app);
         }
-        "down" | "up" | "first" | "last" => return alarm_step(app, k),
+        "left" | "right" | "down" | "up" | "first" | "last" => return alarm_step(app, k),
         "open" | "e" => {
             let id = current_row(&app.borrow());
             if id.starts_with("other:") {
@@ -717,8 +765,8 @@ pub fn key(app: &Shared, k: &str) -> bool {
     if std::env::var_os("GLASSLET_DEBUG_KEYS").is_some() {
         eprintln!("key: {k:?}");
     }
-    // The pane the keys act on; in two panes the clock is always in sight, so
-    // the arrows go round the other three.
+    // The page the keys act on; in two panes the first screen is always in
+    // sight, so the arrows go round the other four.
     let (tab, two) = {
         let a = app.borrow();
         (a.ui.get_pane_tab(), a.ui.get_two())
@@ -737,11 +785,11 @@ pub fn key(app: &Shared, k: &str) -> bool {
         // F5: the settings sync now (a no-op while it is off).
         "sync" => app.borrow_mut().settings_sync.soon(),
         "undo" => return view::undo(app),
-        "1" | "2" | "3" | "4" => view::set_tab(app, k.parse::<i32>().unwrap_or(1) - 1),
-        "tab-prev" if two => view::set_tab(app, (tab + 1) % 3 + 1),
-        "tab-next" if two => view::set_tab(app, tab % 3 + 1),
-        "tab-prev" => view::set_tab(app, (tab + 3) % 4),
-        "tab-next" => view::set_tab(app, (tab + 1) % 4),
+        "1" | "2" | "3" | "4" | "5" => view::set_tab(app, k.parse::<i32>().unwrap_or(1) - 1),
+        "left" if tab != 1 && two => view::set_tab(app, (tab + 2) % 4 + 1),
+        "right" if tab != 1 && two => view::set_tab(app, tab % 4 + 1),
+        "left" if tab != 1 => view::set_tab(app, (tab + 4) % 5),
+        "right" if tab != 1 => view::set_tab(app, (tab + 1) % 5),
         "add" | "n" => header(app, "add"),
         "f" if tab == 0 || two => {
             setting(app, "face");
@@ -1163,9 +1211,10 @@ pub fn help_text() -> String {
     [
         t("Glasslet Clock"),
         "",
-        t("Tabs: 1 Clock · 2 Alarms · 3 Timers · 4 Stopwatch, or ← →."),
+        t("1 the first screen · 2 Alarms · 3 Timers · 4 Stopwatch · 5 World clocks, or ← →. Esc: back to the first screen."),
+        t("On the alarms the arrow keys go from tile to tile."),
         t("+, N or Ctrl+N: add (a world clock, an alarm, a timer, a stopwatch)."),
-        t("F on the clock: hands or the flip clock."),
+        t("F on the first screen: hands or the flip clock."),
         t("Space: switch the chosen alarm on or off; start or pause the chosen timer or stopwatch."),
         t("L: lap · R: reset · E: edit · Enter: open · Delete: delete (to the trash)."),
         t("/ or Ctrl+F: search alarms · Ctrl+A: select all · Esc: close or clear."),
@@ -1323,10 +1372,8 @@ pub fn wire(app: &Shared) {
         &app,
         Some(&id)
     ));
-    on!(ui, up, on_alarm_toggle, |app, id| view::set_alarms_on(
-        &app,
-        &[id.to_string()],
-        None
+    on!(ui, up, on_alarm_toggle, |app, id| view::alarm_toggle(
+        &app, &id
     ));
     on!(ui, up, on_other_open, |app, id| open_other(&app, &id));
     on!(ui, up, on_timer_act, |app, id, a| view::timer_act(
@@ -1442,4 +1489,25 @@ fn wire_window(app: &Shared, ui: &ClockWindow) {
             slint::CloseRequestResponse::KeepWindowShown
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alarm_place as go;
+
+    #[test]
+    fn arrows_on_the_alarm_tiles() {
+        // Five tiles in two columns, a heading, two lines: rows 0-4, 5, 6-7.
+        assert_eq!(go("down", -1, 2, 5, 8), 0);
+        assert_eq!(go("down", 1, 2, 5, 8), 3);
+        assert_eq!(go("down", 3, 2, 5, 8), 4); // no tile under it: the last
+        assert_eq!(go("down", 4, 2, 5, 8), 6); // over the heading
+        assert_eq!(go("up", 6, 2, 5, 8), 4);
+        assert_eq!(go("up", 1, 2, 5, 8), 1);
+        assert_eq!(go("right", 4, 2, 5, 8), 4);
+        assert_eq!(go("last", 0, 2, 5, 8), 7);
+        assert_eq!(go("last", 0, 2, 5, 5), 4);
+        assert_eq!(go("down", -1, 2, 0, 3), 1); // only lines
+        assert_eq!(go("up", 1, 2, 0, 3), 1);
+    }
 }

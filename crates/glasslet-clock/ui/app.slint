@@ -1,53 +1,31 @@
 // Glasslet Clock: a glass analog clock with alarms, timers and stopwatches
-// (docs/CLOCK-DESIGN.md). One main window with four tabs, a ringing window,
-// and a tray icon.
+// (docs/CLOCK-DESIGN.md). One main window: the clock and four tiles, each of
+// which opens its page; a ringing window; a tray icon.
 
 import { Look, Icons, Tint, Tints, UiTxt, Motion, Layout, Posture, ScrollHint, GlassPanel, MoveHandle, WindowButton, PopupMenu, MenuEntry, WindowMenu, WindowMenuItem, ToastStack, Toast, ConfirmDialog, KeyTooltip, KeyFocus, Ease, Scrim, Appear , ResizeEdges, PhoneButton, PhoneTitle} from "@glasslet-ui/shell.slint";
 import { Icon, IconButton, SettingsPage, SettingRow, DocPage, DocRow } from "@glasslet-ui/pages.slint";
 import { SearchField, ColourBar } from "@glasslet-ui/glass.slint";
 import { TipsDialog } from "@glasslet-ui/tips.slint";
-import { ClockFace, FlipClock, FlipFace, DialMark, Ring, Chip, Switch, TimeKeypad } from "@glasslet-ui/time.slint";
-import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmLine, OtherLine, RoundButton, TimerLine, SwLine, ClockTab } from "parts.slint";
+import { DialMark, Chip, TimeKeypad } from "@glasslet-ui/time.slint";
+import { GlassTile, FitText } from "@glasslet-ui/tile.slint";
+import { ClockIcons, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow, AlarmTile, OtherLine, TimerTile, SwTile, WorldCard, AddTile, WordTile, TileButton } from "parts.slint";
+import { Hero, HomeTile, WorldTile } from "home.slint";
 
 export { Look, Posture, UiTxt, Tints, Tint, Toast, MenuEntry, SettingRow, DialMark, AlarmRow, TimerCard, SwCard, LapRow, WorldClock, PickRow }
 
-component RingButton inherits Rectangle {
+// "No alarm matches": it fades in.
+component NoneText inherits Appear {
     in property <string> text;
-    // A phone: larger words for a finger.
-    in property <bool> big;
-    in property <bool> strong;
-    in property <color> accent;
-    callback clicked;
-    accessible-role: button;
-    accessible-label: text;
-    accessible-action-default => { root.clicked(); }
-    horizontal-stretch: 1;
-    border-radius: 12px;
-    background: strong ? accent.with-alpha(rb.has-hover ? 0.85 : 0.7) : rb.has-hover ? Look.fg.with-alpha(0.2) : Look.fg.with-alpha(0.11);
-    animate background { duration: Motion.hover; }
-    border-width: 1px;
-    border-color: strong ? accent : Look.fg.with-alpha(0.2);
-    animate border-color { duration: Motion.hover; }
-    Text { accessible-role: none; text: root.text; color: Look.fg; font-size: root.big ? 18px : 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
-    rb := TouchArea { clicked => { root.clicked(); } }
+    Text { y: 24px; width: parent.width; text: root.text; color: Look.soft(0.565); font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
 }
 
-// "No alarms yet" with one faint + in the middle.
-// It fades in as the last one goes.
-component EmptyAdd inherits Appear {
-    in property <string> text;
-    in property <bool> show-button: true;
-    in property <color> accent;
-    callback clicked;
-    VerticalLayout {
-        alignment: center;
-        spacing: 10px;
-        if root.show-button: HorizontalLayout {
-            alignment: center;
-            RoundButton { size: 52px; icon: Icons.add; spoken: root.text; accent: root.accent; clicked => { root.clicked(); } }
-        }
-        Text { text: root.text; color: Look.soft(0.565); font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
-    }
+// Two panes: the page's name over it.
+component PaneTitle inherits Text {
+    height: 26px;
+    color: Look.fg;
+    font-size: 15px;
+    font-weight: 600;
+    vertical-alignment: center;
 }
 
 component SheetButton inherits Rectangle {
@@ -59,16 +37,16 @@ component SheetButton inherits Rectangle {
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
-    min-width: sbt.preferred-width + 22px;
-    height: 30px;
-    border-radius: 10px;
+    min-width: sbt.preferred-width + 28px;
+    height: 40px;
+    border-radius: 13px;
     background: danger ? (sb.has-hover ? #ff5f6d55 : Look.fg.with-alpha(0.08)) : strong ? accent.with-alpha(sb.has-hover ? 0.85 : 0.7) : sb.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
     animate background { duration: Motion.hover; }
     border-width: 1px;
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
     animate border-color { duration: Motion.hover; }
-    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 13px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
-    KeyFocus { radius: 10px; press => { root.clicked(); } }
+    sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
+    KeyFocus { radius: 13px; press => { root.clicked(); } }
     sb := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -90,7 +68,7 @@ export component ClockTray inherits SystemTrayIcon {
 }
 
 // The ringing window (CLOCK-DESIGN §3.5): over everything, never takes the
-// focus; a small face pointing at the time it rang, the title, Snooze and
+// focus; one large tile with the title and the time it rang, then Snooze and
 // Dismiss. Several at once: the earliest big, the rest folded.
 export struct RingItem {
     key: string,
@@ -115,13 +93,11 @@ export component RingWindow inherits Window {
     always-on-top: true;
     in property <length> phone-width: 360px;
     in property <length> phone-height: 640px;
-    width: root.mobile ? root.phone-width : 340px;
-    height: root.mobile ? root.phone-height : root.items.length > 1 && root.expanded ? 250px + min(4, root.items.length - 1) * 40px : 250px;
+    width: root.mobile ? root.phone-width : 360px;
+    height: root.mobile ? root.phone-height : 276px + (root.items.length < 2 ? 0px : 42px + (root.expanded ? min(4, root.items.length - 1) * 40px : 0px));
     in property <Tint> tint: Tints.all[0];
     in property <float> glass-alpha: 1.0;
     in property <[RingItem]> items;
-    in property <float> hours;
-    in property <float> minutes;
     in property <string> late;
     in property <bool> motion: true;
     // Keys work only after the first 700 ms (a key meant for another window).
@@ -157,144 +133,140 @@ export component RingWindow inherits Window {
                 reject
             }
             MoveHandle { window-width: root.width; window-height: root.height; move-by(dx, dy, first) => { root.move-by(dx, dy, first); } }
-            VerticalLayout {
-                padding: root.mobile ? 24px : 16px;
-                spacing: 10px;
-                if !root.mobile: HorizontalLayout {
-                    spacing: 14px;
-                    ClockFace {
-                        width: 84px;
-                        small: true;
-                        tint: root.tint;
-                        hours: root.hours;
-                        minutes: root.minutes;
-                        show-seconds: false;
-                    }
+            // What rang, large; under it (beside it in a low window) what to do.
+            body := Rectangle {
+                property <length> pad: root.mobile ? 16px : 12px;
+                property <length> gap: root.mobile ? 10px : 8px;
+                x: self.pad;
+                y: self.pad;
+                width: parent.width - 2 * self.pad;
+                height: parent.height - 2 * self.pad;
+                property <bool> low: root.mobile && self.width > self.height * 1.2;
+                property <bool> has: root.items.length > 0;
+                property <RingItem> first: root.items[0];
+                property <bool> extra: self.has && (self.first.can-open || self.first.can-done);
+                property <length> act-x: self.low ? (self.width + self.gap) / 2 : 0px;
+                property <length> act-w: self.width - self.act-x;
+                property <length> more-h: root.items.length < 2 ? 0px : 34px + (root.expanded ? min(4, root.items.length - 1) * (root.mobile ? 52px : 40px) : 0px);
+                property <length> top-h: self.low ? self.height : root.mobile ? max(170px, self.height * 0.44) : 168px;
+                property <length> more-y: self.low ? 0px : self.top-h + self.gap;
+                property <length> act-y: self.more-y + (self.more-h > 0px ? self.more-h + self.gap : 0px);
+                property <length> act-h: max(60px, self.height - self.act-y);
+
+                GlassTile {
+                    x: 0px;
+                    y: 0px;
+                    width: body.low ? (body.width - body.gap) / 2 : body.width;
+                    height: body.top-h;
+                    tint: root.tint;
+                    touch: root.mobile;
+                    button: false;
+                    // Breathing: the tile is filled with light, more and less.
+                    fill: 1;
+                    fill-ink: root.tint.accent.with-alpha(0.35 + 0.65 * root.breath);
+                    accessible-role: groupbox;
+                    accessible-label: body.has ? body.first.title + ", " + body.first.when : "";
                     VerticalLayout {
-                        alignment: center;
-                        spacing: 3px;
+                        padding: root.mobile ? 24px : 18px;
+                        padding-top: root.mobile ? 20px : 14px;
+                        spacing: 4px;
                         Text {
-                            text: root.items.length > 0 ? root.items[0].title : "";
+                            text: body.has ? body.first.title : "";
                             color: Look.fg;
-                            font-size: 18px;
+                            font-size: root.mobile ? 26px : 18px;
                             font-weight: 600;
                             wrap: word-wrap;
-                            max-lines: 2;
+                            max-lines: body.top-h > 260px ? 3 : 2;
                             overflow: elide;
                         }
-                        Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 13px; }
-                        if root.late != "": Text { text: root.late; color: Look.mark; font-size: 12px; }
-                    }
-                }
-                // A phone: the whole screen rings, face large in the middle.
-                // A low window (a split screen, a tablet's narrow half): the
-                // face is smaller, so the buttons stay on the screen.
-                if root.mobile: VerticalLayout {
-                    alignment: center;
-                    spacing: 12px;
-                    vertical-stretch: 1;
-                    HorizontalLayout {
-                        alignment: center;
-                        ClockFace {
-                            width: max(72px, min(240px, root.width - 96px, root.height - root.inset-top - root.inset-bottom - 300px));
-                            flat: true;
-                            tint: root.tint;
-                            hours: root.hours;
-                            minutes: root.minutes;
-                            show-seconds: false;
+                        if root.late != "": Text { text: root.late; color: Look.fg; font-size: root.mobile ? 15px : 13px; font-weight: 600; }
+                        if body.has && body.first.note != "": Text {
+                            text: body.first.note;
+                            color: Look.soft(0.75);
+                            font-size: root.mobile ? 15px : 13px;
+                            wrap: word-wrap;
+                            max-lines: root.mobile ? 3 : 1;
+                            overflow: elide;
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        FitText {
+                            height: root.mobile ? clamp(body.top-h * 0.42, 60px, 150px) : 74px;
+                            size: self.height * 0.92;
+                            text: body.has ? body.first.when : "";
                         }
                     }
-                    Text {
-                        text: root.items.length > 0 ? root.items[0].title : "";
-                        color: Look.fg;
-                        font-size: 28px;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                        max-lines: 3;
-                        overflow: elide;
-                    }
-                    Text { text: root.items.length > 0 ? root.items[0].when : ""; color: Look.soft(0.75); font-size: 18px; horizontal-alignment: center; }
-                    if root.late != "": Text { text: root.late; color: Look.mark; font-size: 15px; horizontal-alignment: center; }
                 }
-                if root.items.length > 0 && root.items[0].note != "": Text {
-                    text: root.items[0].note;
-                    color: Look.fg.with-alpha(0.8);
-                    font-size: 12px;
-                    wrap: word-wrap;
-                    max-lines: 2;
-                    overflow: elide;
-                }
-                if !root.mobile: Rectangle { vertical-stretch: 1; }
                 // The rest, folded.
                 if root.items.length > 1: Rectangle {
-                    height: 26px;
+                    x: body.act-x;
+                    y: body.more-y;
+                    width: body.act-w;
+                    height: 34px;
                     accessible-role: button;
                     accessible-label: @tr("{} more", root.items.length - 1);
+                    accessible-expandable: true;
+                    accessible-expanded: root.expanded;
                     accessible-action-default => { root.expanded = !root.expanded; }
+                    TouchArea { width: parent.width - 120px; x: 0px; clicked => { root.expanded = !root.expanded; } }
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg.with-alpha(0.8); font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
-                        Rectangle {
-                            width: da.preferred-width + 16px;
-                            accessible-role: button;
-                            accessible-label: da.text;
-                            accessible-action-default => { root.act("dismiss-all", ""); }
-                            border-radius: 8px;
-                            background: dt.has-hover ? Look.fg.with-alpha(0.16) : Look.fg.with-alpha(0.08);
-                            animate background { duration: Motion.hover; }
-                            da := Text { accessible-role: none; text: @tr("Dismiss all"); color: Look.fg; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
-                            dt := TouchArea { clicked => { root.act("dismiss-all", ""); } }
-                        }
+                        Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg; font-size: root.mobile ? 15px : 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                        SheetButton { height: 34px; text: @tr("Dismiss all"); accent: root.tint.accent; clicked => { root.act("dismiss-all", ""); } }
                     }
-                    TouchArea { width: parent.width - 120px; clicked => { root.expanded = !root.expanded; } }
                 }
-                if root.expanded: VerticalLayout {
-                    spacing: 4px;
+                if root.expanded: Rectangle {
+                    x: body.act-x;
+                    y: body.more-y + 38px;
+                    width: body.act-w;
+                    height: body.more-h - 34px;
                     // The folded alarms fade in as the list opens.
                     for it[i] in root.items: Rectangle {
                         property <bool> shown; init => { self.shown = true; }
                         opacity: self.shown ? 1 : 0;
                         animate opacity { duration: Motion.pop; easing: Ease.out; }
                         visible: i > 0 && i < 5;
-                        height: i > 0 && i < 5 ? 36px : 0px;
-                        border-radius: 8px;
-                        background: Look.fg.with-alpha(0.07);
+                        y: (i - 1) * (root.mobile ? 52px : 40px);
+                        height: root.mobile ? 48px : 36px;
+                        border-radius: self.height / 2.6;
+                        background: Look.fg.with-alpha(0.09);
                         HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 4px;
-                            spacing: 6px;
-                            Text { text: it.when + "  " + it.title; color: Look.fg.with-alpha(0.9); font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                            IconButton { icon: ClockIcons.snooze; spoken: @tr("Snooze"); accent: root.tint.accent; clicked => { root.act("snooze", it.key); } }
-                            IconButton { icon: Icons.close; spoken: @tr("Dismiss"); accent: root.tint.accent; clicked => { root.act("dismiss", it.key); } }
+                            padding-left: 14px;
+                            padding-right: 6px;
+                            spacing: 4px;
+                            Text { text: it.when + "  " + it.title; color: Look.fg; font-size: root.mobile ? 15px : 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            TileButton { y: (parent.height - self.height) / 2; size: root.mobile ? 44px : 32px; icon: ClockIcons.snooze; spoken: @tr("Snooze") + ", " + it.title; clicked => { root.act("snooze", it.key); } }
+                            TileButton { y: (parent.height - self.height) / 2; size: root.mobile ? 44px : 32px; icon: Icons.close; spoken: @tr("Dismiss") + ", " + it.title; clicked => { root.act("dismiss", it.key); } }
                         }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    height: root.mobile ? 60px : 44px;
-                    if root.items.length > 0 && root.items[0].can-open: RingButton {
-                        big: root.mobile;
-                        text: @tr("Open");
-                        clicked => { root.act("open", root.items[0].key); }
+                // Desktop: one row. A phone: Snooze across, then Dismiss, the
+                // largest, down to the foot.
+                if !root.mobile: HorizontalLayout {
+                    x: 0px;
+                    y: body.act-y;
+                    width: body.width;
+                    height: body.act-h;
+                    spacing: body.gap;
+                    if body.has && body.first.can-open: WordTile { horizontal-stretch: 2; preferred-width: 0px; size: 15px; tint: root.tint; tab-stop: root.armed; text: @tr("Open"); clicked => { root.act("open", body.first.key); } }
+                    if body.has && body.first.can-done: WordTile { horizontal-stretch: 2; preferred-width: 0px; size: 15px; tint: root.tint; tab-stop: root.armed; text: @tr("Done"); clicked => { root.act("done", body.first.key); } }
+                    WordTile { horizontal-stretch: 3; preferred-width: 0px; size: 16px; tint: root.tint; tab-stop: root.armed; text: @tr("Snooze"); clicked => { root.act("snooze", body.has ? body.first.key : ""); } }
+                    WordTile { horizontal-stretch: 4; preferred-width: 0px; size: 18px; on: true; tint: root.tint; tab-stop: root.armed; text: @tr("Dismiss"); clicked => { root.act("dismiss", body.has ? body.first.key : ""); } }
+                }
+                if root.mobile: VerticalLayout {
+                    x: body.act-x;
+                    y: body.act-y;
+                    width: body.act-w;
+                    height: body.act-h;
+                    spacing: body.gap;
+                    if body.extra: HorizontalLayout {
+                        vertical-stretch: 0;
+                        height: clamp(body.act-h * 0.2, 48px, 72px);
+                        spacing: body.gap;
+                        if body.first.can-open: WordTile { horizontal-stretch: 1; preferred-width: 0px; size: 18px; tint: root.tint; touch: true; text: @tr("Open"); clicked => { root.act("open", body.first.key); } }
+                        if body.first.can-done: WordTile { horizontal-stretch: 1; preferred-width: 0px; size: 18px; tint: root.tint; touch: true; text: @tr("Done"); clicked => { root.act("done", body.first.key); } }
                     }
-                    if root.items.length > 0 && root.items[0].can-done: RingButton {
-                        big: root.mobile;
-                        text: @tr("Done");
-                        clicked => { root.act("done", root.items[0].key); }
-                    }
-                    RingButton {
-                        big: root.mobile;
-                        text: @tr("Snooze");
-                        clicked => { root.act("snooze", root.items.length > 0 ? root.items[0].key : ""); }
-                    }
-                    RingButton {
-                        big: root.mobile;
-                        text: @tr("Dismiss");
-                        strong: true;
-                        accent: root.tint.accent;
-                        clicked => { root.act("dismiss", root.items.length > 0 ? root.items[0].key : ""); }
-                    }
+                    WordTile { vertical-stretch: 1; preferred-height: 0px; min-height: 48px; size: 24px; tint: root.tint; touch: true; text: @tr("Snooze"); clicked => { root.act("snooze", body.has ? body.first.key : ""); } }
+                    WordTile { vertical-stretch: 2; preferred-height: 0px; min-height: 60px; size: 32px; on: true; tint: root.tint; touch: true; text: @tr("Dismiss"); clicked => { root.act("dismiss", body.has ? body.first.key : ""); } }
                 }
             }
         }
@@ -318,8 +290,8 @@ export component ClockWindow inherits Window {
     resize-border-width: root.app-resize ? 0px : 6px;
     min-width: 200px;
     min-height: 230px;
-    preferred-width: 360px;
-    preferred-height: 520px;
+    preferred-width: 400px;
+    preferred-height: 740px;
 
     in property <Tint> tint: Tints.all[4]; // ocean
     in-out property <float> glass-alpha: 0.86;
@@ -333,22 +305,26 @@ export component ClockWindow inherits Window {
     in property <bool> on-top;
     in property <bool> h24: true;
 
-    // 0 clock, 1 alarms, 2 timers, 3 stopwatches.
+    // 0 the first screen, 1 alarms, 2 timers, 3 stopwatches, 4 world clocks.
     in-out property <int> tab;
-    // "" the tabs, "settings", "trash", "help".
+    // "" the above, "settings", "trash", "help".
     in-out property <string> page;
-    // Too small for the tabs: only the face (set from the window's size).
+    // Too small for tiles: only the face (set from the window's size).
     in property <bool> compact;
 
-    // A wide window (ADAPTIVE-DESIGN §6): the clock stays in sight, and the
-    // alarms, timers and stopwatches beside it, or under it in a tall window.
-    out property <bool> two: !root.compact && (root.width >= Layout.panes || Posture.stand);
+    // A wide window (ADAPTIVE-DESIGN §6): the first screen stays in sight, and
+    // the page of the chosen tile beside it, or under it in a tall window. A
+    // low one (a phone on its side) keeps one pane, and so does a
+    // phone standing half open: the clock on the upright half,
+    // the tiles or a page on the other.
+    out property <bool> two: !root.compact && root.width >= Layout.panes && root.height >= 420px && !Posture.stand;
+    // A phone standing half open: the clock stays in sight then too.
+    out property <bool> folded: Posture.stand;
     callback panes-changed();
     changed two => { root.panes-changed(); }
     // The window's own shape: the keyboard must not turn the panes.
-    // A phone standing half open: the clock on the upright half.
-    property <bool> side: root.width >= root.height * 0.9 && !Posture.stand;
-    // What the second pane shows: the last of the three (alarms at first).
+    property <bool> side: root.width >= root.height * 0.9;
+    // What the second pane shows: the last page (alarms at first).
     in-out property <int> side-tab: 1;
     changed tab => { if (root.tab > 0) { root.side-tab = root.tab; } }
     out property <int> pane-tab: root.two && root.tab == 0 ? root.side-tab : root.tab;
@@ -358,15 +334,33 @@ export component ClockWindow inherits Window {
     property <float> t-stand: Posture.stand ? 1 : 0;
     animate t-two, t-side, t-stand { duration: Motion.move; easing: Ease.both; }
 
-    // Clock tab.
+    // Between tiles.
+    property <length> gap: root.mobile ? 10px : 8px;
+    // How many tiles of at least `least` fit side by side: two or more.
+    pure function columns(w: length, least: length) -> int {
+        return Math.max(2, Math.floor((w + root.gap) / (least + root.gap)));
+    }
+    // The arrow keys moved last, not the pointer: their place shows.
+    in-out property <bool> by-keys;
+    // The alarm grid's columns, for ↑ and ↓.
+    in-out property <int> alarm-cols: 2;
+
+    // The first screen.
     in property <float> hours;
     in property <float> minutes;
     in property <float> seconds;
     in property <bool> show-seconds: true;
     in property <int> numbers: 1;
-    in property <string> face-top;
-    in property <string> face-bottom;
-    in property <string> face-foot;
+    in property <string> face-weekday;
+    in property <string> face-date;
+    in property <string> face-lunar;
+    // The next alarm: "12:30", "PM", its name, "in 2 h"; "" when none is on.
+    in property <string> home-alarm;
+    in property <string> home-alarm-half;
+    in property <string> home-alarm-name;
+    in property <string> home-alarm-in;
+    // The chosen stopwatch, to the second.
+    in property <string> home-sw;
     // The time on small flip cards under the dial.
     in property <bool> digital;
     // The face: hands, or the flip clock; and the time as text.
@@ -379,21 +373,23 @@ export component ClockWindow inherits Window {
     in property <[DialMark]> marks;
     in property <[WorldClock]> world;
 
-    // Alarms tab.
+    // Alarms.
     // A phone: why an alarm would not show on a locked screen, or "".
     in property <string> blocked;
     in property <string> next-alarm;
     in property <[AlarmRow]> alarms;
+    // The alarms are the first rows; a heading and other apps' follow.
+    in property <int> alarm-count;
     in property <bool> alarm-search;
     in-out property <string> query;
     in-out property <int> current: -1;
 
-    // Timers tab.
+    // Timers.
     in property <[TimerCard]> timers;
     in property <int> timer-sel: -1;
     in property <[string]> presets;
 
-    // Stopwatches tab.
+    // Stopwatches.
     in property <[SwCard]> sws;
     in property <int> sw-sel: -1;
     in property <string> sw-big;
@@ -448,7 +444,7 @@ export component ClockWindow inherits Window {
     callback menu-pick(string);
     callback popup-chose(string);
     // What was right-clicked ("alarm", "timer", "sw", "world", "other",
-    // "trash", "list", "face", "preset"), its id, and where.
+    // "trash", "list", "face", "preset", "home"), its id, and where.
     callback item-menu(string, string, length, length);
     callback search(string);
     callback alarm-pick(int, bool, bool);
@@ -483,6 +479,21 @@ export component ClockWindow inherits Window {
     public function focus-sheet() { if (root.sheet == "city" || root.sheet == "memo") { pick-search.focus-field(); } else if (root.sheet == "label") { label-field.focus(); } else { sheet-keys.focus(); } }
     changed confirm-id => { if (confirm-id != "") { confirm.focus-keys(); } }
 
+    // A tile of the first screen; one with nothing in it asks for the first.
+    function open-tile(tab: int, empty: bool) {
+        root.dismiss-popups();
+        root.tab-chosen(tab);
+        if (empty) { root.header("add"); } else { keys.focus(); }
+    }
+    // What the bar's ← goes back from.
+    property <bool> deep: root.page != "" || (root.tab > 0 && !root.two && !root.compact);
+    function go-back() {
+        if (root.page != "") { root.page = ""; } else { root.dismiss-popups(); root.tab-chosen(0); }
+        keys.focus();
+    }
+    property <string> heading: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.compact ? "" : !root.deep || root.tab == 0 ? @tr("Clock") : root.tab == 1 ? @tr("Alarms") : root.tab == 2 ? @tr("Timers") : root.tab == 3 ? @tr("Stopwatch") : @tr("World clocks");
+    property <string> add-word: root.pane-tab == 0 ? @tr("Add") : root.pane-tab == 1 ? @tr("New alarm") : root.pane-tab == 2 ? @tr("New timer") : root.pane-tab == 3 ? @tr("New stopwatch") : @tr("Add a world clock");
+
     // Back to the keys of what is showing: the sheet, else the window.
     function refocus() { if (root.sheet != "") { sheet-keys.focus(); } else { keys.focus(); } }
     // A press on the title row or an empty edge closes the pop-ups.
@@ -504,10 +515,10 @@ export component ClockWindow inherits Window {
             y: root.inset-top;
             height: parent.height - root.inset-top - root.inset-bottom;
             // The screen reader's focus: this scope holds the keys, so it is
-            // the tab to the screen reader, and on Alarms the arrow keys'
+            // the page to the screen reader, and on Alarms the arrow keys'
             // current row (accessible-item-index below) is the focus.
             accessible-role: groupbox;
-            accessible-label: root.pane-tab == 0 ? @tr("Clock") : root.pane-tab == 1 ? @tr("Alarms") : root.pane-tab == 2 ? @tr("Timers") : @tr("Stopwatch");
+            accessible-label: root.pane-tab == 0 ? @tr("Clock") : root.pane-tab == 1 ? @tr("Alarms") : root.pane-tab == 2 ? @tr("Timers") : root.pane-tab == 3 ? @tr("Stopwatch") : @tr("World clocks");
             // Only onto a row that is there and shown (not a heading, not under a page).
             accessible-delegate-focus: root.pane-tab == 1 && root.page == "" && root.current >= 0 && root.current < root.alarms.length && root.alarms[root.current].kind != 1 ? root.current : -1;
             capture-key-pressed(e) => {
@@ -522,7 +533,9 @@ export component ClockWindow inherits Window {
                     if (root.sheet != "") { root.sheet-done(false); keys.focus(); return accept; }
                     if (root.page != "") { root.page = ""; keys.focus(); return accept; }
                     if (!keys.has-focus) { keys.focus(); return accept; }
-                    return root.key("unselect") ? accept : reject;
+                    if (root.key("unselect")) { return accept; }
+                    if (root.deep) { root.go-back(); return accept; }
+                    return reject;
                 }
                 if (e.modifiers.alt && !e.modifiers.control && e.text.to-lowercase() == "d") { root.key("look"); return accept; }
                 reject
@@ -539,7 +552,9 @@ export component ClockWindow inherits Window {
                     if (root.glass-open) { root.glass-open = false; return accept; }
                     if (root.sheet != "") { root.sheet-done(false); return accept; }
                     if (root.page != "") { root.page = ""; return accept; }
-                    return root.key("unselect") ? accept : reject;
+                    if (root.key("unselect")) { return accept; }
+                    if (root.deep) { root.go-back(); return accept; }
+                    return reject;
                 }
                 if (e.modifiers.control) {
                     if (e.text.to-lowercase() == "z") { return root.key("undo") ? accept : reject; }
@@ -553,8 +568,9 @@ export component ClockWindow inherits Window {
                 }
                 if (root.sheet != "" && e.text == Key.Return) { root.sheet-done(true); return accept; }
                 if (root.page != "" || root.sheet != "") { return reject; }
-                if (e.text == Key.LeftArrow) { return root.key("tab-prev") ? accept : reject; }
-                if (e.text == Key.RightArrow) { return root.key("tab-next") ? accept : reject; }
+                if (e.text == Key.LeftArrow || e.text == Key.RightArrow || e.text == Key.DownArrow || e.text == Key.UpArrow || e.text == Key.Home || e.text == Key.End) { root.by-keys = true; }
+                if (e.text == Key.LeftArrow) { return root.key("left") ? accept : reject; }
+                if (e.text == Key.RightArrow) { return root.key("right") ? accept : reject; }
                 if (e.text == Key.DownArrow) { return root.key("down") ? accept : reject; }
                 if (e.text == Key.UpArrow) { return root.key("up") ? accept : reject; }
                 if (e.text == Key.Home) { return root.key("first") ? accept : reject; }
@@ -585,12 +601,12 @@ export component ClockWindow inherits Window {
                     spacing: 2px;
                     PhoneButton {
                         accent: root.tint.accent;
-                        icon: root.page != "" ? Icons.back : Icons.menu;
-                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        icon: root.deep ? Icons.back : Icons.menu;
+                        spoken: root.deep ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         clicked => {
-                            if (root.page != "") {
-                                root.page = "";
+                            if (root.deep) {
+                                root.go-back();
                             } else {
                                 root.popup-open = false;
                                 root.glass-open = false;
@@ -604,12 +620,12 @@ export component ClockWindow inherits Window {
                     Rectangle { width: 8px; }
                     PhoneTitle {
                         accessible-role: none;
-                        text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : @tr("Clock");
+                        text: root.heading;
                     }
                     if root.page == "": PhoneButton {
                         accent: root.tint.accent;
                         icon: Icons.add;
-                        spoken: root.pane-tab == 0 ? @tr("Add a world clock") : root.pane-tab == 1 ? @tr("New alarm") : root.pane-tab == 2 ? @tr("New timer") : @tr("New stopwatch");
+                        spoken: root.add-word;
                         clicked => { root.dismiss-popups(); root.header("add"); }
                     }
                     PhoneButton {
@@ -633,13 +649,12 @@ export component ClockWindow inherits Window {
                     spacing: 6px;
                     padding-left: 2px;
                     WindowButton {
-                        spoken: root.page != "" ? @tr("Back") : UiTxt.menu;
+                        spoken: root.deep ? @tr("Back") : UiTxt.menu;
                         lit: root.menu-open;
                         accent: root.tint.accent;
                         clicked => {
-                            if (root.page != "") {
-                                root.page = "";
-                                keys.focus();
+                            if (root.deep) {
+                                root.go-back();
                             } else {
                                 root.popup-open = false;
                                 root.glass-open = false;
@@ -648,7 +663,7 @@ export component ClockWindow inherits Window {
                                 if (root.menu-open) { wmenu.focus(); } else { keys.focus(); }
                             }
                         }
-                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.page != "" ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
+                        Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: root.deep ? Icons.back : Icons.menu; fill: Look.fg.with-alpha(0.902); }
                     }
                     Rectangle {
                         horizontal-stretch: 1;
@@ -656,7 +671,7 @@ export component ClockWindow inherits Window {
                         Text {
                             x: 0;
                             width: parent.width;
-                            text: root.page == "settings" ? @tr("Settings") : root.page == "trash" ? @tr("Trash") : root.page == "help" ? @tr("Help") : root.page == "about" ? @tr("About") : root.compact ? "" : @tr("Clock");
+                            text: root.heading;
                             font-size: 12px;
                             font-weight: 600;
                             letter-spacing: 1.5px;
@@ -666,7 +681,7 @@ export component ClockWindow inherits Window {
                         }
                     }
                     if !root.compact && root.page == "": WindowButton {
-                        spoken: root.pane-tab == 0 ? @tr("Add a world clock") : root.pane-tab == 1 ? @tr("New alarm") : root.pane-tab == 2 ? @tr("New timer") : @tr("New stopwatch");
+                        spoken: root.add-word;
                         accent: root.tint.accent;
                         clicked => { root.dismiss-popups(); root.header("add"); }
                         Icon { x: 3px; y: 3px; width: 18px; height: 18px; d: Icons.add; fill: Look.fg.with-alpha(0.902); }
@@ -723,415 +738,414 @@ export component ClockWindow inherits Window {
                     bt := TouchArea { clicked => { root.header("unblock"); } }
                 }
 
-                // The tabs and what they show. Phones: a sideways swipe goes to
-                // the next or previous tab; the page follows the finger a little.
-                tab-swipe := SwipeGestureHandler {
+                // The first screen and what its tiles open. Phones: a swipe to
+                // the right goes back to the first screen; the page follows
+                // the finger a little.
+                area := SwipeGestureHandler {
                     vertical-stretch: 1;
-                    enabled: root.mobile && root.page == "" && !root.compact;
-                    handle-swipe-left: root.pane-tab < 3;
-                    handle-swipe-right: root.pane-tab > (root.two ? 1 : 0);
-                    out property <length> drag: max(-self.pane-w, min(self.pane-w, self.current-position.x - self.pressed-position.x));
+                    enabled: root.mobile && root.page == "" && !root.compact && !root.two && root.tab > 0;
+                    handle-swipe-right: true;
                     swiped => {
-                        if (Math.abs(self.drag) > self.pane-w * 0.2) {
+                        if (self.current-position.x - self.pressed-position.x > self.width * 0.2) {
                             root.dismiss-popups();
-                            root.tab-chosen(self.drag < 0 ? root.pane-tab + 1 : root.pane-tab - 1);
+                            root.tab-chosen(0);
                         }
                     }
-                    // Where the panes are: one under the tabs; or the clock and,
-                    // beside or under it, the tabs with their page.
-                    property <length> tabs-h: root.compact ? 0px : tabs.preferred-height + 6px;
-                    property <float> beside: root.t-two * root.t-side;
-                    // One under the other: where the clock ends and the tabs
-                    // start; on a phone standing half open, its bend.
-                    property <length> above: self.height * 0.46 + root.t-stand * (clamp(Posture.top - self.absolute-position.y, 120px, self.height - 120px) - self.height * 0.46);
-                    property <length> below: self.above + 6px + root.t-stand * max(0px, Posture.bottom - Posture.top);
-                    property <length> clock-w: self.width - self.beside * (self.width / 2 + 8px);
-                    property <length> clock-y: (1 - root.t-two) * self.tabs-h;
-                    property <length> clock-h: (1 - root.t-two) * (self.height - self.tabs-h) + root.t-two * (self.above + (self.height - self.above) * root.t-side);
-                    property <length> pane-x: self.beside * (self.width / 2 + 8px);
-                    property <length> pane-w: self.width - self.pane-x;
-                    property <length> tabs-y: root.t-two * (1 - root.t-side) * self.below;
-                    property <length> pane-y: self.tabs-y + self.tabs-h;
-                    property <length> pane-h: self.height - self.pane-y;
                     // The finger's pull on the page.
-                    property <length> pull: self.swiping ? self.drag / 3 : 0px;
+                    property <length> pull: self.swiping ? max(0px, self.current-position.x - self.pressed-position.x) / 3 : 0px;
                     animate pull { duration: Motion.move; easing: Ease.out; }
+
+                    // Where things are. One pane: the first screen or a page
+                    // fills it. Two: the first screen stays, the page is
+                    // beside or under it. On a phone standing half open the
+                    // clock is on the upright half, all to press on the other.
+                    property <float> beside: root.t-two * root.t-side;
+                    property <float> below: root.t-two * (1 - root.t-side);
+                    property <length> bend: clamp(Posture.top - self.absolute-position.y, 120px, max(120px, self.height - 120px));
+                    property <length> foot: self.bend + root.gap + max(0px, Posture.bottom - Posture.top);
+                    property <length> home-w: self.width - self.beside * (self.width / 2 + 8px);
+                    property <length> home-h: self.height - self.below * self.height * 0.54;
+                    property <length> page-x: self.beside * (self.width / 2 + 8px);
+                    property <length> page-y: self.below * (self.height * 0.46 + 10px) + root.t-stand * self.foot;
+                    property <length> page-w: self.width - self.page-x;
+                    property <length> page-h: self.height - self.page-y;
+
+                    // The clock beside the small tiles in a low, wide pane;
+                    // else over them.
+                    property <bool> low: self.home-w > self.home-h * 1.25;
+                    property <length> want: min(self.home-w + (root.flip ? 60px : 26px), self.home-h * 0.62);
+                    property <length> tile-h: Posture.stand ? min(150px, (self.height - self.foot - root.gap) / 2) : self.low ? (self.home-h - root.gap) / 2 : clamp((self.home-h - self.want - 2 * root.gap) / 2, 54px, 156px);
+                    property <length> hero-w: self.low && !Posture.stand ? (self.home-w - root.gap) / 2 : self.home-w;
+                    property <length> hero-h: root.compact ? self.height : Posture.stand ? self.bend : self.low ? self.home-h : self.home-h - 2 * (self.tile-h + root.gap);
+                    property <length> tiles-x: self.low && !Posture.stand ? self.hero-w + root.gap : 0px;
+                    property <length> tiles-y: Posture.stand ? self.foot : self.low ? 0px : self.hero-h + root.gap;
+                    property <length> tiles-w: self.home-w - self.tiles-x;
+
                     // The line between the panes.
                     Rectangle {
-                        x: tab-swipe.pane-x - 8px;
+                        x: area.page-x - 8px;
                         width: 1px;
-                        opacity: root.page == "" ? tab-swipe.beside : 0;
+                        opacity: root.page == "" ? area.beside : 0;
                         animate opacity { duration: Motion.pop; }
                         visible: self.opacity > 0.01;
                         background: Look.fg.with-alpha(0.149);
                     }
-                    tabs := HorizontalLayout {
-                        x: tab-swipe.pane-x;
-                        y: tab-swipe.tabs-y;
-                        width: tab-swipe.pane-w;
-                        height: self.preferred-height;
-                        spacing: 4px;
-                        opacity: !root.compact && root.page == "" ? 1 : 0;
-                        animate opacity { duration: root.fade; easing: Ease.out; }
-                        visible: !root.compact && self.opacity > 0.01;
-                        // The clock needs no tab while it is beside them.
-                        if !root.two: ClockTab { text: @tr("Clock"); icon: ClockIcons.clock; active: root.tab == 0; accent: root.tint.accent; clicked => { root.tab-chosen(0); } }
-                        ClockTab { text: @tr("Alarms"); icon: ClockIcons.alarm; active: root.pane-tab == 1; accent: root.tint.accent; clicked => { root.tab-chosen(1); } }
-                        ClockTab { text: @tr("Timers"); icon: ClockIcons.timer; active: root.pane-tab == 2; accent: root.tint.accent; clicked => { root.tab-chosen(2); } }
-                        ClockTab { text: @tr("Stopwatch"); icon: ClockIcons.stopwatch; active: root.pane-tab == 3; accent: root.tint.accent; clicked => { root.tab-chosen(3); } }
-                    }
-                Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    clip: true;
 
-                    // ------------------------------------------------ clock
-                    clock-page := Rectangle {
-                        property <bool> here: root.page == "" && (root.tab == 0 || root.compact || root.two);
-                        property <length> slide: here ? 0px : (root.tab > 0 && !root.compact ? -30px : 30px) * Motion.shift;
+                    // ---------------------------------------- first screen
+                    home := Rectangle {
+                        property <bool> here: root.page == "" && (root.tab == 0 || root.compact || root.two || Posture.stand);
+                        property <length> slide: here ? 0px : -30px * Motion.shift;
                         animate slide { duration: Motion.move; easing: Ease.out; }
-                        x: self.slide + tab-swipe.pull * (1 - root.t-two);
+                        x: self.slide;
                         opacity: here ? 1 : 0;
                         visible: self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
-                        y: tab-swipe.clock-y;
-                        width: tab-swipe.clock-w;
-                        height: tab-swipe.clock-h;
-                        // The right button on the empty part: settings of the face.
-                        TouchArea {
-                            pointer-event(e) => {
-                                if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                                    root.item-menu("face", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                }
-                            }
-                        }
-                        property <bool> line: root.digital && !root.flip;
-                        // World clocks; in two panes with a + of their own, as the
-                        // bar's + adds to the other pane.
-                        property <bool> strip: !root.compact && (root.world.length > 0 || root.two);
-                        // A low, wide pane (a phone standing half open): what is
-                        // under the hands goes beside them, and they fill it.
-                        property <float> t-low: Posture.stand && root.two && !root.flip && self.width > self.height * 1.5 ? 1 : 0;
-                        animate t-low { duration: Motion.move; easing: Ease.both; }
-                        property <length> foot: (line ? 42px : 0px) + (root.today-line != "" ? 20px : 0px) + (strip ? 116px : 0px) + (root.compact ? 0px : 12px);
-                        property <length> face: max(80px, min(self.width * (1 - 0.5 * t-low) - 24px, self.height - foot * (1 - t-low) - 12px));
-                        property <length> face-height: root.flip ? cards.height : face;
-                        // Compact, a phone, two panes, or the low flip clock: in the middle, top to bottom.
-                        property <length> face-y: root.compact || root.mobile || root.flip || root.two ? max(6px, (self.height - foot * (1 - t-low) - face-height) / 2) : 6px;
-                        ClockFace {
-                            opacity: root.flip ? 0 : 1;
-                            animate opacity { duration: Motion.calm; easing: Ease.out; }
-                            visible: self.opacity > 0.01;
-                            x: (parent.width - self.width) / 2 - parent.t-low * min(parent.width / 4, self.width / 2 + 16px);
-                            y: root.flip ? (parent.height - parent.foot - self.height) / 2 : parent.face-y;
-                            flat: root.mobile;
-                            width: parent.face;
+                        width: parent.width;
+                        height: parent.height;
+                        Hero {
+                            x: root.compact ? 0px : 0px;
+                            y: 0px;
+                            width: root.compact ? parent.width : area.hero-w;
+                            height: area.hero-h;
+                            gap: root.gap;
                             tint: root.tint;
+                            touch: root.mobile;
+                            compact: root.compact;
+                            flip: root.flip;
                             hours: root.hours;
                             minutes: root.minutes;
                             seconds: root.seconds;
                             show-seconds: root.show-seconds;
                             numbers: root.numbers;
-                            top-text: root.face-top;
-                            bottom-text: root.face-bottom;
-                            foot-text: root.face-foot;
                             marks: root.marks;
-                        }
-                        cards := FlipFace {
-                            opacity: root.flip ? 1 : 0;
-                            animate opacity { duration: Motion.calm; easing: Ease.out; }
-                            visible: self.opacity > 0.01;
-                            x: 12px;
-                            y: max(6px, (parent.height - parent.foot - self.height) / 2);
-                            width: parent.width - 24px;
-                            room: parent.height - parent.foot - 12px;
-                            tint: root.tint;
+                            digital: root.digital;
                             hh: root.face-hh;
                             mm: root.face-mm;
-                            ss: root.show-seconds ? root.face-ss : "";
+                            ss: root.face-ss;
                             ampm: root.face-ampm;
-                            top-text: root.face-top;
-                            bottom-text: root.face-bottom;
-                            foot-text: root.face-foot;
+                            weekday: root.face-weekday;
+                            date: root.face-date;
+                            lunar: root.face-lunar;
+                            today-line: root.today-line;
+                            menu(x, y) => { root.item-menu("face", "", x, y); }
                         }
-                        VerticalLayout {
-                            x: parent.t-low * parent.width / 2;
-                            y: (parent.face-y + parent.face-height + 8px) * (1 - parent.t-low) + parent.t-low * max(0px, (parent.height - parent.foot) / 2);
-                            width: parent.width * (1 - 0.5 * parent.t-low);
-                            height: parent.height - self.y;
-                            spacing: 4px;
-                            alignment: start;
-                            if parent.line: Rectangle {
-                                height: 34px;
-                                FlipClock { y: 2px; width: parent.width; height: 28px; line: true; size: 28px; hh: root.face-hh; mm: root.face-mm; ss: root.face-ss; ampm: root.face-ampm; tint: root.tint; }
+                        tiles := Rectangle {
+                            // On a phone standing half open a page takes their place.
+                            property <bool> here: !root.compact && (!Posture.stand || root.tab == 0);
+                            opacity: here ? 1 : 0;
+                            animate opacity { duration: root.fade; easing: Ease.out; }
+                            visible: self.opacity > 0.01;
+                            property <length> w: (area.tiles-w - root.gap) / 2;
+                            property <length> x2: area.tiles-x + self.w + root.gap;
+                            property <length> y2: area.tiles-y + area.tile-h + root.gap;
+                            property <int> open: root.two ? root.pane-tab : 0;
+                            HomeTile {
+                                x: area.tiles-x; y: area.tiles-y; width: tiles.w; height: area.tile-h;
+                                tint: root.tint; touch: root.mobile; chosen: tiles.open == 1;
+                                icon: ClockIcons.alarm;
+                                caption: @tr("Next alarm");
+                                value: root.home-alarm;
+                                half: root.home-alarm-half;
+                                strong: root.home-alarm-name;
+                                sub: root.home-alarm-in;
+                                empty: root.alarm-count > 0 ? @tr("No alarm is on") : @tr("New alarm");
+                                clicked => { root.open-tile(1, root.alarm-count == 0); }
+                                right-clicked(x, y) => { root.item-menu("home", "1", x, y); }
                             }
-                            if root.today-line != "": Text {
-                                text: root.today-line;
-                                color: Look.soft(0.66);
-                                font-size: 12px;
-                                horizontal-alignment: center;
-                                overflow: elide;
+                            HomeTile {
+                                property <bool> some: root.timers.length > 0;
+                                x: tiles.x2; y: area.tiles-y; width: tiles.w; height: area.tile-h;
+                                tint: root.tint; touch: root.mobile; chosen: tiles.open == 2;
+                                icon: ClockIcons.timer;
+                                caption: root.timers.length > 1 ? @tr("{} timers", root.timers.length) : @tr("Timer");
+                                value: self.some ? root.timers[0].left : "";
+                                strong: self.some ? (root.timers[0].label != "" ? root.timers[0].label : root.timers[0].total) : "";
+                                sub: self.some ? (root.timers[0].done ? @tr("Ended") : root.timers[0].running ? "" : @tr("Paused")) : "";
+                                fill: self.some ? (root.timers[0].done ? 1 : 1 - root.timers[0].progress) : -1;
+                                fill-ink: self.some && root.timers[0].done ? Look.mark : root.tint.accent;
+                                empty: @tr("New timer");
+                                clicked => { root.open-tile(2, false); }
+                                right-clicked(x, y) => { root.item-menu("home", "2", x, y); }
                             }
-                            // World clocks: small faces in a row, scroll sideways.
-                            if parent.strip: Rectangle {
-                                height: 110px;
-                                wf := Flickable {
-                                    property <length> need: (root.world.length + (root.two ? 1 : 0)) * 92px;
-                                    content-width: max(self.width, self.need);
-                                    HorizontalLayout {
-                                        alignment: wf.need < wf.width ? center : start;
-                                        for w in root.world: Rectangle {
-                                            width: 92px;
-                                            accessible-role: list-item;
-                                            accessible-label: w.name + " " + w.time + " " + w.offset + (w.day != "" ? ", " + w.day : "");
-                                            TouchArea {
-                                                pointer-event(e) => {
-                                                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                                                        root.item-menu("world", w.tz, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                                    }
-                                                }
-                                            }
-                                            VerticalLayout {
-                                                spacing: 2px;
-                                                alignment: start;
-                                                HorizontalLayout {
-                                                    alignment: center;
-                                                    ClockFace { width: 50px; small: true; night: w.night; tint: root.tint; hours: w.hours; minutes: w.minutes; show-seconds: false; }
-                                                }
-                                                Text { accessible-role: none; text: w.name; color: Look.fg.with-alpha(0.85); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                                Text { accessible-role: none; text: w.time; color: Look.soft(0.75); font-size: 10px; horizontal-alignment: center; overflow: elide; }
-                                                Text { accessible-role: none; text: w.offset + (w.day != "" ? " · " + w.day : ""); color: Look.soft(0.55); font-size: 10px; horizontal-alignment: center; overflow: elide; }
-                                            }
-                                        }
-                                        if root.two: Rectangle {
-                                            width: 92px;
-                                            accessible-role: button;
-                                            accessible-label: @tr("Add a world clock");
-                                            accessible-action-default => { root.menu-pick("city"); }
-                                            Rectangle {
-                                                y: 0px;
-                                                width: 50px;
-                                                height: 50px;
-                                                border-radius: 25px;
-                                                border-width: 1px;
-                                                border-color: Look.fg.with-alpha(0.2);
-                                                background: Look.fg.with-alpha(wt.pressed ? 0.18 : wt.has-hover ? 0.12 : 0.05);
-                                                animate background { duration: Motion.hover; }
-                                                Icon { x: 15px; y: 15px; width: 20px; height: 20px; d: Icons.add; fill: Look.fg.with-alpha(0.8); }
-                                            }
-                                            Text { accessible-role: none; y: 54px; width: parent.width; text: @tr("Add a world clock"); color: Look.soft(0.65); font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
-                                            wt := TouchArea { clicked => { root.menu-pick("city"); } }
-                                        }
-                                    }
-                                }
+                            HomeTile {
+                                property <bool> some: root.sws.length > 0;
+                                x: area.tiles-x; y: tiles.y2; width: tiles.w; height: area.tile-h;
+                                tint: root.tint; touch: root.mobile; chosen: tiles.open == 3;
+                                icon: ClockIcons.stopwatch;
+                                caption: @tr("Stopwatch");
+                                value: self.some ? root.home-sw : "";
+                                strong: self.some && root.sw-sel >= 0 && root.sw-sel < root.sws.length ? root.sws[root.sw-sel].label : "";
+                                sub: self.some && root.sw-sel >= 0 && root.sw-sel < root.sws.length ? (root.sws[root.sw-sel].running ? @tr("Running") : @tr("Stopped")) : "";
+                                empty: @tr("Start");
+                                clicked => { root.open-tile(3, false); }
+                                right-clicked(x, y) => { root.item-menu("home", "3", x, y); }
+                            }
+                            WorldTile {
+                                x: tiles.x2; y: tiles.y2; width: tiles.w; height: area.tile-h;
+                                tint: root.tint; touch: root.mobile; chosen: tiles.open == 4;
+                                icon: ClockIcons.world;
+                                caption: @tr("World clocks");
+                                empty: @tr("Add a world clock");
+                                world: root.world;
+                                clicked => { root.open-tile(4, root.world.length == 0); }
+                                right-clicked(x, y) => { root.item-menu("home", "4", x, y); }
                             }
                         }
                     }
 
-                    // The second pane, or in one pane the page under the tabs.
+                    // The second pane, or in one pane the page over all.
                     Rectangle {
-                    x: tab-swipe.pane-x + tab-swipe.pull;
-                    y: tab-swipe.pane-y;
-                    width: tab-swipe.pane-w;
-                    height: tab-swipe.pane-h;
+                    x: area.page-x + area.pull;
+                    y: area.page-y;
+                    width: area.page-w;
+                    height: area.page-h;
                     clip: true;
                     // ------------------------------------------------ alarms
                     alarm-page := VerticalLayout {
                         property <bool> here: root.page == "" && root.pane-tab == 1 && !root.compact;
-                        x: here ? 0px : (root.pane-tab > 1 ? -30px : 30px) * Motion.shift;
+                        x: here ? 0px : 30px * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         visible: here || self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
                         width: parent.width;
                         height: parent.height;
-                        spacing: 6px;
+                        spacing: 8px;
+                        if root.two: PaneTitle { text: @tr("Alarms"); }
                         if root.next-alarm != "": Text {
                             text: root.next-alarm;
                             color: Look.soft(0.75);
-                            font-size: 12px;
-                            horizontal-alignment: center;
+                            font-size: 13px;
                             overflow: elide;
                         }
                         search := SearchField {
                             visible: root.alarm-search || root.query != "";
-                            height: self.visible ? 32px : 0px;
+                            height: self.visible ? 36px : 0px;
                             text <=> root.query;
                             placeholder: @tr("Search alarms");
                             accent: root.tint.accent;
                             edited(q) => { root.search(q); }
                             accepted => { root.key("open"); }
-                            down => { root.key("down"); keys.focus(); }
+                            down => { root.by-keys = true; root.key("down"); keys.focus(); }
                             escape => { if (root.query != "") { root.query = ""; root.search(""); } else { keys.focus(); } }
                         }
                         Rectangle {
                             vertical-stretch: 1;
                             al-flick := Flickable {
-                                content-height: al-col.preferred-height;
+                                // Alarms first, side by side; then the other
+                                // apps' reminders, a line each.
+                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
+                                property <length> tile-h: root.mobile ? 166px : 138px;
+                                property <int> n: root.alarm-count;
+                                property <int> places: self.n + (root.query == "" ? 1 : 0);
+                                property <length> grid-h: Math.ceil(self.places / self.cols) * (self.tile-h + root.gap);
+                                property <int> rest: max(0, root.alarms.length - self.n - 1);
+                                content-height: self.grid-h + (root.alarms.length > self.n ? 34px + self.rest * 54px : 0px) + 4px;
+                                changed cols => { root.alarm-cols = self.cols; }
+                                init => { root.alarm-cols = self.cols; }
                                 TouchArea {
                                     width: parent.width;
-                                    height: max(al-col.preferred-height, al-flick.height);
+                                    height: max(al-flick.content-height, al-flick.height);
                                     pointer-event(e) => {
                                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                                             root.item-menu("list", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                         }
                                     }
                                 }
-                                al-col := VerticalLayout {
-                                    width: parent.width;
-                                    spacing: 5px;
-                                    alignment: start;
-                                    for r[i] in root.alarms: VerticalLayout {
-                                        property <bool> cur: i == root.current;
-                                        changed cur => {
-                                            if (self.cur) {
-                                                if (self.y + al-flick.content-y < 0) {
-                                                    al-flick.content-y = -self.y;
-                                                } else if (self.y + self.height + al-flick.content-y > al-flick.height) {
-                                                    al-flick.content-y = al-flick.height - self.y - self.height;
-                                                }
+                                for r[i] in root.alarms: Rectangle {
+                                    property <bool> cur: i == root.current;
+                                    x: r.kind == 0 ? Math.mod(i, al-flick.cols) * (al-flick.tile-w + root.gap) : 0px;
+                                    y: r.kind == 0 ? Math.floor(i / al-flick.cols) * (al-flick.tile-h + root.gap) : al-flick.grid-h + (r.kind == 1 ? 0px : 34px + (i - al-flick.n - 1) * 54px);
+                                    width: r.kind == 0 ? al-flick.tile-w : al-flick.width;
+                                    height: r.kind == 0 ? al-flick.tile-h : r.kind == 1 ? 30px : 48px;
+                                    changed cur => {
+                                        if (self.cur) {
+                                            if (self.y + al-flick.content-y < 0) {
+                                                al-flick.content-y = -self.y;
+                                            } else if (self.y + self.height + al-flick.content-y > al-flick.height) {
+                                                al-flick.content-y = al-flick.height - self.y - self.height;
                                             }
                                         }
-                                        if r.kind == 1: Text {
-                                            height: 24px;
-                                            text: r.label;
-                                            color: Look.lift(root.tint.accent, 0.3);
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                            letter-spacing: 1px;
-                                            vertical-alignment: bottom;
-                                        }
-                                        if r.kind == 0: AlarmLine {
-                                            item: r;
-                                            accessible-item-index: i;
-                                            current: i == root.current;
-                                            tint: root.tint;
-                                            h24: root.h24;
-                                            pick(ctrl, shift) => { root.current = i; root.alarm-pick(i, ctrl, shift); keys.focus(); }
-                                            open => { root.current = i; root.alarm-open(r.id); }
-                                            toggle => { root.alarm-toggle(r.id); }
-                                            menu(x, y) => { root.current = i; root.item-menu("alarm", r.id, x, y); }
-                                        }
-                                        if r.kind == 2: OtherLine {
-                                            item: r;
-                                            accessible-item-index: i;
-                                            open => { root.other-open(r.id); }
-                                            menu(x, y) => { root.item-menu("other", r.id, x, y); }
-                                        }
                                     }
+                                    // Of a long list only what is near the view is made.
+                                    property <bool> near: root.alarms.length < 60 || (self.y + self.height + al-flick.content-y > -200px && self.y + al-flick.content-y < al-flick.height + 200px);
+                                    if r.kind == 0 && near: AlarmTile {
+                                        item: r;
+                                        accessible-item-index: i;
+                                        current: cur && root.by-keys;
+                                        tint: root.tint;
+                                        touch: root.mobile;
+                                        clicked(ctrl, shift) => {
+                                            root.by-keys = false;
+                                            root.current = i;
+                                            if (ctrl || shift) { root.alarm-pick(i, ctrl, shift); } else { root.alarm-toggle(r.id); }
+                                            keys.focus();
+                                        }
+                                        edit => { root.current = i; root.alarm-open(r.id); }
+                                        right-clicked(x, y) => { root.current = i; root.item-menu("alarm", r.id, x, y); }
+                                    }
+                                    if r.kind == 1: Text {
+                                        text: r.label;
+                                        color: Look.lift(root.tint.accent, 0.3);
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    if r.kind == 2 && near: OtherLine {
+                                        item: r;
+                                        current: cur && root.by-keys;
+                                        accessible-item-index: i;
+                                        open => { root.other-open(r.id); }
+                                        menu(x, y) => { root.item-menu("other", r.id, x, y); }
+                                    }
+                                }
+                                if root.query == "": AddTile {
+                                    x: Math.mod(al-flick.n, al-flick.cols) * (al-flick.tile-w + root.gap);
+                                    y: Math.floor(al-flick.n / al-flick.cols) * (al-flick.tile-h + root.gap);
+                                    width: al-flick.tile-w;
+                                    height: al-flick.tile-h;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    text: @tr("New alarm");
+                                    clicked => { root.header("add"); }
                                 }
                             }
                             ScrollHint { x: al-flick.width - 4px; view-height: al-flick.height; content-height: al-flick.content-height; content-y: al-flick.content-y; }
-                            if root.alarms.length == 0: EmptyAdd {
-                                text: root.query != "" ? @tr("No alarm matches") : @tr("No alarms yet. Press + to add one.");
-                                show-button: root.query == "";
-                                accent: root.tint.accent;
-                                clicked => { root.header("add"); }
-                            }
+                            if root.alarms.length == 0 && root.query != "": NoneText { text: @tr("No alarm matches"); }
                         }
                     }
 
                     // ------------------------------------------------ timers
                     timer-page := VerticalLayout {
                         property <bool> here: root.page == "" && root.pane-tab == 2 && !root.compact;
-                        x: here ? 0px : (root.pane-tab > 2 ? -30px : 30px) * Motion.shift;
+                        property <bool> chosen: root.timer-sel >= 0 && root.timer-sel < root.timers.length;
+                        x: here ? 0px : 30px * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         visible: self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
                         width: parent.width;
                         height: parent.height;
-                        spacing: 8px;
-                        // The chosen timer, big.
-                        if root.timer-sel >= 0 && root.timer-sel < root.timers.length: VerticalLayout {
+                        spacing: root.gap;
+                        if root.two: PaneTitle { text: @tr("Timers"); }
+                        // The chosen timer, big: what is left fills it.
+                        if timer-page.chosen: big := GlassTile {
                             property <TimerCard> c: root.timers[root.timer-sel];
-                            spacing: 6px;
+                            property <length> pad: root.mobile ? 18px : 14px;
+                            property <length> bs: root.mobile ? 44px : 36px;
+                            height: clamp(area.page-h * 0.36, 140px, 270px);
                             vertical-stretch: 0;
-                            HorizontalLayout {
-                                alignment: center;
-                                Ring {
-                                    width: min(150px, root.height * 0.28);
-                                    progress: c.progress;
-                                    thickness: 7px;
-                                    tone: c.done ? Look.mark : Look.ink(root.tint.accent);
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Text { text: c.left; color: c.done ? Look.mark : Look.fg; font-size: 26px; font-weight: 300; horizontal-alignment: center; }
-                                        Text { text: c.label != "" ? c.label : c.total; color: Look.soft(0.62); font-size: 11px; horizontal-alignment: center; overflow: elide; }
-                                    }
-                                    TouchArea {
-                                        double-clicked => { root.timer-act(c.id, "edit"); }
-                                        pointer-event(e) => {
-                                            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                                                root.item-menu("timer", c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                            }
-                                        }
+                            tint: root.tint;
+                            touch: root.mobile;
+                            button: false;
+                            fill: c.done ? 1 : 1 - c.progress;
+                            fill-ink: c.done ? Look.mark : root.tint.accent;
+                            accessible-role: groupbox;
+                            accessible-label: (c.label != "" ? c.label + " " : "") + c.left;
+                            TouchArea {
+                                double-clicked => { root.timer-act(c.id, "edit"); }
+                                pointer-event(e) => {
+                                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                                        root.item-menu("timer", c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                     }
                                 }
                             }
                             HorizontalLayout {
-                                alignment: center;
-                                spacing: 10px;
-                                RoundButton { icon: Icons.replay; spoken: @tr("Reset"); accent: root.tint.accent; clicked => { root.timer-act(c.id, "reset"); } }
-                                RoundButton {
-                                    size: 48px;
-                                    icon: c.running ? ClockIcons.pause : ClockIcons.play;
-                                    spoken: c.running ? @tr("Pause") : @tr("Start");
-                                    accent: root.tint.accent;
-                                    strong: true;
-                                    clicked => { root.timer-act(c.id, c.done ? "restart" : "toggle"); }
-                                }
-                                Chip { text: "+1"; spoken: @tr("One more minute"); accent: root.tint.accent; clicked => { root.timer-act(c.id, "add1"); } }
-                                Chip { text: "+5"; spoken: @tr("Five more minutes"); accent: root.tint.accent; clicked => { root.timer-act(c.id, "add5"); } }
+                                x: pad;
+                                y: pad - 4px;
+                                width: parent.width - 2 * pad + 6px;
+                                height: bs;
+                                spacing: 2px;
+                                Text { accessible-role: none; text: c.label != "" ? c.label : c.total; color: Look.fg; font-size: 16px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                TileButton { size: bs; text: "+1"; spoken: @tr("One more minute"); clicked => { root.timer-act(c.id, "add1"); } }
+                                TileButton { size: bs; text: "+5"; spoken: @tr("Five more minutes"); clicked => { root.timer-act(c.id, "add5"); } }
+                                TileButton { size: bs; icon: Icons.replay; spoken: @tr("Reset"); clicked => { root.timer-act(c.id, "reset"); } }
+                                TileButton { size: bs; icon: Icons.edit; spoken: @tr("Edit"); clicked => { root.timer-act(c.id, "edit"); } }
                             }
-                        }
-                        // Presets: one press starts a timer; right button edits.
-                        pf := Flickable {
-                            height: 32px;
-                            content-width: max(self.width, pr.preferred-width);
-                            pr := HorizontalLayout {
-                                spacing: 6px;
-                                alignment: start;
-                                for p[i] in root.presets: Chip {
-                                    text: p;
-                                    spoken: @tr("Start a timer of {}", p);
-                                    accent: root.tint.accent;
-                                    clicked => { root.preset(i); }
-                                    right-clicked(x, y) => { root.item-menu("preset", i, x, y); }
-                                }
+                            FitText {
+                                x: pad;
+                                y: pad + bs;
+                                width: go.x - pad - 10px;
+                                height: parent.height - self.y - pad + 4px;
+                                size: min(110px, self.height * 0.96);
+                                text: c.left;
+                                like: c.left.character-count > 5 ? "0:00:00" : "00:00";
+                                ink: Look.fg;
+                            }
+                            go := TileButton {
+                                x: parent.width - self.width - pad;
+                                y: pad + bs + (parent.height - pad - bs - pad - self.height) / 2 + 2px;
+                                size: clamp(parent.height * 0.26, 48px, 68px);
+                                solid: true;
+                                icon: c.running ? ClockIcons.pause : c.done ? Icons.replay : ClockIcons.play;
+                                spoken: c.running ? @tr("Pause") : c.done ? @tr("Start again") : @tr("Start");
+                                clicked => { root.timer-act(c.id, c.done ? "restart" : "toggle"); }
                             }
                         }
                         Rectangle {
                             vertical-stretch: 1;
                             tl-flick := Flickable {
-                                content-height: tl-col.preferred-height;
+                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
+                                property <length> tile-h: root.mobile ? 140px : 104px;
+                                // All but the big one.
+                                property <int> n: root.timers.length - (timer-page.chosen ? 1 : 0);
+                                content-height: Math.ceil(self.n / self.cols) * (self.tile-h + root.gap);
                                 TouchArea {
                                     width: parent.width;
-                                    height: max(tl-col.preferred-height, tl-flick.height);
+                                    height: max(tl-flick.content-height, tl-flick.height);
                                     pointer-event(e) => {
                                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                                             root.item-menu("list", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                         }
                                     }
                                 }
-                                tl-col := VerticalLayout {
-                                    width: parent.width;
-                                    spacing: 5px;
-                                    alignment: start;
-                                    for c[i] in root.timers: TimerLine {
-                                        card: c;
-                                        tint: root.tint;
-                                        pick => { root.timer-act(c.id, "select"); keys.focus(); }
-                                        action(a) => { root.timer-act(c.id, a); }
-                                        menu(x, y) => { root.item-menu("timer", c.id, x, y); }
-                                    }
+                                for c[i] in root.timers: TimerTile {
+                                    property <int> at: i > root.timer-sel && timer-page.chosen ? i - 1 : i;
+                                    visible: i != root.timer-sel;
+                                    x: Math.mod(self.at, tl-flick.cols) * (tl-flick.tile-w + root.gap);
+                                    y: Math.floor(self.at / tl-flick.cols) * (tl-flick.tile-h + root.gap);
+                                    width: tl-flick.tile-w;
+                                    height: tl-flick.tile-h;
+                                    card: c;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    clicked => { root.timer-act(c.id, "select"); keys.focus(); }
+                                    double-clicked => { root.timer-act(c.id, "edit"); }
+                                    toggle => { root.timer-act(c.id, c.done ? "restart" : "toggle"); }
+                                    right-clicked(x, y) => { root.item-menu("timer", c.id, x, y); }
                                 }
                             }
                             ScrollHint { x: tl-flick.width - 4px; view-height: tl-flick.height; content-height: tl-flick.content-height; content-y: tl-flick.content-y; }
-                            if root.timers.length == 0: EmptyAdd {
-                                text: @tr("No timers. Press a time above, or + for your own.");
-                                accent: root.tint.accent;
+                            if root.timers.length == 0: AddTile {
+                                width: min(parent.width, 340px);
+                                height: min(parent.height, 220px);
+                                x: 0px;
+                                y: 0px;
+                                tint: root.tint;
+                                touch: root.mobile;
+                                text: @tr("New timer");
                                 clicked => { root.header("add"); }
+                            }
+                        }
+                        // Presets: one press starts a timer; right button edits.
+                        if root.presets.length > 0: pf := Flickable {
+                            property <length> least: root.mobile ? 78px : 66px;
+                            property <length> tile-w: max(self.least, (self.width - (root.presets.length - 1) * root.gap) / root.presets.length);
+                            height: root.mobile ? 74px : 54px;
+                            content-width: root.presets.length * (self.tile-w + root.gap) - root.gap;
+                            for p[i] in root.presets: WordTile {
+                                x: i * (pf.tile-w + root.gap);
+                                width: pf.tile-w;
+                                height: pf.height;
+                                size: root.mobile ? 17px : 15px;
+                                text: p;
+                                spoken: @tr("Start a timer of {}", p);
+                                tint: root.tint;
+                                touch: root.mobile;
+                                clicked => { root.preset(i); }
+                                right-clicked(x, y) => { root.item-menu("preset", i, x, y); }
                             }
                         }
                     }
@@ -1139,102 +1153,214 @@ export component ClockWindow inherits Window {
                     // ------------------------------------------------ stopwatches
                     sw-page := VerticalLayout {
                         property <bool> here: root.page == "" && root.pane-tab == 3 && !root.compact;
-                        x: here ? 0px : (30px) * Motion.shift;
+                        property <bool> chosen: root.sw-sel >= 0 && root.sw-sel < root.sws.length;
+                        property <SwCard> c: root.sws[max(0, root.sw-sel)];
+                        x: here ? 0px : 30px * Motion.shift;
                         animate x { duration: Motion.move; easing: Ease.out; }
                         opacity: here ? 1 : 0;
                         visible: self.opacity > 0.01;
                         animate opacity { duration: root.fade; easing: Ease.out; }
                         width: parent.width;
                         height: parent.height;
-                        spacing: 8px;
-                        if root.sw-sel >= 0 && root.sw-sel < root.sws.length: VerticalLayout {
-                            property <SwCard> c: root.sws[root.sw-sel];
-                            spacing: 6px;
+                        spacing: root.gap;
+                        if root.two: PaneTitle { text: @tr("Stopwatch"); }
+                        GlassTile {
+                            property <length> pad: root.mobile ? 20px : 16px;
+                            height: clamp(area.page-h * 0.28, 110px, 230px);
                             vertical-stretch: 0;
-                            Text { text: root.sw-big; color: Look.fg; font-size: 40px; font-weight: 300; horizontal-alignment: center; }
-                            if c.label != "": Text { text: c.label; color: Look.soft(0.62); font-size: 12px; horizontal-alignment: center; }
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 12px;
-                                RoundButton { icon: Icons.replay; spoken: @tr("Reset"); accent: root.tint.accent; enabled: !c.running; clicked => { root.sw-act(c.id, "reset"); } }
-                                RoundButton {
-                                    size: 48px;
-                                    icon: c.running ? ClockIcons.pause : ClockIcons.play;
-                                    spoken: c.running ? @tr("Stop") : @tr("Start");
-                                    accent: root.tint.accent;
-                                    strong: true;
-                                    clicked => { root.sw-act(c.id, "toggle"); }
+                            tint: root.tint;
+                            touch: root.mobile;
+                            button: false;
+                            accessible-role: groupbox;
+                            accessible-label: sw-page.chosen ? (sw-page.c.label != "" ? sw-page.c.label + " " : "") + sw-page.c.time : @tr("Stopwatch");
+                            TouchArea {
+                                double-clicked => { if (sw-page.chosen) { root.sw-act(sw-page.c.id, "rename"); } }
+                                pointer-event(e) => {
+                                    if (sw-page.chosen && e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                                        root.item-menu("sw", sw-page.c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    }
                                 }
-                                RoundButton { icon: ClockIcons.flag; spoken: @tr("Lap"); accent: root.tint.accent; enabled: c.running; clicked => { root.sw-act(c.id, "lap"); } }
                             }
-                            // The laps, newest first.
-                            if root.laps.length > 0: Rectangle {
-                                property <bool> shown; init => { self.shown = true; } opacity: self.shown ? 1 : 0; animate opacity { duration: Motion.pop; easing: Ease.out; } 
-                                height: min(150px, root.laps.length * 24px + 4px);
-                                lf := Flickable {
-                                    content-height: lc.preferred-height;
-                                    lc := VerticalLayout {
-                                        width: parent.width;
-                                        for l in root.laps: HorizontalLayout {
-                                            height: 24px;
-                                            padding-left: 16px;
-                                            padding-right: 16px;
-                                            Text { text: l.n; color: Look.soft(0.55); font-size: 12px; width: 40px; vertical-alignment: center; }
+                            Text {
+                                accessible-role: none;
+                                x: pad;
+                                y: pad - 2px;
+                                width: more.x - self.x;
+                                height: 24px;
+                                text: sw-page.chosen && sw-page.c.label != "" ? sw-page.c.label : @tr("Stopwatch");
+                                color: Look.fg;
+                                font-size: 16px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            // Rename, copy the laps, delete.
+                            more := TileButton {
+                                visible: sw-page.chosen;
+                                x: parent.width - self.width - 8px;
+                                y: 7px;
+                                size: root.mobile ? 44px : 34px;
+                                icon: Icons.more-vert;
+                                spoken: UiTxt.menu;
+                                clicked => { root.item-menu("sw", sw-page.c.id, self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                            }
+                            FitText {
+                                x: pad;
+                                y: pad + 24px;
+                                width: parent.width - 2 * pad;
+                                height: parent.height - self.y - pad + 6px;
+                                size: min(110px, self.height * 0.96);
+                                text: sw-page.chosen ? root.sw-big : "0:00.00";
+                                like: self.text.character-count > 8 ? "0:00:00.00" : self.text.character-count > 7 ? "00:00.00" : "0:00.00";
+                            }
+                        }
+                        // The laps, newest first; then the other stopwatches.
+                        Rectangle {
+                            vertical-stretch: 1;
+                            sl-flick := Flickable {
+                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
+                                property <length> tile-h: root.mobile ? 130px : 100px;
+                                property <int> n: max(0, root.sws.length - 1);
+                                property <length> lap-h: root.mobile ? 40px : 32px;
+                                property <length> laps-h: root.laps.length == 0 ? 0px : root.laps.length * self.lap-h + 16px;
+                                property <length> after: self.laps-h + (root.laps.length == 0 ? 0px : root.gap);
+                                content-height: self.after + Math.ceil(self.n / self.cols) * (self.tile-h + root.gap);
+                                TouchArea {
+                                    width: parent.width;
+                                    height: max(sl-flick.content-height, sl-flick.height);
+                                    pointer-event(e) => {
+                                        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                                            root.item-menu(sw-page.chosen && self.mouse-y < sl-flick.laps-h ? "sw" : "list", sw-page.chosen ? sw-page.c.id : "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                        }
+                                    }
+                                }
+                                if root.laps.length > 0: GlassTile {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: sl-flick.laps-h;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    button: false;
+                                    for l[i] in root.laps: Rectangle {
+                                        x: 18px;
+                                        y: 8px + i * sl-flick.lap-h;
+                                        width: parent.width - 36px;
+                                        height: sl-flick.lap-h;
+                                        if i > 0: Rectangle { y: 0px; height: 1px; background: Look.fg.with-alpha(0.12); }
+                                        HorizontalLayout {
+                                            spacing: 10px;
+                                            Text { text: @tr("Lap") + " " + l.n; color: Look.soft(0.7); font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                                             Text {
                                                 text: l.lap;
                                                 color: l.kind == 1 ? (Look.light ? #1b7f3b : #7ee08f) : l.kind == 2 ? Look.danger-ink : Look.fg;
                                                 animate color { duration: Motion.hover; }
-                                                font-size: 13px;
-                                                horizontal-stretch: 1;
+                                                font-size: 15px;
+                                                font-weight: 500;
                                                 vertical-alignment: center;
                                             }
-                                            Text { text: l.total; color: Look.soft(0.65); font-size: 12px; vertical-alignment: center; }
+                                            Text { min-width: 76px; text: l.total; color: Look.soft(0.65); font-size: 13px; horizontal-alignment: right; vertical-alignment: center; }
                                         }
                                     }
                                 }
-                                TouchArea {
-                                    pointer-event(e) => {
-                                        if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
-                                            root.item-menu("sw", c.id, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                        }
-                                    }
+                                for c[i] in root.sws: SwTile {
+                                    property <int> at: i > root.sw-sel ? i - 1 : i;
+                                    visible: i != root.sw-sel;
+                                    x: Math.mod(self.at, sl-flick.cols) * (sl-flick.tile-w + root.gap);
+                                    y: sl-flick.after + Math.floor(self.at / sl-flick.cols) * (sl-flick.tile-h + root.gap);
+                                    width: sl-flick.tile-w;
+                                    height: sl-flick.tile-h;
+                                    card: c;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    clicked => { root.sw-act(c.id, "select"); keys.focus(); }
+                                    double-clicked => { root.sw-act(c.id, "rename"); }
+                                    toggle => { root.sw-act(c.id, "toggle"); }
+                                    right-clicked(x, y) => { root.item-menu("sw", c.id, x, y); }
                                 }
-                                ScrollHint { x: lf.width - 4px; view-height: lf.height; content-height: lf.content-height; content-y: lf.content-y; }
+                            }
+                            ScrollHint { x: sl-flick.width - 4px; view-height: sl-flick.height; content-height: sl-flick.content-height; content-y: sl-flick.content-y; }
+                        }
+                        HorizontalLayout {
+                            spacing: root.gap;
+                            height: clamp(area.page-h * 0.15, 56px, root.mobile ? 116px : 84px);
+                            WordTile {
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                size: 20px;
+                                tint: root.tint;
+                                touch: root.mobile;
+                                enabled: sw-page.chosen;
+                                text: sw-page.chosen && !sw-page.c.running ? @tr("Reset") : @tr("Lap");
+                                clicked => { root.sw-act(sw-page.c.id, sw-page.c.running ? "lap" : "reset"); }
+                            }
+                            WordTile {
+                                horizontal-stretch: 1;
+                                preferred-width: 0px;
+                                size: 20px;
+                                on: true;
+                                tint: root.tint;
+                                touch: root.mobile;
+                                text: sw-page.chosen && sw-page.c.running ? @tr("Stop") : @tr("Start");
+                                // With no stopwatch yet it makes one.
+                                clicked => { if (sw-page.chosen) { root.sw-act(sw-page.c.id, "toggle"); } else { root.key("space"); } }
                             }
                         }
+                    }
+
+                    // ------------------------------------------------ world clocks
+                    world-page := VerticalLayout {
+                        property <bool> here: root.page == "" && root.pane-tab == 4 && !root.compact;
+                        x: here ? 0px : 30px * Motion.shift;
+                        animate x { duration: Motion.move; easing: Ease.out; }
+                        opacity: here ? 1 : 0;
+                        visible: self.opacity > 0.01;
+                        animate opacity { duration: root.fade; easing: Ease.out; }
+                        width: parent.width;
+                        height: parent.height;
+                        spacing: root.gap;
+                        if root.two: PaneTitle { text: @tr("World clocks"); }
                         Rectangle {
                             vertical-stretch: 1;
-                            sl-flick := Flickable {
-                                content-height: sl-col.preferred-height;
+                            wd-flick := Flickable {
+                                property <int> cols: root.columns(self.width, root.mobile ? 164px : 150px);
+                                property <length> tile-w: (self.width - (self.cols - 1) * root.gap) / self.cols;
+                                property <length> tile-h: root.mobile ? 148px : 122px;
+                                content-height: Math.ceil((root.world.length + 1) / self.cols) * (self.tile-h + root.gap);
                                 TouchArea {
                                     width: parent.width;
-                                    height: max(sl-col.preferred-height, sl-flick.height);
+                                    height: max(wd-flick.content-height, wd-flick.height);
                                     pointer-event(e) => {
                                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
                                             root.item-menu("list", "", self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                         }
                                     }
                                 }
-                                sl-col := VerticalLayout {
-                                    width: parent.width;
-                                    spacing: 5px;
-                                    alignment: start;
-                                    for c in root.sws: SwLine {
-                                        visible: root.sws.length > 1;
-                                        height: root.sws.length > 1 ? 48px : 0px;
-                                        card: c;
-                                        tint: root.tint;
-                                        pick => { root.sw-act(c.id, "select"); keys.focus(); }
-                                        action(a) => { root.sw-act(c.id, a); }
-                                        menu(x, y) => { root.item-menu("sw", c.id, x, y); }
-                                    }
+                                for w[i] in root.world: WorldCard {
+                                    x: Math.mod(i, wd-flick.cols) * (wd-flick.tile-w + root.gap);
+                                    y: Math.floor(i / wd-flick.cols) * (wd-flick.tile-h + root.gap);
+                                    width: wd-flick.tile-w;
+                                    height: wd-flick.tile-h;
+                                    city: w;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    // A press opens what can be done with it.
+                                    clicked => { root.item-menu("world", w.tz, self.absolute-position.x + self.width, self.absolute-position.y + self.height * 0.5); }
+                                    right-clicked(x, y) => { root.item-menu("world", w.tz, x, y); }
+                                }
+                                AddTile {
+                                    x: Math.mod(root.world.length, wd-flick.cols) * (wd-flick.tile-w + root.gap);
+                                    y: Math.floor(root.world.length / wd-flick.cols) * (wd-flick.tile-h + root.gap);
+                                    width: wd-flick.tile-w;
+                                    height: wd-flick.tile-h;
+                                    tint: root.tint;
+                                    touch: root.mobile;
+                                    text: @tr("Add a world clock");
+                                    clicked => { root.header("add"); }
                                 }
                             }
-                            if root.sws.length == 0: EmptyAdd {
-                                text: @tr("No stopwatch yet. Press + to start one.");
-                                accent: root.tint.accent;
-                                clicked => { root.header("add"); }
-                            }
+                            ScrollHint { x: wd-flick.width - 4px; view-height: wd-flick.height; content-height: wd-flick.content-height; content-y: wd-flick.content-y; }
                         }
                     }
                     }
@@ -1367,7 +1493,6 @@ export component ClockWindow inherits Window {
                         if here: DocPage { rows: root.about-rows; accent: root.tint.accent; chose(id) => { root.setting(id); } }
                     }
                 }
-                }
             }
 
             // ------------------------------------------------ the sheet
@@ -1385,6 +1510,8 @@ export component ClockWindow inherits Window {
                 property <string> last;
                 changed want => { if (self.want != "") { self.last = self.want; } }
                 property <string> kind: root.sheet != "" ? root.sheet : self.last;
+                // The keys are as high as the sheet has room for.
+                property <length> key-h: clamp((self.height - 350px) / 4, 36px, 64px);
                 // One pane: under the title. Two: a dialog in the middle.
                 x: (parent.width - self.width) / 2;
                 width: parent.width - 12px - root.t-two * max(0px, parent.width - 12px - 440px);
@@ -1396,7 +1523,7 @@ export component ClockWindow inherits Window {
                 opacity: open ? 1 : 0;
                 animate opacity { duration: Motion.pop; easing: Ease.out; }
                 visible: open || (self.opacity > 0.01 && self.y < parent.height - 1px);
-                border-radius: 16px;
+                border-radius: 22px;
                 background: @linear-gradient(160deg, Look.paper(root.tint.top, root.tint.note) 0%, Look.paper(root.tint.bottom, root.tint.note.darker(0.04)) 100%);
                 border-width: 1px;
                 border-color: Look.fg.with-alpha(0.2);
@@ -1415,14 +1542,14 @@ export component ClockWindow inherits Window {
                         reject
                     }
                     VerticalLayout {
-                        padding: 12px;
+                        padding: 14px;
                         spacing: 8px;
                         // Cancel · title · Save
                         HorizontalLayout {
-                            height: 30px;
+                            height: 40px;
                             spacing: 8px;
                             SheetButton { text: @tr("Cancel"); clicked => { root.sheet-done(false); } }
-                            Text { text: root.sheet-title; color: Look.fg; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: root.sheet-title; color: Look.fg; font-size: 16px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                             if sheet-box.kind == "alarm" || sheet-box.kind == "timer" || sheet-box.kind == "label": SheetButton {
                                 text: sheet-box.kind == "timer" && !root.sheet-edit ? @tr("Start") : @tr("Save");
                                 strong: true;
@@ -1441,7 +1568,7 @@ export component ClockWindow inherits Window {
                                 HorizontalLayout {
                                     alignment: center;
                                     spacing: 6px;
-                                    Text { text: root.sheet-time; color: Look.fg; font-size: 40px; font-weight: 300; letter-spacing: 1px; }
+                                    Text { text: root.sheet-time; color: Look.fg; font-size: 40px + (sheet-box.key-h - 36px) * 0.8; font-weight: 400; letter-spacing: 1px; }
                                     if root.sheet-ampm != "": VerticalLayout {
                                         alignment: center;
                                         Chip {
@@ -1456,6 +1583,8 @@ export component ClockWindow inherits Window {
                                 HorizontalLayout {
                                     alignment: center;
                                     TimeKeypad {
+                                    key-width: min(104px, (sheet-box.width - 28px - 12px) / 3);
+                                    key-height: sheet-box.key-h;
                                         accent: root.tint.accent;
                                         double-zero: true;
                                         key(k) => { root.sheet-key(k); sheet-keys.focus(); }
@@ -1463,32 +1592,39 @@ export component ClockWindow inherits Window {
                                 }
                                 // Weekdays (alarm).
                                 if sheet-box.kind == "alarm": HorizontalLayout {
-                                    alignment: center;
-                                    spacing: 4px;
-                                    for d[i] in root.day-names: Chip {
-                                        text: d;
+                                    height: clamp(sheet-box.key-h * 0.85, 40px, 52px);
+                                    spacing: 5px;
+                                    for d[i] in root.day-names: GlassTile {
+                                        horizontal-stretch: 1;
+                                        preferred-width: 0px;
+                                        radius: 14px;
+                                        tint: root.tint;
                                         on: root.sheet-days[i];
-                                        accent: root.tint.accent;
+                                        accessible-role: checkbox;
+                                        accessible-label: d;
+                                        accessible-checked: self.on;
+                                        accessible-action-default => { root.sheet-day(i); }
                                         clicked => { root.sheet-day(i); }
+                                        Text { accessible-role: none; text: d; color: parent.ink; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                                 // The name.
                                 Rectangle {
-                                    height: 34px;
-                                    border-radius: 10px;
+                                    height: 44px;
+                                    border-radius: 14px;
                                     background: label-in.has-focus ? Look.fg.with-alpha(0.14) : Look.fg.with-alpha(0.08);
                                     animate background { duration: Motion.hover; }
                                     border-width: 1px;
                                     border-color: label-in.has-focus ? root.tint.accent : Look.fg.with-alpha(0.15);
                                     animate border-color { duration: Motion.hover; }
-                                    if root.sheet-label == "": Text { x: 10px; text: @tr("Name (optional)"); color: Look.soft(0.44); font-size: 13px; vertical-alignment: center; height: parent.height; }
+                                    if root.sheet-label == "": Text { x: 14px; text: @tr("Name (optional)"); color: Look.soft(0.44); font-size: 14px; vertical-alignment: center; height: parent.height; }
                                     label-in := TextInput {
-                                        x: 10px;
-                                        width: parent.width - 20px;
+                                        x: 14px;
+                                        width: parent.width - 28px;
                                         height: parent.height;
                                         text <=> root.sheet-label;
                                         color: Look.fg;
-                                        font-size: 13px;
+                                        font-size: 14px;
                                         vertical-alignment: center;
                                         single-line: true;
                                         accessible-label: @tr("Name");

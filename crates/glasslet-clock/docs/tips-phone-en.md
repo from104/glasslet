@@ -1,14 +1,14 @@
-#### Four tabs
+#### The first screen and its tiles
 
-[narrow] - The tabs at the top switch between clock, alarms, timers and stopwatches.
-[wide] - The clock stays in sight; the tabs beside or under it switch between alarms, timers and stopwatches.
-[narrow] - **+** at the top adds a world clock, alarm, timer or stopwatch to the tab shown.
-[wide] - The **+** at the top adds an alarm, timer or stopwatch to the tab shown. The **+** under the clock adds a world clock.
+[narrow] - Tap a tile under the clock to open alarms, timers, the stopwatch or world clocks. Back, or a swipe to the right: the first screen.
+[wide] - Tap a tile to open its page beside or under it. The clock and the tiles stay in sight.
+- The **+** at the top adds one to the page shown. On the first screen it asks what to add.
 
 %%
 
 #### Alarms
 
+- Tap an alarm tile to switch it on or off. The pencil edits it, a long press opens its menu.
 - Tap the time on the keypad (0730 is 07:30), pick the days, save.
 - More holds every n days or weeks, monthly, yearly, lunar dates and skip holidays.
 

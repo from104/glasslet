@@ -1,9 +1,9 @@
-#### One key per tab
+#### The first screen and its tiles
 
-[narrow] - **1** Clock, **2** Alarms, **3** Timers, **4** Stopwatch. **← →** move too.
-[wide] - The clock stays in sight. **2** Alarms, **3** Timers, **4** Stopwatch. **← →** move too.
-[narrow] - **+** or **N**: add a world clock, an alarm, a timer or a stopwatch to this tab.
-[wide] - The **+** at the top or **N**: add an alarm, a timer or a stopwatch to this tab. The **+** under the clock adds a world clock.
+[narrow] - Press a tile to open its page. **←** or **Esc**: back to the first screen.
+[wide] - Press a tile to open its page beside or under it. The clock and the tiles stay in sight.
+- **1** first screen, **2** Alarms, **3** Timers, **4** Stopwatch, **5** World clocks. **← →** move too.
+- **+** or **N**: add one to the page shown. On the first screen it asks what to add.
 
 %%
 
@@ -16,7 +16,8 @@
 
 #### On and off
 
-- **Space**: switch the chosen alarm on or off. Start or pause the chosen timer or stopwatch.
+- Press an alarm tile to switch it on or off. The pencil edits it.
+- The **arrow keys** choose an alarm, **Space** switches it. **Space** starts or pauses the chosen timer or stopwatch.
 
 %%
 

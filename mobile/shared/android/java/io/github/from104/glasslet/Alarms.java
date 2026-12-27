@@ -35,20 +35,32 @@ public final class Alarms {
     static final int NOTICE_ID = 7001;
     private static final int CODE_BASE = 1000;
 
-    /** The next fire times (wall clock ms) with their titles; replaces the last list. */
+    /**
+     * The next fire times (wall clock ms) with their titles; replaces the last
+     * list. A title that starts with U+001E is a timer's (kept in "timers").
+     */
     public static void schedule(Context c, long[] at, String[] titles) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         cancelAll(c, p.getInt("n", 0));
         StringBuilder times = new StringBuilder();
         StringBuilder names = new StringBuilder();
+        StringBuilder timers = new StringBuilder();
         for (int i = 0; i < at.length; i++) {
+            boolean timer = titles[i].startsWith("\u001e");
+            timers.append(timer ? 't' : 'a');
+            if (timer) titles[i] = titles[i].substring(1);
             set(c, i, at[i], titles[i]);
             if (i > 0) { times.append(','); names.append('\u001f'); }
             times.append(at[i]);
             names.append(titles[i]);
         }
-        p.edit().putInt("n", at.length).putString("at", times.toString()).putString("titles", names.toString()).apply();
-        // Clock's home screen widget shows the next one (no receiver elsewhere).
+        p.edit().putInt("n", at.length).putString("at", times.toString()).putString("titles", names.toString())
+                .putString("timers", timers.toString()).apply();
+        widgets(c);
+    }
+
+    /** Clock's home screen widgets show the next one (no receiver elsewhere). */
+    static void widgets(Context c) {
         c.sendBroadcast(new Intent("io.github.from104.glasslet.WIDGET").setPackage(c.getPackageName()));
     }
 

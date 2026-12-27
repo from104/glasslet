@@ -1,0 +1,213 @@
+// Glass tiles (design system: GlassTile): one thing on its own pane of the
+// glass. Clock's first screen and lists are made of them.
+
+import { Look, Tint, Motion, Ease, KeyFocus } from "base.slint";
+
+// One line of figures, as large as fits: `size` at most, less when the line
+// would be wider than the element.
+export component FitText inherits Rectangle {
+    in property <string> text;
+    in property <length> size;
+    in property <int> weight: 400;
+    in property <color> ink: Look.fg;
+    in property <TextHorizontalAlignment> align: left;
+    // The measure: digits of one width, so running figures do not breathe.
+    in property <string> like: text;
+    out property <length> fitted: Math.min(root.size, root.width / Math.max(0.01, ruler.preferred-width / 100px));
+    preferred-height: root.size * 1.2;
+    // Both texts are placed by hand (x, y), so a layout takes no size from
+    // them: the place decides, never the text.
+    ruler := Text { x: 0px; y: 0px; accessible-role: none; visible: false; text: root.like; font-size: 100px; font-weight: root.weight; }
+    Text {
+        x: 0px;
+        y: 0px;
+        accessible-role: none;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        animate color { duration: Motion.hover; }
+        font-size: root.fitted;
+        font-weight: root.weight;
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+    }
+}
+
+// The dashed edge of an empty place (a Path has no dashes): bars along the
+// straight sides, short arcs round the corners.
+component Dashes inherits Rectangle {
+    in property <length> radius;
+    in property <color> ink;
+    property <length> line: 1.5px;
+    property <length> wide: Math.max(0px, root.width - 2 * root.radius);
+    property <length> tall: Math.max(0px, root.height - 2 * root.radius);
+    property <int> across: Math.max(1, Math.round(root.wide / 11px));
+    property <int> down: Math.max(1, Math.round(root.tall / 11px));
+    for i in root.across * 2: Rectangle {
+        property <int> n: Math.mod(i, root.across);
+        x: root.radius + (self.n + 0.22) * root.wide / root.across;
+        y: i < root.across ? 0px : root.height - root.line;
+        width: root.wide / root.across * 0.56;
+        height: root.line;
+        background: root.ink;
+    }
+    for i in root.down * 2: Rectangle {
+        property <int> n: Math.mod(i, root.down);
+        y: root.radius + (self.n + 0.22) * root.tall / root.down;
+        x: i < root.down ? 0px : root.width - root.line;
+        height: root.tall / root.down * 0.56;
+        width: root.line;
+        background: root.ink;
+    }
+    for i in 12: Path {
+        property <int> corner: Math.floor(i / 3);
+        property <angle> from: self.corner * 90deg + (Math.mod(i, 3) + 0.22) * 30deg;
+        property <angle> to: self.from + 17deg;
+        property <float> r: root.radius / 1px - 0.75;
+        property <float> cx: self.corner == 0 || self.corner == 1 ? root.width / 1px - root.radius / 1px : root.radius / 1px;
+        property <float> cy: self.corner == 1 || self.corner == 2 ? root.height / 1px - root.radius / 1px : root.radius / 1px;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: root.ink;
+        stroke-width: root.line;
+        MoveTo { x: cx + r * Math.sin(from); y: cy - r * Math.cos(from); }
+        ArcTo { x: cx + r * Math.sin(to); y: cy - r * Math.cos(to); radius-x: r; radius-y: r; sweep: true; }
+    }
+}
+
+// The pane itself. What it says is its children, in `ink` and `soft-ink`; the
+// owner sets the accessible role and label.
+export component GlassTile inherits Rectangle {
+    in property <Tint> tint;
+    // Finger-sized corners.
+    in property <bool> touch;
+    // Solid accent: switched on, or the main action.
+    in property <bool> on;
+    // An empty place to add something.
+    in property <bool> add;
+    // Filled from the foot, 0 to 1; below 0 no fill.
+    in property <float> fill: -1;
+    in property <color> fill-ink: tint.accent;
+    // Shown in the pane beside it.
+    in property <bool> chosen;
+    // Picked with others (Ctrl, Shift), and the arrow keys' place.
+    in property <bool> selected;
+    in property <bool> current;
+    // Something to press; else a plain pane.
+    in property <bool> button: true;
+    in property <bool> enabled: true;
+    // Its own stop in the Tab order.
+    in property <bool> tab-stop: button;
+    // Ctrl, Shift.
+    callback clicked(bool, bool);
+    callback double-clicked;
+    // The right button, or a long press of a finger; where, in the window.
+    callback right-clicked(length, length);
+    out property <bool> pressed: button && enabled && ta.pressed;
+    in-out property <length> radius: touch ? 26px : 20px;
+    out property <color> ink: on ? Look.paper(tint.top, tint.note) : Look.fg;
+    out property <color> soft-ink: on ? Look.paper(tint.top, tint.note) : Look.soft(0.66);
+    forward-focus: kf;
+    border-radius: root.radius;
+    opacity: root.enabled ? 1 : 0.45;
+    animate opacity { duration: Motion.hover; }
+    property <float> press-scale: root.pressed && Motion.moves ? 0.97 : 1;
+    animate press-scale { duration: Motion.press; easing: Ease.out; }
+    transform-scale-x: root.press-scale;
+    transform-scale-y: root.press-scale;
+
+    // The glass.
+    Rectangle {
+        visible: !root.add;
+        border-radius: root.radius;
+        background: Look.light
+            ? @linear-gradient(160deg, #ffffff.with-alpha(0.82) 0%, #ffffff.with-alpha(0.5) 100%)
+            : @linear-gradient(160deg, Look.fg.with-alpha(0.17) 0%, Look.fg.with-alpha(0.07) 100%);
+        border-width: 1px;
+        border-color: Look.light
+            ? @linear-gradient(160deg, #ffffff 0%, Look.fg.with-alpha(0.16) 100%)
+            : @linear-gradient(160deg, Look.fg.with-alpha(0.42) 0%, Look.fg.with-alpha(0.12) 45%, Look.fg.with-alpha(0.2) 100%);
+    }
+    // Hover and press.
+    Rectangle {
+        border-radius: root.radius;
+        background: Look.fg.with-alpha(root.on ? 0 : root.pressed ? 0.14 : root.button && ta.has-hover ? 0.07 : 0);
+        animate background { duration: Motion.hover; }
+    }
+    // The liquid: as high as what is left.
+    if root.fill >= 0: Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        Rectangle {
+            // A jump (reset, a minute more) glides; the steady fall of a
+            // running timer is small steps, and needs no animation.
+            property <float> level: Math.clamp(root.fill, 0, 1);
+            y: parent.height - self.height;
+            height: parent.height * self.level;
+            animate level { duration: Motion.move; easing: Ease.out; }
+            background: @linear-gradient(180deg, root.fill-ink.transparentize(Look.light ? 0.5 : 0.6) 0%, root.fill-ink.transparentize(Look.light ? 0.62 : 0.76) 100%);
+            Rectangle { y: 0; height: 1px; background: root.fill-ink.transparentize(0.35); }
+        }
+    }
+    // The solid accent fades over the glass.
+    Rectangle {
+        border-radius: root.radius;
+        background: Look.ink(root.tint.accent);
+        opacity: root.on ? (ta.has-hover && root.button ? 0.92 : 1) : 0;
+        animate opacity { duration: Motion.hover; }
+        visible: self.opacity > 0.01;
+    }
+    if root.add: Dashes { radius: root.radius; ink: Look.fg.with-alpha(0.42); }
+
+    ta := TouchArea {
+        enabled: root.button && root.enabled;
+        property <bool> ctrl;
+        property <bool> shift;
+        property <bool> held;
+        clicked => {
+            if (!self.held) { root.clicked(self.ctrl, self.shift); }
+        }
+        double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.ctrl = e.modifiers.control;
+                self.shift = e.modifiers.shift;
+                self.held = false;
+            }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.right-clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    // A finger has no right button.
+    Timer {
+        interval: 550ms;
+        running: root.touch && ta.pressed && !ta.held;
+        triggered => {
+            ta.held = true;
+            root.right-clicked(ta.absolute-position.x + ta.mouse-x, ta.absolute-position.y + ta.mouse-y);
+        }
+    }
+
+    // Before the children: Tab comes to the tile, then to what is on it.
+    kf := KeyFocus { enabled: root.tab-stop && root.enabled; radius: root.radius; press => { root.clicked(false, false); } }
+
+    @children
+
+    // Picked, shown beside, or the arrow keys' place: a ring inside the edge.
+    Rectangle {
+        x: root.on ? 4px : 0px;
+        y: self.x;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        border-radius: root.radius - self.x;
+        border-width: 2px;
+        border-color: root.on ? root.ink : root.chosen ? Look.ink(root.tint.accent) : Look.fg.with-alpha(0.8);
+        opacity: root.selected || root.current || root.chosen ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+        visible: self.opacity > 0.01;
+    }
+}

@@ -189,7 +189,6 @@ Stopwatch deleted	스톱워치를 지웠습니다
 Stopwatch {}	스톱워치 {}
 Sweeping seconds hand	초침 부드럽게
 System	시스템
-Tabs: 1 Clock · 2 Alarms · 3 Timers · 4 Stopwatch, or ← →.	탭: 1 시계 · 2 알람 · 3 타이머 · 4 스톱워치, 또는 ← →.
 The alarms file was damaged; kept as {}	알람 파일이 깨져서 {}(으)로 보관했습니다
 The alarms in the trash will be gone for good.	휴지통의 알람이 영구히 지워집니다.
 The command line: glasslet-cli clock --help	명령줄: glasslet-cli clock --help
@@ -265,8 +264,18 @@ Face with hands	바늘 시계판
 Face	시계판
 Digital (flip clock)	디지털(플립 시계)
 Hands	바늘
-F on the clock: hands or the flip clock.	시계 탭에서 F: 시계판 바꾸기(바늘, 플립 시계).
 F5: sync now · F6: short tips · Ctrl+C: copy laps · Menu key: the menu.	F5: 지금 동기화 · F6: 짧은 팁 · Ctrl+C: 랩 복사 · Menu 키: 메뉴.
 Notifications are off: alarms cannot ring while Clock is closed.	알림이 꺼져 있어 Clock을 닫으면 알람이 울리지 않습니다.
 Full-screen notifications are off: a locked phone stays dark when an alarm rings.	전체 화면 알림이 꺼져 있어 잠긴 휴대전화에서 알람 화면이 켜지지 않습니다.
 Allow	허용
+World clocks	세계 시계
+Add	추가
+Next alarm	다음 알람
+{} timers	타이머 {}개
+Ended	끝남
+Paused	멈춤
+Running	재는 중
+Stopped	멈춤
+1 the first screen · 2 Alarms · 3 Timers · 4 Stopwatch · 5 World clocks, or ← →. Esc: back to the first screen.	1 첫 화면 · 2 알람 · 3 타이머 · 4 스톱워치 · 5 세계 시계, 또는 ← →. Esc: 첫 화면으로.
+On the alarms the arrow keys go from tile to tile.	알람에서는 화살표 키로 타일 사이를 옮깁니다.
+F on the first screen: hands or the flip clock.	첫 화면에서 F: 시계판 바꾸기(바늘, 플립 시계).

@@ -6,6 +6,73 @@ pub const MONTHS: [&str; 12] = [
 pub const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 pub const WEEKDAYS_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 
+/// How far a zone's clock is from the one here: `8시간 늦음`, `4 h 30 min
+/// ahead`.
+#[must_use]
+pub fn apart(secs: i32, lang: &str) -> String {
+    let ko = lang == "ko";
+    let a = secs.unsigned_abs() / 60;
+    let (h, m) = (a / 60, a % 60);
+    let far = match (ko, h, m) {
+        (true, 0, 0) => return "같은 시각".into(),
+        (false, 0, 0) => return "same time".into(),
+        (true, 0, _) => format!("{m}분"),
+        (true, _, 0) => format!("{h}시간"),
+        (true, ..) => format!("{h}시간 {m}분"),
+        (false, 0, _) => format!("{m} min"),
+        (false, _, 0) => format!("{h} h"),
+        (false, ..) => format!("{h} h {m} min"),
+    };
+    let way = match (ko, secs > 0) {
+        (true, true) => "빠름",
+        (true, false) => "늦음",
+        (false, true) => "ahead",
+        (false, false) => "behind",
+    };
+    format!("{far} {way}")
+}
+
+/// The weekday and the date in words: `일요일`, `12월 27일`; `Sunday`,
+/// `December 27`.
+#[must_use]
+pub fn date_words(d: glasslet_cal_core::Date, lang: &str) -> (String, String) {
+    const DAYS: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    const LONG: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let wd = usize::from(d.weekday());
+    if lang == "ko" {
+        (
+            format!("{}요일", WEEKDAYS_KO[wd]),
+            format!("{}월 {}일", d.m, d.d),
+        )
+    } else {
+        (
+            DAYS[wd].into(),
+            format!("{} {}", LONG[usize::from(d.m) - 1], d.d),
+        )
+    }
+}
+
 /// A timer's length or what is left: `5:00`, `25:30`, `1:02:03`.
 #[must_use]
 pub fn hms(ms: i64) -> String {
@@ -104,5 +171,20 @@ pub fn day(d: glasslet_cal_core::Date, today: glasslet_cal_core::Date, lang: &st
         1 => (if ko { "내일" } else { "Tomorrow" }).into(),
         _ if ko => format!("{}/{}({})", d.m, d.d, WEEKDAYS_KO[wd]),
         _ => format!("{} {}/{}", WEEKDAYS_EN[wd], d.m, d.d),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_for_the_tiles() {
+        let d = glasslet_cal_core::Date::parse("2026-12-27").unwrap();
+        assert_eq!(date_words(d, "ko"), ("일요일".into(), "12월 27일".into()));
+        assert_eq!(date_words(d, "en"), ("Sunday".into(), "December 27".into()));
+        assert_eq!(apart(-8 * 3600, "ko"), "8시간 늦음");
+        assert_eq!(apart(16200, "en"), "4 h 30 min ahead");
+        assert_eq!(apart(0, "ko"), "같은 시각");
     }
 }

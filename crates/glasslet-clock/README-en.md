@@ -2,14 +2,14 @@
 
 [한국어](README.md)
 
-A glass clock (hands or flip-clock face) that lives in the tray, part of the [Glasslet Suite](../../README-en.md). First version, in Suite 0.3.0.
+A glass clock (hands or flip-clock face) that lives in the tray, part of the [Glasslet Suite](../../README-en.md). The first screen holds the clock and four tiles (next alarm, timers, stopwatch, world clocks); a press on a tile opens its page. First version, in Suite 0.3.0.
 
 ## Features
 
-- **The clock.** A face with a digital line, the lunar date and clocks for other time zones. The face is hands or the flip clock (digital). The digital line under the hands is a small flip clock too. Change it with the *Face* setting, the face menu, `F` on the clock tab or `glasslet-cli clock face`. Flip cards fold over on a change, and at once with reduced motion.
-- **Android home-screen widgets.** The time, the date and the next alarm (with its name), as a text clock, a digital (flip) clock or an analog clock. A tap opens Clock. Glass look, light and dark, resizable.
-- **Alarms without a limit.** Days of the week, every n days or weeks, monthly (`15`, `last`, `3rd tue`), yearly, Korean lunar dates (1900–2050, leap months too), and skipping Korean public holidays. Deleted alarms go to a trash with Undo.
-- **Timers and stopwatches**, several at once, with laps.
+- **The clock.** A dial with the date, the lunar date and a digital line. World clocks have a tile for each city. The face is hands or the flip clock (digital). The digital line under the hands is a small flip clock too. Change it with the *Face* setting, the face menu, `F` on the first screen or `glasslet-cli clock face`. Flip cards fold over on a change, and at once with reduced motion.
+- **Android home-screen widgets.** The time, the date and the next alarm (with its name). Four kinds: digital (flip), analog, text, and the next alarm with the next timer (time left). A tap opens Clock. Glass look, light and dark, resizable.
+- **Alarms without a limit.** A tile for each alarm; a press switches it on or off. Days of the week, every n days or weeks, monthly (`15`, `last`, `3rd tue`), yearly, Korean lunar dates (1900–2050, leap months too), and skipping Korean public holidays. Deleted alarms go to a trash with Undo.
+- **Timers and stopwatches**, several at once, with laps. A timer tile is filled as high as the time left.
 - **Ringing.** A ringing window and a system notification, with snooze. Alarms missed while the computer was off or asleep are shown when it comes back.
 - **Memo reminders.** *Remind me* in a Glasslet Memo memo rings here and opens that memo.
 - **Scripts.** [`glasslet-cli clock`](../glasslet-cli/README-en.md#clock) reads and changes the same alarms, timers and stopwatches.

@@ -9,4 +9,9 @@
     <string name="flip_description">플립 시계, 날짜, 다음 알람</string>
     <string name="dial_label">아날로그 시계</string>
     <string name="dial_description">바늘 시계, 날짜, 다음 알람</string>
+    <string name="alarm">알람</string>
+    <string name="timer">타이머</string>
+    <string name="none">없음</string>
+    <string name="next_label">알람과 타이머</string>
+    <string name="next_description">다음 알람과 타이머를 타일 두 개로</string>
 </resources>

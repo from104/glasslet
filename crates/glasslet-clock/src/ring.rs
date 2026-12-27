@@ -557,9 +557,6 @@ fn show_ring(app: &Shared) {
         })
         .collect();
     let first = &a.ringing[0];
-    let p = zone::parts(first.at, &tz);
-    r.set_hours(f32::from(p.h % 12) + f32::from(p.m) / 60.0);
-    r.set_minutes(f32::from(p.m));
     r.set_late(if first.late >= 60_000 {
         tf("{} min late", &[&(first.late / 60_000).to_string()]).into()
     } else {

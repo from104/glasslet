@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Clock: a page of world clocks. Each city is a tile with a small dial, the time and the difference from here. Its tile on the first screen, the `5` key and `--tab world` open it.
+- Android home screen widget "Alarm and timer": the next alarm and a running timer as two tiles.
+
+### Changed
+
+- Clock is redesigned as glass tiles. In place of the tabs, the first screen holds the clock and four tiles (next alarm, timers, stopwatch, world clocks); a press on a tile opens its page. `Esc`, ← and Android's Back return to the first screen.
+- Clock alarms: the whole tile switches the alarm. A tile that is on is solid tint, a pencil edits it. An alarm switched off keeps its place, and the arrow keys go from tile to tile.
+- Clock timers: a tile is filled as high as the time left. Lap and Stop, and the timer presets, are large buttons at the foot.
+- Clock's ringing screen is made of tiles. On a phone Dismiss takes all the room left.
+- Clock: the date and the lunar date are off the dial, clear of the hands. The first window on a new PC is 400×740.
+- Clock: larger keypad and weekday buttons. The Android flip and analog widgets have the same tiles.
+
 ## [0.4.7] 2026-12-25
 
 Changes since 0.4.6. Layouts for Android tablets and foldables (Clock and Memo in two panes; standing half open, Clock and Calc split into an upper and a lower half). Clock has a flip clock, two Android home screen widgets and a changed alarm over the lock screen. Fixed: folding or unfolding the device restarted Calc, Memo and Clock. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.

@@ -10,4 +10,9 @@
     <string name="flip_description">A flip clock with the date and the next alarm</string>
     <string name="dial_label">Analog clock</string>
     <string name="dial_description">A dial with hands, the date and the next alarm</string>
+    <string name="alarm">Alarm</string>
+    <string name="timer">Timer</string>
+    <string name="none">None</string>
+    <string name="next_label">Alarm and timer</string>
+    <string name="next_description">The next alarm and the next timer, as two tiles</string>
 </resources>

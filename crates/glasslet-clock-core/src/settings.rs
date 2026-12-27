@@ -191,7 +191,7 @@ impl Settings {
             sort: text_of("sort", "next"),
             size: pair("size").map(|(w, h)| (to_int::<u32>(w.max(1)), to_int::<u32>(h.max(1)))),
             pos: pair("pos").map(|(x, y)| (to_int::<i32>(x), to_int::<i32>(y))),
-            tab: num("tab", 0).min(3) as u8,
+            tab: num("tab", 0).min(4) as u8,
             show_tips: obj.get("showTips").and_then(Value::as_bool),
             extra: obj
                 .iter()

@@ -10,7 +10,11 @@ public class AlarmReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         try {
             if (Alarms.DISMISS.equals(i.getAction())) Alarms.dismiss(c);
-            else Alarms.ring(c, i.getStringExtra("title"));
+            else {
+                Alarms.ring(c, i.getStringExtra("title"));
+                // The next one now.
+                Alarms.widgets(c);
+            }
         } catch (Throwable ignored) {
         }
     }

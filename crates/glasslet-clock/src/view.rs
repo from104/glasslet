@@ -81,7 +81,7 @@ pub fn setup(app: &Shared) {
 }
 
 pub fn set_tab(app: &Shared, tab: i32) {
-    let tab = tab.clamp(0, 3);
+    let tab = tab.clamp(0, 4);
     {
         let mut a = app.borrow_mut();
         a.ui.set_tab(tab);
@@ -116,37 +116,28 @@ pub fn refresh_face(app: &Shared) {
     let p = local_now(now);
     let ko = a.lang == "ko";
     let s = &a.settings;
-    let wd = usize::from(p.date.weekday());
-    let top = if !s.dial.show_date {
-        String::new()
-    } else if ko {
-        format!("{}.{} ({})", p.date.m, p.date.d, fmt::WEEKDAYS_KO[wd])
+    let (weekday, date) = if s.dial.show_date {
+        fmt::date_words(p.date, a.lang)
     } else {
-        format!(
-            "{}, {} {}",
-            fmt::WEEKDAYS_EN[wd],
-            fmt::MONTHS[usize::from(p.date.m) - 1],
-            p.date.d
-        )
+        (String::new(), String::new())
     };
-    let bottom = if s.show_lunar
-        && let Some(l) = lunar::to_lunar(p.date)
-    {
-        let leap = if l.leap {
-            if ko { "윤" } else { "leap " }
-        } else {
-            ""
-        };
-        if ko {
-            format!("음 {leap}{}.{}", l.month, l.day)
-        } else {
-            format!("Lunar {leap}{}.{}", l.month, l.day)
-        }
-    } else {
-        String::new()
-    };
-    a.ui.set_face_top(top.into());
-    a.ui.set_face_bottom(bottom.into());
+    let moon = s
+        .show_lunar
+        .then(|| lunar::to_lunar(p.date))
+        .flatten()
+        .map(|l| {
+            let leap = match (l.leap, ko) {
+                (true, true) => "윤",
+                (true, false) => "leap ",
+                _ => "",
+            };
+            let word = if ko { "음력" } else { "Lunar" };
+            format!("{word} {leap}{}.{}", l.month, l.day)
+        })
+        .unwrap_or_default();
+    a.ui.set_face_weekday(weekday.into());
+    a.ui.set_face_date(date.into());
+    a.ui.set_face_lunar(moon.into());
     a.ui.set_numbers(i32::from(s.numbers));
 
     // Alarms in the next 12 hours, as dots on the rim.
@@ -207,7 +198,7 @@ pub fn refresh_face(app: &Shared) {
             WorldClock {
                 tz: z.into(),
                 name: cities::name_of(z, a.lang).into(),
-                offset: zone::offset_text(q.offset - here).into(),
+                offset: fmt::apart(q.offset - here, a.lang).into(),
                 time: fmt::clock(q.h, q.m, s.h24, a.lang).into(),
                 hours: f32::from(q.h % 12) + f32::from(q.m) / 60.0,
                 minutes: f32::from(q.m),
@@ -233,7 +224,9 @@ pub fn wants_frames(app: &Shared) -> bool {
         return false;
     }
     let tab = a.ui.get_pane_tab();
-    ((tab == 0 || a.ui.get_two()) && a.settings.dial.sweep)
+    // The clock is in sight: the first screen, or a layout that keeps it.
+    let clock = tab == 0 || a.ui.get_two() || a.ui.get_folded();
+    (clock && a.settings.dial.sweep && a.settings.face != "flip")
         || (tab == 3 && a.state.stopwatches.iter().any(Stopwatch::running))
 }
 
@@ -245,6 +238,15 @@ fn half_of_day(lang: &str, h: u8) -> &'static str {
         (false, true) => "AM",
         (false, false) => "PM",
     }
+}
+
+/// The time as a tile shows it: "12:30", and the half of the day or "".
+fn clock_parts(h: u8, m: u8, h24: bool, lang: &str) -> (String, &'static str) {
+    if h24 {
+        return (format!("{h:02}:{m:02}"), "");
+    }
+    let h12 = if h.is_multiple_of(12) { 12 } else { h % 12 };
+    (format!("{h12}:{m:02}"), half_of_day(lang, h))
 }
 
 /// The hands and the digits of the face.
@@ -277,28 +279,6 @@ fn draw_face(a: &App, now: i64) {
     a.ui.set_face_mm(format!("{:02}", p.m).into());
     a.ui.set_face_ss(format!("{:02}", p.s).into());
     a.ui.set_face_ampm(half.into());
-}
-
-/// The face's foot: the soonest running timer, else the next alarm.
-fn draw_foot(a: &App, now: i64, steady: i64) {
-    let foot = a
-        .state
-        .timers
-        .iter()
-        .filter(|tm| tm.running())
-        .min_by_key(|tm| tm.remaining(steady))
-        .map(|tm| format!("⏱ {}", fmt::hms(tm.remaining(steady))))
-        .or_else(|| {
-            let (t, _) = a.sched.first()?;
-            (t - now < 12 * 3_600_000).then(|| {
-                let q = local_now(t);
-                format!("⏰ {}", fmt::clock(q.h, q.m, a.settings.h24, a.lang))
-            })
-        })
-        .unwrap_or_default();
-    if a.ui.get_face_foot() != foot.as_str() {
-        a.ui.set_face_foot(foot.into());
-    }
 }
 
 /// Running timers and stopwatches, in place.
@@ -343,6 +323,10 @@ fn draw_running(a: &App, steady: i64) {
         if a.ui.get_sw_big() != big.as_str() {
             a.ui.set_sw_big(big.into());
         }
+        let short = fmt::hms(w.elapsed(steady) / 1000 * 1000);
+        if a.ui.get_home_sw() != short.as_str() {
+            a.ui.set_home_sw(short.into());
+        }
     }
 }
 
@@ -364,7 +348,6 @@ pub fn frame(app: &Shared) {
         a.ui.set_compact(compact);
     }
     draw_face(&a, now);
-    draw_foot(&a, now, steady);
     draw_running(&a, steady);
 }
 
@@ -441,45 +424,31 @@ impl ListCx {
     }
 }
 
-/// The alarms with their next ringing, in the order asked for.
-fn sorted_alarms(a: &App, by_time: bool) -> Vec<(Option<i64>, &Alarm)> {
-    let mut items: Vec<(Option<i64>, &Alarm)> = a
+/// The alarms with their next ringing, in the order asked for. One that is
+/// off stands where it would if it were on, so a press on a tile never moves
+/// it.
+fn sorted_alarms(a: &App, by_time: bool, now: i64) -> Vec<(Option<i64>, &Alarm)> {
+    let mut items: Vec<(i64, Option<i64>, &Alarm)> = a
         .alarms
         .list
         .iter()
-        .map(|al| (if al.on { a.sched.of(&al.id) } else { None }, al))
+        .map(|al| {
+            let next = if al.on { a.sched.of(&al.id) } else { None };
+            let place = next.or_else(|| {
+                let on = Alarm {
+                    on: true,
+                    ..al.clone()
+                };
+                on.next_after(now, &a.holidays).map(|(at, _)| at)
+            });
+            (place.unwrap_or(i64::MAX), next, al)
+        })
         .collect();
-    if by_time {
-        items.sort_by_key(|(_, al)| (!al.on, al.hour, al.minute, al.created));
-    } else {
-        items.sort_by_key(|(n, al)| {
-            (
-                n.is_none(),
-                n.unwrap_or(i64::MAX),
-                al.hour,
-                al.minute,
-                al.created,
-            )
-        });
-    }
-    items
-}
-
-/// The heading an alarm stands under.
-fn group_of(next: Option<i64>, by_time: bool, cx: &ListCx) -> &'static str {
-    match next {
-        None => t("Off"),
-        Some(_) if by_time => t("On"),
-        Some(n) => {
-            let d = local_now(n).date.days() - cx.today.days();
-            match d {
-                0 => t("Today"),
-                1 => t("Tomorrow"),
-                2..=6 => t("This week"),
-                _ => t("Later"),
-            }
-        }
-    }
+    items.sort_by_key(|(place, _, al)| {
+        let at = if by_time { 0 } else { *place };
+        (at, al.hour, al.minute, al.created)
+    });
+    items.into_iter().map(|(_, next, al)| (next, al)).collect()
 }
 
 fn heading(text: &str) -> AlarmRow {
@@ -491,19 +460,18 @@ fn heading(text: &str) -> AlarmRow {
 }
 
 fn alarm_row(al: &Alarm, next: Option<i64>, selected: bool, cx: &ListCx) -> AlarmRow {
-    let (time, ampm) = if cx.h24 {
-        (al.time_text(), String::new())
-    } else {
-        let h12 = if al.hour.is_multiple_of(12) {
-            12
-        } else {
-            al.hour % 12
-        };
-        let ap = half_of_day(cx.lang, al.hour);
-        (format!("{h12}:{:02}", al.minute), ap.to_string())
-    };
+    let (time, ampm) = clock_parts(al.hour, al.minute, cx.h24, cx.lang);
     let next_text = next
-        .map(|n| format!("{} · {}", cx.day_clock(n), fmt::ahead(n - cx.now, cx.lang)))
+        .map(|n| {
+            // The tile shows the time; only an alarm of another zone needs
+            // it once more, as it is here.
+            let day = if al.tz.is_empty() {
+                fmt::day(local_now(n).date, cx.today, cx.lang)
+            } else {
+                cx.day_clock(n)
+            };
+            format!("{day} · {}", fmt::ahead(n - cx.now, cx.lang))
+        })
         .unwrap_or_default();
     let mut repeat = al.repeat_text(cx.lang);
     if !al.tz.is_empty() {
@@ -590,7 +558,30 @@ fn next_line(a: &App, cx: &ListCx) -> String {
         })
 }
 
-/// The alarm list: grouped, sorted, filtered by the search.
+/// The first screen's alarm tile: the next to ring.
+fn home_alarm(a: &App, cx: &ListCx) {
+    let row = a
+        .sched
+        .first()
+        .and_then(|(at, id)| Some((at, a.alarms.get(id)?)))
+        .map(|(at, al)| {
+            let p = local_now(at);
+            let (time, half) = clock_parts(p.h, p.m, cx.h24, cx.lang);
+            let ahead = if at - cx.now < 24 * 3_600_000 {
+                fmt::ahead(at - cx.now, cx.lang)
+            } else {
+                fmt::day(p.date, cx.today, cx.lang)
+            };
+            (time, half, al.label.clone(), ahead)
+        })
+        .unwrap_or_default();
+    a.ui.set_home_alarm(row.0.into());
+    a.ui.set_home_alarm_half(row.1.into());
+    a.ui.set_home_alarm_name(row.2.into());
+    a.ui.set_home_alarm_in(row.3.into());
+}
+
+/// The alarm list: sorted, filtered by the search.
 pub fn refresh_alarms(app: &Shared) {
     let mut a = app.borrow_mut();
     let now = glasslet_shell::time::now_ms();
@@ -605,20 +596,15 @@ pub fn refresh_alarms(app: &Shared) {
 
     let mut rows: Vec<AlarmRow> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
-    let mut group = String::new();
-    for (next, al) in sorted_alarms(&a, by_time) {
+    for (next, al) in sorted_alarms(&a, by_time, now) {
         if !cx.matches(al) {
             continue;
-        }
-        let g = group_of(next, by_time, &cx);
-        if g != group {
-            group = g.to_string();
-            rows.push(heading(g));
-            ids.push(String::new());
         }
         rows.push(alarm_row(al, next, a.selected.contains(&al.id), &cx));
         ids.push(al.id.clone());
     }
+    a.ui.set_alarm_count(to_int::<i32>(rows.len()));
+    home_alarm(&a, &cx);
     let others = other_rows(&a, &cx);
     if !others.is_empty() {
         rows.push(heading(t("From other apps")));
@@ -723,6 +709,12 @@ pub fn set_alarms_on(app: &Shared, ids: &[String], on: Option<bool>) {
     }
     refresh_alarms(app);
     refresh_face(app);
+}
+
+/// A press on a tile switches that alarm alone, and ends a selection.
+pub fn alarm_toggle(app: &Shared, id: &str) {
+    app.borrow_mut().selected.clear();
+    set_alarms_on(app, &[id.to_string()], None);
 }
 
 /// Delete alarms: to the trash, with Undo on a toast and Ctrl+Z.
@@ -1010,6 +1002,7 @@ pub fn refresh_sws(app: &Shared) {
         .and_then(|id| a.state.stopwatches.iter().find(|x| &x.id == id))
     {
         a.ui.set_sw_big(fmt::stopwatch(w.elapsed(steady)).into());
+        a.ui.set_home_sw(fmt::hms(w.elapsed(steady) / 1000 * 1000).into());
     }
 }
 

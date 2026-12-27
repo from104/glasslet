@@ -1,0 +1,274 @@
+// The first screen's tiles: the clock itself, and one small tile for the next
+// alarm, the timers, the stopwatch and the world clocks (CLOCK-DESIGN §3).
+
+import { Look, Icons, Tint, Motion } from "@glasslet-ui/shell.slint";
+import { Icon } from "@glasslet-ui/pages.slint";
+import { ClockFace, FlipClock, FlipCard, DialMark } from "@glasslet-ui/time.slint";
+import { GlassTile, FitText } from "@glasslet-ui/tile.slint";
+import { WorldClock } from "parts.slint";
+
+// The clock: the dial on one tile with the date under it; or the flip clock,
+// each card a tile of its own.
+export component Hero inherits Rectangle {
+    in property <Tint> tint;
+    in property <bool> touch;
+    // The window is only the clock: no pane, no words.
+    in property <bool> compact;
+    in property <bool> flip;
+    in property <float> hours;
+    in property <float> minutes;
+    in property <float> seconds;
+    in property <bool> show-seconds: true;
+    in property <int> numbers: 1;
+    in property <[DialMark]> marks;
+    // The time on small flip cards under the dial.
+    in property <bool> digital;
+    in property <string> hh;
+    in property <string> mm;
+    in property <string> ss;
+    in property <string> ampm;
+    // "Sunday", "December 27", "Lunar 11.19"; "" when hidden.
+    in property <string> weekday;
+    in property <string> date;
+    in property <string> lunar;
+    // What the other apps have next today.
+    in property <string> today-line;
+    in property <length> gap: 8px;
+    callback menu(length, length);
+
+    property <bool> dated: root.weekday != "" || root.lunar != "";
+    property <length> pad: root.compact ? 6px : 14px;
+
+    // ---------------------------------------------------------------- hands
+    hands := Rectangle {
+        opacity: root.flip ? 0 : 1;
+        animate opacity { duration: Motion.calm; }
+        visible: self.opacity > 0.01;
+        // A low, wide tile: the words stand beside the dial.
+        property <bool> words: !root.compact && (root.dated || root.today-line != "" || root.digital);
+        property <bool> beside: self.words && root.width > root.height * 1.5;
+        property <length> under: !self.words || self.beside ? 0px : (root.dated ? 22px : 0px) + (root.digital ? 40px : 0px) + (root.today-line != "" ? 19px : 0px) + 10px;
+        property <length> dial: Math.max(60px, Math.min((self.beside ? root.width * 0.56 : root.width) - 2 * root.pad, root.height - 2 * root.pad - self.under));
+        property <length> top: (root.height - self.dial - self.under) / 2;
+        if !root.compact: GlassTile { tint: root.tint; touch: root.touch; button: false; }
+        ClockFace {
+            x: hands.beside ? (root.width * 0.56 - self.width) / 2 + 6px : (root.width - self.width) / 2;
+            y: hands.top;
+            width: hands.dial;
+            flat: root.touch;
+            tint: root.tint;
+            hours: root.hours;
+            minutes: root.minutes;
+            seconds: root.seconds;
+            show-seconds: root.show-seconds;
+            numbers: root.numbers;
+            marks: root.compact ? [] : root.marks;
+        }
+        if hands.words: VerticalLayout {
+            x: hands.beside ? root.width * 0.56 : root.pad;
+            y: hands.beside ? 0px : hands.top + hands.dial + 10px;
+            width: hands.beside ? root.width * 0.44 - root.pad : root.width - 2 * root.pad;
+            height: hands.beside ? root.height : hands.under - 10px;
+            alignment: hands.beside ? center : start;
+            spacing: hands.beside ? 8px : 0px;
+            if root.digital: Rectangle {
+                height: 40px;
+                FlipClock { y: 4px; width: parent.width; height: 28px; line: true; size: 28px; hh: root.hh; mm: root.mm; ss: root.ss; ampm: root.ampm; tint: root.tint; }
+            }
+            if root.dated && hands.beside: VerticalLayout {
+                spacing: 2px;
+                if root.weekday != "": FitText { height: 30px; size: 22px; weight: 600; align: center; text: root.weekday; }
+                if root.weekday != "": Text { text: root.date; color: Look.soft(0.75); font-size: 14px; horizontal-alignment: center; overflow: elide; }
+                if root.lunar != "": Text { text: root.lunar; color: Look.soft(0.7); font-size: 14px; horizontal-alignment: center; overflow: elide; }
+            }
+            if root.dated && !hands.beside: HorizontalLayout {
+                height: 22px;
+                alignment: center;
+                if root.weekday != "": Text { text: root.date + " " + root.weekday + (root.lunar != "" ? ", " : ""); color: Look.fg; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                if root.lunar != "": Text { text: root.lunar; color: Look.soft(0.7); font-size: 14px; vertical-alignment: center; }
+            }
+            if root.today-line != "": Text { height: 19px; text: root.today-line; color: Look.soft(0.66); font-size: 12px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+        }
+    }
+
+    // ---------------------------------------------------------------- flip
+    cards := Rectangle {
+        opacity: root.flip ? 1 : 0;
+        animate opacity { duration: Motion.calm; }
+        visible: self.opacity > 0.01;
+        accessible-role: image;
+        accessible-label: (root.ampm != "" ? root.ampm + " " : "") + root.hh + ":" + root.mm;
+        property <length> round: root.compact ? 12px : root.touch ? 26px : 20px;
+        // A low, wide place: hours, minutes, and the third column.
+        property <bool> flat-row: root.width > root.height * 1.5;
+        property <bool> tail: !root.compact || self.flat-row;
+        property <length> half-w: self.flat-row ? (root.width - 2 * root.gap) * 0.36 : (root.width - root.gap) / 2;
+        property <length> tall: self.flat-row || !self.tail ? Math.min(root.height, self.half-w * 1.4) : Math.min((root.height - root.gap) * 0.62, self.half-w * 1.36);
+        property <length> low: self.flat-row ? (self.tall - root.gap) / 2 : self.tail ? Math.min(root.height - root.gap - self.tall, 150px) : 0px;
+        property <length> top: Math.max(0px, (root.height - self.tall - (self.flat-row || !self.tail ? 0px : self.low + root.gap)) / 2);
+        property <length> third: self.flat-row ? root.width - 2 * self.half-w - 2 * root.gap : root.width;
+        property <bool> plain: root.compact || !root.dated;
+        property <length> sec-w: self.flat-row || self.plain ? self.third : Math.min(self.low * 1.05, self.third * 0.42);
+        FlipCard { x: 0; y: cards.top; size: cards.tall; wide: cards.half-w; round: cards.round; text: root.hh; corner: root.ampm; tint: root.tint; }
+        FlipCard { x: cards.half-w + root.gap; y: cards.top; size: cards.tall; wide: cards.half-w; round: cards.round; text: root.mm; tint: root.tint; }
+        if cards.tail && !cards.plain: GlassTile {
+            x: cards.flat-row ? root.width - cards.third : 0px;
+            y: cards.flat-row ? cards.top : cards.top + cards.tall + root.gap;
+            width: cards.flat-row ? cards.third : cards.third - cards.sec-w - root.gap;
+            height: cards.low;
+            tint: root.tint;
+            touch: root.touch;
+            button: false;
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                alignment: center;
+                spacing: 2px;
+                if root.weekday != "": FitText { height: Math.min(34px, cards.low * 0.32); size: Math.min(25px, cards.low * 0.26); weight: 600; text: root.weekday; }
+                if root.weekday != "": Text { text: root.date; color: Look.soft(0.75); font-size: 13px; overflow: elide; }
+                if root.lunar != "": Text { text: root.lunar; color: Look.soft(0.7); font-size: 13px; overflow: elide; }
+                if root.today-line != "" && cards.low > 110px: Text { text: root.today-line; color: Look.soft(0.66); font-size: 11px; overflow: elide; }
+            }
+        }
+        if cards.tail && root.show-seconds: FlipCard {
+            x: root.width - cards.sec-w;
+            y: cards.flat-row && cards.plain ? cards.top : cards.top + (cards.flat-row ? cards.low : cards.tall) + root.gap;
+            size: cards.flat-row && cards.plain ? cards.tall : cards.low;
+            wide: cards.sec-w;
+            round: cards.round;
+            text: root.ss;
+            ink: Look.ink(root.tint.accent);
+            tint: root.tint;
+            turn-time: 300ms;
+        }
+    }
+    ta := TouchArea {
+        property <bool> held;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { self.held = false; }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    Timer {
+        interval: 550ms;
+        running: root.touch && ta.pressed && !ta.held;
+        triggered => {
+            ta.held = true;
+            root.menu(ta.absolute-position.x + ta.mouse-x, ta.absolute-position.y + ta.mouse-y);
+        }
+    }
+}
+
+// A small tile: an icon with its name, the figure, a line under it.
+export component HomeTile inherits GlassTile {
+    in property <string> icon;
+    in property <string> caption;
+    // "" with nothing to show: `empty` says what a press is for.
+    in property <string> value;
+    in property <string> like: value;
+    in property <string> half;
+    in property <string> strong;
+    in property <string> sub;
+    in property <string> empty;
+    in property <color> value-ink: self.ink;
+    accessible-role: button;
+    accessible-label: root.caption + (root.value != "" ? ", " + (root.half != "" ? root.half + " " : "") + root.value + (root.strong != "" ? ", " + root.strong : "") + (root.sub != "" ? ", " + root.sub : "") : ", " + root.empty);
+    accessible-action-default => { root.clicked(false, false); }
+    property <length> pad: root.height < 90px ? 9px : 15px;
+    // The line under the figure needs room.
+    property <bool> three: root.height >= 104px;
+    // A flat tile: the icon and the figure on one line.
+    property <bool> thin: root.height < 72px && root.value != "";
+    HorizontalLayout {
+        x: root.pad + 1px;
+        y: root.thin ? (parent.height - self.height) / 2 : root.pad;
+        width: parent.width - 2 * root.pad;
+        height: 18px;
+        spacing: 7px;
+        Icon { y: 1px; width: 16px; height: 16px; d: root.icon; fill: root.soft-ink; }
+        Text { accessible-role: none; text: root.thin ? "" : root.caption; color: root.soft-ink; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    }
+    if root.value != "": HorizontalLayout {
+        x: root.pad + (root.thin ? 28px : 1px);
+        y: root.thin ? (parent.height - self.height) / 2 : parent.height - self.height - root.pad + 3px - (root.three ? 18px : 0px);
+        width: parent.width - root.pad - self.x;
+        height: root.thin ? 32px : Math.min(46px, parent.height - 2 * root.pad - 14px - (root.three ? 18px : 0px));
+        spacing: 5px;
+        FitText { horizontal-stretch: 1; size: Math.min(38px, parent.height * 0.94); text: root.value; like: root.like; ink: root.value-ink; }
+        if root.half != "": Text { accessible-role: none; text: root.half; color: root.soft-ink; font-size: 12px; vertical-alignment: center; }
+    }
+    if root.three && root.value != "": HorizontalLayout {
+        x: root.pad + 1px;
+        y: parent.height - self.height - root.pad + 2px;
+        width: parent.width - 2 * root.pad;
+        height: 18px;
+        spacing: 5px;
+        if root.strong != "": Text { accessible-role: none; text: root.strong; color: root.ink; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; max-width: root.sub != "" ? root.width * 0.42 : root.width; }
+        Text { accessible-role: none; text: root.sub; color: root.soft-ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    }
+    if root.value == "": Text {
+        accessible-role: none;
+        x: root.pad + 1px;
+        y: root.pad + 18px;
+        width: parent.width - 2 * root.pad;
+        height: parent.height - 2 * root.pad - 18px;
+        text: root.empty;
+        color: root.ink;
+        font-size: 14px;
+        vertical-alignment: bottom;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}
+
+// The world clocks: as many rows as fit.
+export component WorldTile inherits GlassTile {
+    in property <[WorldClock]> world;
+    in property <string> icon;
+    in property <string> caption;
+    in property <string> empty;
+    accessible-role: button;
+    accessible-label: root.caption + (root.world.length == 0 ? ", " + root.empty : "");
+    accessible-description: root.world.length == 0 ? "" : root.world[0].name + " " + root.world[0].time + (root.world.length > 1 ? ", " + root.world[1].name + " " + root.world[1].time : "") + (root.world.length > 2 ? ", " + root.world[2].name + " " + root.world[2].time : "");
+    accessible-action-default => { root.clicked(false, false); }
+    property <length> pad: root.height < 90px ? 9px : 14px;
+    property <int> fits: Math.clamp(Math.floor((root.height - root.pad * 1.4) / 26px), 1, 5);
+    property <int> rows: Math.min(root.fits, root.world.length);
+    property <length> line-h: (root.height - root.pad * 1.4) / Math.max(root.rows, 2);
+    for w[i] in root.world: Rectangle {
+        visible: i < root.rows;
+        x: root.pad + 2px;
+        y: root.pad * 0.7 + i * root.line-h + (root.rows == 1 ? root.line-h / 2 : 0px);
+        width: parent.width - 2 * root.pad - 4px;
+        height: root.line-h;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { accessible-role: none; text: w.name; color: root.soft-ink; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            Text { accessible-role: none; text: w.time; color: root.ink; font-size: 16px; font-weight: 500; vertical-alignment: center; }
+        }
+    }
+    if root.world.length == 0: HorizontalLayout {
+        x: root.pad + 1px;
+        y: root.pad;
+        width: parent.width - 2 * root.pad;
+        height: 18px;
+        spacing: 7px;
+        Icon { y: 1px; width: 16px; height: 16px; d: root.icon; fill: root.soft-ink; }
+        Text { accessible-role: none; text: root.caption; color: root.soft-ink; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+    }
+    if root.world.length == 0: Text {
+        accessible-role: none;
+        x: root.pad + 1px;
+        y: root.pad + 18px;
+        width: parent.width - 2 * root.pad;
+        height: parent.height - 2 * root.pad - 18px;
+        text: root.empty;
+        color: root.ink;
+        font-size: 14px;
+        vertical-alignment: bottom;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}

@@ -8,11 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.4.8] 2026-12-28
+## [0.4.8] 2026-12-29
 
 Changes since 0.4.7. Fixed: on Windows, nothing started on a PC without the Visual C++ runtime. Clock is redesigned as glass tiles, with a page of world clocks and one more Android widget. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-Checked on: the deb in an Ubuntu container (Korean, English), the rpm in a Fedora container (sway, KWin), the Flatpak in a separate installation, the MSI in a Windows 11 virtual machine without the Visual C++ runtime, the five APKs on an Android 15 phone emulator. Clock also on a tablet emulator. Not checked: a real phone or tablet, wide windows and the tray on Windows, sync with a real Google account.
+Checked on: the ten lanes of the release test suite (`docs/REAL-DEVICE-TEST-en.md`). Upgrade from 0.4.7 and removal (Ubuntu and Fedora containers), the deb (Ubuntu container, Korean and English), the rpm (Fedora container, sway and KWin), the Flatpak in a separate installation, the MSI in a Windows 11 virtual machine without the Visual C++ runtime (new install, upgrade, first window place, maximize, tray), the five APKs on Android 15 phone and tablet emulators. The MSI on a real Windows PC: display scaling, several monitors, sync with a Google account. Not checked: a real phone or tablet, sync with a real Google account on Linux and Android.
+
+Known limit: on Android, with notifications refused for Clock, an alarm on a locked phone sounds but the screen may stay dark. The power button shows Dismiss over the lock screen. With notifications allowed this does not apply.
 
 ### Added
 

@@ -9,7 +9,7 @@ description: Glasslet Suite 릴리스 절차(버전 올림부터 게시·사이�
 
 ## 0. 범위와 승인
 
-- "릴리스 하자"는 1~7단계와 9단계 승인이다. 태그 직전에는 항상 기현님께 한 번 더 확인을 받는다(기현님 결정, 2026-12-20, DEVELOP.md 8단계). 사용자 데스크톱에서 앱을 띄우는 일, VM 로그인, 실제 구글 로그인은 기현님이 한다.
+- "릴리스 하자"는 1~7단계와 9단계 승인이다. 태그 직전에는 항상 기현님께 한 번 더 확인을 받는다(기현님 결정, 2026-12-20, DEVELOP.md 8단계). 사용자 데스크톱에서 앱을 띄우는 일, 실제 구글 로그인은 기현님이 한다.
 - 범위: `git log --oneline vPREV..devel`. 로컬에만 있는 커밋(`git log origin/devel..devel`)은 먼저 push한다. 다른 저장소(UNIM 등)의 수정은 싣지 않는다.
 - 브랜치 쪽 변경이 devel에 없으면 `for b in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin refs/heads); do git rev-list --count devel..$b; done`로 빠진 수정이 없는지 본다.
 - 새 기능이 e2e 시나리오의 키를 바꿨으면(`tools/e2e/e2e.py`, `docs/E2E-TEST.md` 표) 함께 고친다. 0.4.5: Calc F2 제거로 시나리오를 Ctrl+,·F6으로 교체, 새 키는 `shortcuts` 시나리오.
@@ -77,19 +77,19 @@ gh run download <id> -D target-audit/pkg-<sha>
 
 ## 6. 설치 시험 (CI 초록만으로 넘기지 않는다)
 
-`docs/E2E-TEST.md`대로. 패키지마다 버전, 내장 구글 클라이언트(`strings <바이너리> | grep -c apps.googleusercontent.com`), 창 크기, 자료 폴더.
+게시할 패키지와 직전 릴리스의 패키지를 폴더 하나씩에 모으고(deb, rpm, msi, flatpak, `calc.apk`처럼 앱 이름의 APK 다섯 개) 슈트를 돌린다. 시험 목록과 규칙은 `docs/REAL-DEVICE-TEST.md`.
 
-| 형식 | 명령 | 기대 |
-|---|---|---|
-CI artifact 배치: `$P/linux/*.deb`, `$P/linux/*.rpm`, `$P/flatpak/*.flatpak`, `$P/windows/*.msi`.
+```sh
+tools/e2e/suite.sh target-audit/pkg-<sha> target-audit/<이전 판> target-audit/final-<sha>          # 열 가지 전부
+tools/e2e/suite.sh target-audit/pkg-<sha> target-audit/<이전 판> target-audit/final-<sha>/rerun phone   # 하나만 다시
+```
 
-| 형식 | 명령 | 0.4.5 결과 |
-|---|---|---|
-| deb | `E2E_LANG=ko_KR.UTF-8 tools/e2e/linux/run.sh ubuntu $P/linux/glasslet-suite_*_amd64.deb target-audit/e2e-ubuntu-ko`, 영어는 `E2E_LANG` 없이 | 55/55 각각, 한 번에 약 5분 |
-| rpm | `COMPOSITOR=sway tools/e2e/linux/run.sh fedora $P/linux/*.rpm …-sway`, KWin은 `COMPOSITOR` 없이(자동 smoke) | sway 55/55, KWin 16/16 |
-| Flatpak | 아래 | 다섯 앱 실행, Calc 36, Todo N 저장 |
-| MSI | VM 로그인 뒤 `python3 tools/e2e/windows/e2e-win.py $P/windows/GlassletSuite-*.msi target-audit/e2e-win` | |
-| APK | 아래 | 21/21 |
+- 결과는 `summary.tsv`. `FLAKY`는 통과로 넘기지 않고 원인을 본다. 통과 근거로 적힌 값도 읽는다(0.4.8: 시계 위젯의 분 변화를 타이머로 읽은 거짓 통과가 있었다).
+- Windows는 `wintest` VM `glasslet-suite`에서 돈다. 로그인이 필요 없다. `win11`은 기현님이 쓰는 VM이고 VC++ 런타임이 있어 런타임 누락이 드러나지 않는다. 시험에 쓰지 않는다.
+- 패키지마다 버전과 내장 구글 클라이언트를 따로 본다.
+- 화면 배율, 모니터 여러 대, 실제 계정 동기화는 슈트에 없다. MSI를 기현님께 드려 chief에서 확인받는다. MSI는 20 MiB를 넘어 파일로 보낼 수 없으므로 CI artifact 링크를 준다.
+
+아래는 슈트를 쓰지 않고 형식 하나를 따로 볼 때의 명령이다.
 
 Flatpak: 런타임은 이전 시험 저장소에서 `pull-local`로 가져오면 몇 초다(새로 복사하면 15분 넘음).
 ```sh
@@ -116,7 +116,7 @@ PATH=$HOME/Android/Sdk/platform-tools:$PATH python3 tools/e2e/android/e2e-androi
 - 에뮬레이터 glasslet35에는 시험용 잠금이 있다. 화면이 검거나 앱을 못 띄우면 잠금 상태다. APK 폴더의 파일 이름은 `calc.apk`처럼 앱 이름이어야 한다.
 - Windows VM: 다른 시험(UNIM)이 돌고 있지 않은지 먼저 본다. 한글 상태면 `win.todo.add`가 한글로 저장되어 FAIL로 나온다.
 - KDE 런타임 첫 복사는 15분 넘게 걸린다.
-- Windows VM: 꺼져 있으면 `virsh start win11`. PIN 잠금 화면으로 뜨고 로그인은 기현님만 한다. 로그인 전에는 설치와 CLI만 통과하고 앱 실행은 모두 FAIL(`starts and stays []`)이다. 켜자마자 기현님께 로그인을 요청한다. 데스크톱에 기현님 스티커 메모가 있다(스크립트가 창을 최소화).
+- `wintest` 게스트 에이전트가 응답하지 않아 멈추면 도구 탓이다. `wintest reset -n <이름>` 뒤 다시 돌린다.
 - wtype는 호출이 끝날 때마다 창의 포커스를 뺏고 돌려준다. 돌아온 포커스는 대화 상자(팁 등)가 아니라 창으로 가서, 다음 호출의 Esc가 대화 상자에 닿지 않는다. 한 대화 상자 안의 키는 한 번의 `keys()`에 넣는다.
 - Android 입력기는 영문을 한글로 조합한다. 시험 글은 숫자와 괄호만.
 - `install.sh`를 gofu 자체에서 돌리지 않는다(설치된 판을 덮는다).
@@ -139,7 +139,7 @@ gh release view vNEW --json assets -q '.assets[].name'    # 자산 목록을 이
 gh release download vNEW -D target-audit/rel-NEW && (cd target-audit/rel-NEW && sha256sum -c SHA256SUMS)
 ```
 - `--no-build`를 쓰려면 `mobile/<앱>/.../app-release.apk`가 6단계에서 시험한 그 파일이어야 한다(그 뒤 다시 빌드하지 않는다).
-- 태그 빌드의 패키지는 시험 빌드와 바이트가 다르다(빌드 시각). 시험 빌드 뒤에 문서·도구만 바뀌었는지 `git diff --name-only <시험 커밋> vNEW`로 확인한다.
+- 태그가 성공한 시험 빌드(5)와 같은 커밋이면 release.yml이 그 패키지를 그대로 싣는다. 시험 빌드 뒤에 문서만 고쳐도 커밋이 달라져 태그가 새로 빌드한다. 문서와 날짜를 먼저 끝내고 그 커밋을 시험 빌드한다. 커밋이 달라졌으면 `git diff --name-only <시험 커밋> vNEW`로 무엇이 바뀌었는지 본다.
 - 0.4.5 전 `release-apks.sh`는 `aapt2 … | grep -q`가 pipefail에서 SIGPIPE로 가끔 "versionName is not" 오류를 냈다(고침). 같은 오류가 나면 `aapt2 dump badging`으로 직접 확인한다.
 - 태그 뒤 devel에 ROADMAP 8~9단계 커밋.
 

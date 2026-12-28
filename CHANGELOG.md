@@ -8,11 +8,13 @@ Glasslet의 주요 변경 사항 기록.
 
 ## [Unreleased]
 
-## [0.4.8] 2026-12-28
+## [0.4.8] 2026-12-29
 
 0.4.7 이후 변경. Windows에서 Visual C++ 런타임이 없는 PC의 실행 실패 수정. Clock 화면을 유리 타일로 재디자인하고 세계 시계 화면과 Android 위젯 하나 추가. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-확인 환경: Ubuntu 컨테이너의 deb(한국어, 영어), Fedora 컨테이너의 rpm(sway, KWin), 별도 설치의 Flatpak, Visual C++ 런타임이 없는 Windows 11 가상 머신의 MSI, Android 15 에뮬레이터(휴대폰)의 APK 다섯 개. Clock은 태블릿 에뮬레이터도 확인. 미확인: 실제 휴대폰·태블릿, Windows의 넓은 창과 트레이, 실제 Google 계정 동기화.
+확인 환경: 릴리스 테스트 슈트 열 가지(`docs/REAL-DEVICE-TEST.md`). 0.4.7에서 업그레이드와 제거(Ubuntu·Fedora 컨테이너), deb(Ubuntu 컨테이너, 한국어와 영어), rpm(Fedora 컨테이너, sway와 KWin), 별도 설치의 Flatpak, Visual C++ 런타임이 없는 Windows 11 가상 머신의 MSI(새 설치, 업그레이드, 첫 창 위치, 최대화, 트레이), Android 15 휴대폰·태블릿 에뮬레이터의 APK 다섯 개. 실제 Windows PC에서 MSI의 화면 배율, 모니터 여러 대, Google 계정 동기화 확인. 미확인: 실제 휴대폰·태블릿, Linux와 Android에서 실제 Google 계정 동기화.
+
+알려진 제한: Android에서 Clock의 알림 권한을 거부하면 잠긴 휴대폰에서 알람 소리는 나지만 화면이 저절로 켜지지 않을 수 있다. 전원 단추를 누르면 잠금 화면 위에 끄기 단추가 나온다. 알림을 허용하면 해당 없음.
 
 ### 추가
 

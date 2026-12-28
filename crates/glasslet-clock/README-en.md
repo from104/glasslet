@@ -19,7 +19,9 @@ Closing the window leaves Clock in the tray, so alarms still ring. Only one Cloc
 
 ## Not checked yet
 
-Checked on a headless Linux desktop (native Wayland). Not yet: X11 (tray, always on top, the place it reopens at, the ringing window not taking focus), real sound and notifications, autostart, GNOME without a tray, and Windows. Also not checked: the widget's next alarm and an alarm ringing on a real phone.
+Checked on a headless Linux desktop (native Wayland), a Windows 11 virtual machine (windows, tray) and Android 15 emulators (ringing over the lock screen, the widget's timer). Not yet: X11 (tray, always on top, the place it reopens at, the ringing window not taking focus), real sound and notifications on a computer, autostart, GNOME without a tray, ringing and power saving on a real phone.
+
+On Android, with notifications refused, a locked phone sounds the alarm but its screen may stay dark. The power button shows Dismiss.
 
 ## Build
 

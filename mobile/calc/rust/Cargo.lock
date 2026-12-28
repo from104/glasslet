@@ -254,7 +254,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1077,7 +1077,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1141,9 +1141,9 @@ dependencies = [
 
 [[package]]
 name = "field-offset"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
 ]
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-core"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "bigdecimal",
  "glasslet-num",
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-calc-mobile"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "android_logger",
  "glasslet-calc-core",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-drive"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "glasslet-google",
  "glasslet-shell",
@@ -1470,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-google"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "getrandom 0.4.4",
  "glasslet-num",
@@ -1495,14 +1495,14 @@ dependencies = [
 
 [[package]]
 name = "glasslet-num"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "num-traits",
 ]
 
 [[package]]
 name = "glasslet-settings-sync"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "glasslet-calc-core",
  "glasslet-drive",
@@ -1515,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-shell"
-version = "0.4.7"
+version = "0.4.8"
 dependencies = [
  "glasslet-num",
  "libc",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "glasslet-ui"
-version = "0.4.7"
+version = "0.4.8"
 
 [[package]]
 name = "glob"
@@ -3772,7 +3772,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4290,7 +4290,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4972,7 +4972,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -5508,9 +5508,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "2da099b19fd41254aef284ef9072100ec53f8f456bad64bd819155c333253b0b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -5567,9 +5567,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "6dc816465340e04d4ee24d162b2884cc783a034fa2ab235a7542a6cc6250abdb"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

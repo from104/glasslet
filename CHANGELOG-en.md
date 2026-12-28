@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.8] 2026-12-28
+
+Changes since 0.4.7. Fixed: on Windows, nothing started on a PC without the Visual C++ runtime. Clock is redesigned as glass tiles, with a page of world clocks and one more Android widget. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
+
+@@ENV@@
+
 ### Added
 
 - Clock: a page of world clocks. Each city is a tile with a small dial, the time and the difference from here. Its tile on the first screen, the `5` key and `--tab world` open it.
@@ -29,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clock: the list to pick a city or a memo ran out of its window and did not scroll.
 - Windows: no app nor the CLI started on a PC without the Visual C++ runtime (`VCRUNTIME140.dll` missing). The runtime is now inside the programs.
 - Windows: a window opened for the first time could end under the taskbar. All five apps.
+- Linux: one D-Bus message from another program could cut off the tray and notifications (zbus 5.19.1, RUSTSEC-2026-0724).
+- Clock: holding the left mouse button on a line from another app opened its menu, not the line.
 - Clock (Android): Back left the app after a long-press menu was closed by a press outside it.
 - Clock: a one-time alarm whose date had passed looked on when switched on again but never rang. It now moves to the next day its time comes (today or tomorrow). The same goes for `glasslet-cli clock alarm on`.
 - Android Clock: after an alarm or timer was dismissed, Back left the app from any page.

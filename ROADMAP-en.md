@@ -122,6 +122,14 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Release step 7: sync on a real account, move an event between calendars
 - [x] Release steps 8 to 9: 2026-12-23 tag v0.4.6 (91aa0c7f) and publication (9 assets checked against SHA256SUMS), one-line install (Ubuntu 24.04 container, 0.4.6), site
 
+## 0.4.8: glass tile clock, Windows runtime (2026-12-28)
+- [x] Clock as glass tiles, world clocks, Android widget "Alarm and timer" (docs/CLOCK-DESIGN.md)
+- [x] Windows: the C runtime inside the programs (`.cargo/config.toml`); the MSI build checks for `vcruntime140`
+- [ ] Real phone and tablet; wide windows and the tray on Windows
+- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [ ] Release step 7: sync with a real account
+- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+
 ## 0.4.7: tablets and foldables, flip clock (2026-12-25)
 - [x] Android wide-screen layouts (docs/ADAPTIVE-DESIGN.md, stages 1 to 5): Clock and Memo in two panes, half-open Clock and Calc, Calc and Day after the desktop
 - [x] Folding or unfolding the device restarted Calc, Memo and Clock

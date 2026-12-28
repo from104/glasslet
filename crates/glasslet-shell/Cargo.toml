@@ -28,7 +28,7 @@ raw-window-handle = { version = "0.6", optional = true }
 slint = { workspace = true, features = ["unstable-fontique-012"], optional = true }
 x11rb = { version = "0.13", optional = true }
 # The desktop's light or dark choice (look.rs); both already in the tree via accesskit.
-zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }
+zbus = { version = "5.19.1", default-features = false, features = ["async-io"], optional = true }
 futures-util = { version = "0.3", default-features = false, optional = true }
 # The system TLS, as Calc's rates (already in the tree).
 ureq = { workspace = true, features = ["native-tls-no-default"], optional = true }

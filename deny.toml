@@ -16,7 +16,11 @@ all-features = true
 # for what this workspace names itself. An exception goes in `ignore` with its reason.
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+ignore = [
+    # Fixed in 5.19.1 (its changelog names this advisory), which glasslet-shell
+    # requires. Remove when the advisory lists 5.19.1 as patched.
+    { id = "RUSTSEC-2026-0724", reason = "fixed in zbus 5.19.1; the advisory lists only 6.9.0 (2026-12-28)" },
+]
 
 [licenses]
 confidence-threshold = 0.9

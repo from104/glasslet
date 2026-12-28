@@ -122,6 +122,14 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화, 캘린더 사이 일정 이동
 - [x] 릴리스 절차 8~9단계: 2026-12-23 태그 v0.4.6(91aa0c7f)과 게시(자산 9개와 SHA256SUMS 확인), 한 줄 설치(Ubuntu 24.04 컨테이너, 0.4.6), 사이트
 
+## 0.4.8: 유리 타일 시계, Windows 런타임 (2026-12-28)
+- [x] Clock 유리 타일 화면, 세계 시계, Android 위젯 "알람과 타이머"(docs/CLOCK-DESIGN.md)
+- [x] Windows: C 런타임을 실행 파일에 포함(`.cargo/config.toml`), MSI 빌드에서 `vcruntime140` 의존 검사
+- [ ] 실제 휴대폰·태블릿 확인, Windows의 넓은 창과 트레이
+- [ ] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [ ] 릴리스 절차 7단계: 실제 계정 동기화
+- [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
+
 ## 0.4.7: 태블릿과 폴더블, 플립 시계 (2026-12-25)
 - [x] Android 넓은 화면 배치(docs/ADAPTIVE-DESIGN.md 1~5단계): Clock·Memo 두 칸, 반쯤 접은 Clock·Calc, 데스크톱을 따른 Calc·Day
 - [x] 폴더블을 접거나 펼 때 Calc·Memo·Clock이 다시 시작하던 문제

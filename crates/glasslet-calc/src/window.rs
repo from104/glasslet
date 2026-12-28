@@ -62,10 +62,11 @@ pub fn remember_size(app: &Rc<RefCell<App>>, ui: &AppWindow) {
 
 #[cfg(not(target_os = "android"))]
 pub fn remember(app: &mut App, ui: &AppWindow) {
-    let (size, pos) = window_geometry(ui);
-    app.prefs.window = Some(size);
-    if pos.is_some() {
-        app.prefs.window_pos = pos;
+    if let Some((size, pos)) = window_geometry(ui) {
+        app.prefs.window = Some(size);
+        if pos.is_some() {
+            app.prefs.window_pos = pos;
+        }
     }
     app.save();
 }
@@ -74,9 +75,10 @@ pub fn remember(app: &mut App, ui: &AppWindow) {
 #[cfg(not(target_os = "android"))]
 pub type Geometry = ((u32, u32), Option<(i32, i32)>);
 
+/// None while maximized, full screen or minimized.
 #[cfg(not(target_os = "android"))]
-pub fn window_geometry(ui: &AppWindow) -> Geometry {
-    glasslet_shell::window::geometry(ui.window())
+pub fn window_geometry(ui: &AppWindow) -> Option<Geometry> {
+    glasslet_shell::window::normal_geometry(ui.window())
 }
 
 #[cfg(not(target_os = "android"))]

@@ -287,16 +287,20 @@ pub fn after_show<C: ComponentHandle + 'static>(ui: &C) {
 
 /// Sticky keys reach Slint (UX §3) through the shell's window hook, which
 /// also tells when the window loses the keys (`on_blur`) and takes them
-/// back (`on_focus`).
+/// back (`on_focus`), or is moved or resized (`on_place`).
 pub fn wire_os_modifiers<C: ComponentHandle>(
     ui: &C,
     on_blur: impl Fn() + 'static,
     on_focus: impl Fn() + 'static,
+    on_place: impl Fn() + 'static,
 ) {
     crate::platform::native::on_event(ui.window(), move |_, ev| {
         match *ev {
             crate::platform::native::Event::Focused(false) => on_blur(),
             crate::platform::native::Event::Focused(true) => on_focus(),
+            crate::platform::native::Event::Moved | crate::platform::native::Event::Resized => {
+                on_place();
+            }
             _ => {}
         }
         false
@@ -383,8 +387,11 @@ pub fn remember_geometry(app: &Shared) {
     if !a.ui.window().is_visible() {
         return;
     }
-    let ((w, h), pos) = crate::platform::window::geometry(a.ui.window());
-    let size = Some((w, h));
+    // Maximized or minimized: the last normal place stays.
+    let Some((size, pos)) = crate::platform::window::normal_geometry(a.ui.window()) else {
+        return;
+    };
+    let size = Some(size);
     if a.settings.size != size || (pos.is_some() && a.settings.pos != pos) {
         a.settings.size = size;
         if pos.is_some() {

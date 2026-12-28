@@ -18,6 +18,11 @@ pub mod window {
         ((to_int(s.width), to_int(s.height)), None)
     }
 
+    /// The same: a phone's window has no other state to tell apart.
+    pub fn normal_geometry(window: &slint::Window) -> Option<glasslet_shell::fullscreen::Geometry> {
+        Some(geometry(window))
+    }
+
     pub fn monitor_place(_window: &slint::Window) -> Option<(String, (f64, f64))> {
         None
     }

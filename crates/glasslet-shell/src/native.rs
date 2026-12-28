@@ -364,6 +364,11 @@ fn is_big(w: &slint::Window) -> bool {
     w.is_fullscreen() || w.is_maximized()
 }
 
+/// Maximized or full screen, or `size` (logical) says it is about to be.
+pub(crate) fn is_or_looks_big(w: &slint::Window, size: (u32, u32)) -> bool {
+    is_big(w) || crate::fullscreen::screen_sized(size, &bigs(w))
+}
+
 impl Fullscreen {
     /// Maximized or full screen.
     pub fn is_on(&self, w: &slint::Window) -> bool {

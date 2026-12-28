@@ -252,6 +252,17 @@ pub fn geometry(window: &slint::Window) -> ((u32, u32), Option<(i32, i32)>) {
     )
 }
 
+/// The geometry to save, or None while it is not the normal window's:
+/// minimized, maximized, full screen, or as large as the screen or its work
+/// area (the size comes before the state). The caller keeps what it saved
+/// last. Day and Todo, which track full screen, use
+/// [`crate::native::Fullscreen::normal_geometry`] instead.
+pub fn normal_geometry(window: &slint::Window) -> Option<crate::fullscreen::Geometry> {
+    let now = geometry(window);
+    let normal = !window.is_minimized() && !crate::native::is_or_looks_big(window, now.0);
+    normal.then_some(now)
+}
+
 /// `QCalc`'s window limits: at most half the monitor's width and two thirds
 /// of its height on a landscape screen (two thirds × one third on a portrait
 /// one), never below the minimum and never beyond the screen. The largest
@@ -426,6 +437,18 @@ pub fn restore_place(
         )
     };
     move_to(window, x, y);
+    // Saved while maximized (0.4.7 and before): the title bar's top is off.
+    if hangs_over_top((x, y), &crate::native::work_areas(window)) {
+        keep_in_work_area(window);
+    }
+}
+
+/// A place a frame's width above a work area, as Windows gives a maximized
+/// window (-8, -8; more at a larger scale).
+fn hangs_over_top((x, y): (i32, i32), areas: &[(i32, i32, u32, u32)]) -> bool {
+    areas.iter().any(|&(ax, ay, w, _)| {
+        (ay - 20..ay).contains(&y) && x + 40 > ax && x < ax + to_int::<i32>(w) - 40
+    })
 }
 
 /// The first window has no saved place. Windows puts it a little lower and
@@ -671,7 +694,17 @@ impl OsModifiers {
 
 #[cfg(test)]
 mod tests {
-    use super::inside;
+    use super::{hangs_over_top, inside};
+
+    #[test]
+    fn a_place_saved_while_maximized_is_told_apart() {
+        let areas = [(0, 0, 1280, 752), (1280, 40, 1920, 1040)];
+        assert!(hangs_over_top((-8, -8), &areas));
+        assert!(hangs_over_top((1272, 32), &areas));
+        for own in [(0, 0), (-30, 100), (1300, 40), (1300, 10), (5000, -8)] {
+            assert!(!hangs_over_top(own, &areas), "{own:?}");
+        }
+    }
 
     #[test]
     fn a_first_window_ends_inside_the_work_area() {

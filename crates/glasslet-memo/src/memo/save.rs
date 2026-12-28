@@ -179,14 +179,15 @@ pub fn remember_geometry(app: &Shared) {
                 .filter(|m| m.window().is_visible() && w.deleted.is_none())
                 .map(|m| (w, m))
         })
-        .map(|(w, m)| {
-            let (s, p) = crate::platform::window::geometry(m.window());
-            (
+        .filter_map(|(w, m)| {
+            // Maximized or minimized: the last normal place stays.
+            let (s, p) = crate::platform::window::normal_geometry(m.window())?;
+            Some((
                 w.path.clone(),
                 s,
                 p,
                 crate::platform::window::monitor_place(m.window()),
-            )
+            ))
         })
         .collect();
     for (path, size, pos, mon) in geo {
@@ -202,8 +203,9 @@ pub fn remember_geometry(app: &Shared) {
             changed = true;
         }
     }
-    if a.list.window().is_visible() {
-        let (s, p) = crate::platform::window::geometry(a.list.window());
+    if a.list.window().is_visible()
+        && let Some((s, p)) = crate::platform::window::normal_geometry(a.list.window())
+    {
         let g = Geometry {
             size: Some(s),
             pos: p.or(a.prefs.list.pos),

@@ -1468,6 +1468,10 @@ fn wire_window(app: &Shared, ui: &ClockWindow) {
     // Focus lost: pop-ups close (UX §1).
     let weak = ui.as_weak();
     let back = ui.as_weak();
+    // Saved once the window rests: closed while maximized, this is the place
+    // it comes back to.
+    let rest = slint::Timer::default();
+    let placed = up.clone();
     wire_os_modifiers(
         ui,
         move || {
@@ -1486,6 +1490,18 @@ fn wire_window(app: &Shared, ui: &ClockWindow) {
             {
                 ui.invoke_focus_keys();
             }
+        },
+        move || {
+            let up = placed.clone();
+            rest.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(500),
+                move || {
+                    if let Some(app) = up() {
+                        remember_geometry(&app);
+                    }
+                },
+            );
         },
     );
     ui.window().on_close_requested({

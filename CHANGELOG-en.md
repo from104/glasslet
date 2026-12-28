@@ -35,6 +35,7 @@ Checked on: the deb in an Ubuntu container (Korean, English), the rpm in a Fedor
 - Clock: the list to pick a city or a memo ran out of its window and did not scroll.
 - Windows: no app nor the CLI started on a PC without the Visual C++ runtime (`VCRUNTIME140.dll` missing). The runtime is now inside the programs.
 - Windows: a window opened for the first time could end under the taskbar. All five apps.
+- Windows: Calc, Memo and Clock, closed while maximized, opened again with the top 8 pixels off the screen. They open at the size and place they had before; a place already saved wrong is moved onto the screen.
 - Linux: one D-Bus message from another program could cut off the tray and notifications (zbus 5.19.1, RUSTSEC-2026-0724).
 - Clock: holding the left mouse button on a line from another app opened its menu, not the line.
 - Clock (Android): Back left the app after a long-press menu was closed by a press outside it.

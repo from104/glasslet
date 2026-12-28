@@ -466,7 +466,7 @@ pub fn start_keeper(ui: &AppWindow, app: &Shared) -> slint::Timer {
         let app = app.clone();
         let weak = ui.as_weak();
         #[cfg(not(target_os = "android"))]
-        let mut last: Option<Geometry> = None;
+        let mut last: Option<Option<Geometry>> = None;
         move || {
             let Some(ui) = weak.upgrade() else { return };
             #[cfg(not(target_os = "android"))]
@@ -480,7 +480,7 @@ pub fn start_keeper(ui: &AppWindow, app: &Shared) -> slint::Timer {
                     );
                 }
                 // The first look only records where it starts.
-                if last.is_some() && last != Some(now) {
+                if last.is_some() && now.is_some() && last != Some(now) {
                     remember(&mut app.borrow_mut(), &ui);
                 }
                 last = Some(now);

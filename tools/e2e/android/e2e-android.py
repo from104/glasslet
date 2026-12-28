@@ -178,9 +178,17 @@ def memo():
 
 
 def clock():
-    for t in ("알람", "Alarm", "타이머", "Timer", "스톱워치", "Stopwatch", "세계", "World"):
-        if tap(t):
-            shot(f"clock-tab-{t}")
+    """Each tile of the first screen opens its page, and Back returns to the first screen."""
+    for name, words in (("alarms", ("다음 알람", "Next alarm")), ("timers", ("타이머", "Timer")),
+                        ("stopwatch", ("스톱워치", "Stopwatch")), ("world", ("세계 시계", "World clocks"))):
+        opened = any(tap(w) for w in words) and (node("뒤로") or node("Back")) is not None
+        shot(f"clock-{name}")
+        check(f"a.clock.{name}", "clock", "the tile opens its page", opened, labels()[:8])
+        if opened:
+            key(4)
+            time.sleep(1)
+            home = PKG["clock"] in sh("dumpsys window | grep mCurrentFocus") and any(visible(w) for w in words)
+            check(f"a.clock.{name}-back", "clock", "Back returns to the first screen", home and node("뒤로") is None and node("Back") is None)
 
 
 def day():

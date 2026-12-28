@@ -206,6 +206,7 @@ export component WordTile inherits GlassTile {
 export component OtherLine inherits Rectangle {
     in property <AlarmRow> item;
     in property <bool> current;
+    in property <bool> touch;
     callback open();
     callback menu(length, length);
     accessible-role: list-item;
@@ -231,7 +232,7 @@ export component OtherLine inherits Rectangle {
     // A finger has no right button: a long press.
     Timer {
         interval: 550ms;
-        running: ot.pressed && !ot.held;
+        running: root.touch && ot.pressed && !ot.held;
         triggered => {
             ot.held = true;
             root.menu(ot.absolute-position.x + ot.mouse-x, ot.absolute-position.y + ot.mouse-y);

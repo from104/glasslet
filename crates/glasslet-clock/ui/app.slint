@@ -33,6 +33,7 @@ component SheetButton inherits Rectangle {
     in property <bool> strong;
     in property <bool> danger;
     in property <color> accent;
+    in property <bool> keys: true;
     callback clicked;
     accessible-role: button;
     accessible-label: text;
@@ -46,7 +47,7 @@ component SheetButton inherits Rectangle {
     border-color: strong ? accent : Look.fg.with-alpha(0.15);
     animate border-color { duration: Motion.hover; }
     sbt := Text { accessible-role: none; text: root.text; color: root.danger ? Look.danger-ink : Look.fg; font-size: 14px; font-weight: root.strong ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; }
-    KeyFocus { radius: 13px; press => { root.clicked(); } }
+    KeyFocus { enabled: root.keys; radius: 13px; press => { root.clicked(); } }
     sb := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -218,7 +219,7 @@ export component RingWindow inherits Window {
                     HorizontalLayout {
                         spacing: 8px;
                         Text { accessible-role: none; text: (root.expanded ? "▾ " : "▸ ") + @tr("{} more", root.items.length - 1); color: Look.fg; font-size: root.mobile ? 15px : 13px; vertical-alignment: center; horizontal-stretch: 1; }
-                        SheetButton { height: 34px; text: @tr("Dismiss all"); accent: root.tint.accent; clicked => { root.act("dismiss-all", ""); } }
+                        SheetButton { height: 34px; text: @tr("Dismiss all"); keys: root.armed; accent: root.tint.accent; clicked => { root.act("dismiss-all", ""); } }
                     }
                 }
                 if root.expanded: Flickable {
@@ -1008,6 +1009,7 @@ export component ClockWindow inherits Window {
                                     if r.kind == 2 && near: OtherLine {
                                         item: r;
                                         current: cur && root.by-keys;
+                                        touch: root.mobile;
                                         accessible-item-index: i;
                                         open => { root.other-open(r.id); }
                                         menu(x, y) => { root.item-menu("other", r.id, x, y); }

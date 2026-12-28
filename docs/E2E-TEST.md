@@ -48,7 +48,7 @@ tools/e2e/linux/run.sh fedora $P/glasslet-suite-*.rpm target-audit/e2e-fedora-kw
 |---|---|
 | `calc` | `12*3`, `1/3`, 기록(y), 모드 탭, 설정(F3, Ctrl+,)과 Esc, 다시 켜도 결과 유지, 단추를 가상 포인터로 눌러 `78×9=702` |
 | `memo` | Ctrl+N과 입력 → .md 생성, Ctrl+E, CLI `ls`·`new`·`lock`(암호문 확인)·`show`(종료 코드 4), 창의 ⋮을 마우스로 → 잠그기 → 암호 두 번 → 암호문 확인, 목록에서 잠긴 본문 숨김 |
-| `clock` | 시계판 F 세 번, F1 키 목록, 알람 탭 → N → `0730` Enter → CLI로 07:30 확인, 타이머 탭 → Ctrl+N → `0010` Enter → 실행 중 |
+| `clock` | 시계판 F 세 번, F1 키 목록, 알람 화면(2) → N → `0730` Enter → CLI로 07:30 확인, 타이머 화면(3) → Ctrl+N → `0010` Enter → 실행 중 |
 | `day` | D W M X A 보기, Ctrl+N 카드 → Enter → .ics 생성, CLI `day ls`, Z 되돌리기, F11, 설정 |
 | `todo` | N과 Ctrl+N → 제목 → 저장(첫 실행, 목록 없음), Space 완료, CLI로 추가한 할 일이 열린 앱에 보임, `glasslet-todo --add`, F11 |
 | `tipsesc` | 다섯 앱에서 Esc 직후 F6으로 연 팁이 Esc로 닫히는지 3회씩 확인 |
@@ -92,6 +92,13 @@ tools/e2e/linux/flatpak.sh $W
 ## Windows
 
 VM `win11`, 게스트 에이전트(`virsh qemu-agent-command`)로 다룬다. 시험용 MSI는 `packaging/windows/msi-in-vm.py`(커밋된 HEAD에서 만든다, docs/WINDOWS-BUILD.md).
+
+깨끗한 Windows(VC++ 런타임 없음, 로그인 불필요)에서의 설치 시험은 `wintest`로 한다. `win11`에는 런타임이 있어 실행 파일의 런타임 누락이 드러나지 않는다.
+
+```sh
+wintest reset -n glasslet; wintest up -n glasslet
+E2E_VM=wintest-glasslet E2E_USER=tester python3 tools/e2e/windows/e2e-win.py GlassletSuite-….msi target-audit/e2e-win
+```
 
 ```sh
 python3 packaging/windows/msi-in-vm.py --no-split            # target-audit/msi-<hash>/

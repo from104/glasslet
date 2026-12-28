@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the Glasslet MSI in the win11 VM and drive the apps like a user.
+"""Install the Glasslet MSI in a Windows VM (E2E_VM, E2E_USER; win11) and drive the apps like a user.
 
     e2e-win.py MSI OUT [app...]          apps: calc memo clock day todo
 
@@ -20,7 +20,8 @@ import subprocess
 import sys
 import time
 
-VM = "win11"
+VM = os.environ.get("E2E_VM", "win11")  # wintest-glasslet: a clean Windows, no VC++ runtime
+USER = os.environ.get("E2E_USER", "from104")  # wintest: tester
 MSI, OUT = sys.argv[1], sys.argv[2]
 APPS = sys.argv[3:] or ["calc", "memo", "clock", "day", "todo"]
 os.makedirs(os.path.join(OUT, "shots"), exist_ok=True)
@@ -93,7 +94,7 @@ def typ(text):
 def in_session(name, cmd):
     """Runs cmd (a .cmd line) in the user's desktop session now."""
     task = f"glasslet-e2e-{name}-{int(time.time())}"
-    ps(f'schtasks /create /f /tn {task} /ru from104 /it /sc once /st 00:00 /tr "{cmd}" | Out-Null; '
+    ps(f'schtasks /create /f /tn {task} /ru {USER} /it /sc once /st 00:00 /tr "{cmd}" | Out-Null; '
        f'schtasks /run /tn {task} | Out-Null; Start-Sleep 1; schtasks /delete /f /tn {task} | Out-Null')
 
 

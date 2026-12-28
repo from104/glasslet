@@ -266,7 +266,7 @@ export component WorldTile inherits GlassTile {
         x: root.pad + 1px;
         y: root.pad;
         width: parent.width - 2 * root.pad;
-        height: 18px;
+        height: 18px * root.big;
         spacing: 7px;
         Icon { y: 1px; width: 16px; height: 16px; d: root.icon; fill: root.soft-ink; }
         Text { accessible-role: none; text: root.caption; color: root.soft-ink; font-size: 12px * root.big; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
@@ -274,9 +274,9 @@ export component WorldTile inherits GlassTile {
     if root.world.length == 0: Text {
         accessible-role: none;
         x: root.pad + 1px;
-        y: root.pad + 18px;
+        y: root.pad + 18px * root.big;
         width: parent.width - 2 * root.pad;
-        height: parent.height - 2 * root.pad - 18px;
+        height: parent.height - 2 * root.pad - 18px * root.big;
         text: root.empty;
         color: root.ink;
         font-size: 14px * root.big;

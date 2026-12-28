@@ -478,6 +478,28 @@ pub fn keep_in_work_area(window: &slint::Window) {
 #[cfg(not(windows))]
 pub fn keep_in_work_area(_window: &slint::Window) {}
 
+/// [`keep_in_work_area`] now and twice more within a second: a first window
+/// may not have its place or its full size yet when it is asked at once, and
+/// what is missed is saved as its place. Not again once the user moved it.
+pub fn settle_in_work_area<T: slint::ComponentHandle + 'static>(ui: &T) {
+    keep_in_work_area(ui.window());
+    let seen = std::rc::Rc::new(std::cell::Cell::new(crate::native::outer_position(
+        ui.window(),
+    )));
+    for ms in [270, 970] {
+        let (weak, seen) = (ui.as_weak(), seen.clone());
+        slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let at = crate::native::outer_position(ui.window());
+            let moved = seen.get().is_some() && seen.get() != at;
+            if !moved && normal_geometry(ui.window()).is_some() {
+                keep_in_work_area(ui.window());
+                seen.set(crate::native::outer_position(ui.window()));
+            }
+        });
+    }
+}
+
 /// Where a window (x, y, width, height) goes to be inside the work area it
 /// is mostly on, and its height there.
 #[cfg(any(windows, test))]

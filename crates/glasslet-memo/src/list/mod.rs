@@ -43,6 +43,9 @@ pub fn show_list(app: &Shared, search: bool) {
         let _ = ui.show();
         when_ready(&ui, move |ui| {
             crate::platform::window::restore_place(ui.window(), pos, None);
+            if pos.is_none() {
+                crate::platform::window::settle_in_work_area(ui);
+            }
             ui.set_app_resize(drag::app_resizes(ui.window()));
             after_show(ui);
         });

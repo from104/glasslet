@@ -34,7 +34,7 @@ pub mod window {
     ) {
     }
     pub fn restore_position(_window: &slint::Window, _pos: (i32, i32)) {}
-    pub fn keep_in_work_area(_window: &slint::Window) {}
+    pub fn settle_in_work_area<T: slint::ComponentHandle + 'static>(_ui: &T) {}
 
     pub mod live_resize {
         pub fn install(_window: &slint::Window, _redraw: impl Fn() + 'static) -> bool {

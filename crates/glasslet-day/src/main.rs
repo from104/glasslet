@@ -433,7 +433,7 @@ fn settle_window(app: &Shared, pos: Option<(i32, i32)>, was_big: Option<Big>) {
             if let Some(p) = pos {
                 crate::platform::window::restore_position(ui.window(), p);
             } else {
-                crate::platform::window::keep_in_work_area(ui.window());
+                crate::platform::window::settle_in_work_area(&ui);
             }
             // Closed maximized or full screen: opens so, over its normal
             // place (F1).

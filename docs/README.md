@@ -23,6 +23,7 @@ Design notes, plans and reviews for the [Glasslet Suite](../README-en.md). Most 
 | [ERROR-LOGS-DESIGN.md](ERROR-LOGS-DESIGN.md) | Where and how every app should keep an error log (all platforms), privacy rules, panic hook | First part built (2026-12-08) |
 | [TEST-REPORT-2026-12-06.md](TEST-REPORT-2026-12-06.md) | Every app on Linux, a Windows VM and the Android emulator: what passed, what was fixed | Report |
 | [PLAN-0.4.1.md](PLAN-0.4.1.md) ([English](PLAN-0.4.1-en.md)) | The 0.4.1 plan: accessibility, the five apps made alike, short tips | Done (0.4.1) |
+| [REAL-DEVICE-TEST.md](REAL-DEVICE-TEST.md) ([English](REAL-DEVICE-TEST-en.md)) | The release test suite `tools/e2e/suite.sh`: ten lanes in Docker, the Android emulator and a Windows VM, run on the final packages | How-to |
 | [E2E-TEST.md](E2E-TEST.md) | Hands-on tests on installed packages: deb and rpm in containers, Android emulator, Windows VM; rules and scripts in `tools/e2e/` | How-to |
 | [TEST-REPORT-2026-12-13.md](TEST-REPORT-2026-12-13.md) | Hands-on run on locally built pre-0.4.1 packages: deb and rpm in Ubuntu 26.04 and Fedora 44 containers, Flatpak, the MSI in a Windows 11 VM, the Android emulator; findings and fixes | Report |
 

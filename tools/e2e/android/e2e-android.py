@@ -8,6 +8,7 @@ accessibility tree (uiautomator dump: text or content-desc), types with
 `input text`, and checks the tree. OUT gets results.tsv and shots/*.png.
 Only [TEST] data is typed. Sign-in and sync are never pressed.
 """
+import io
 import os
 import re
 import subprocess
@@ -52,7 +53,8 @@ def shot(name):
 
 
 def tree():
-    sh("uiautomator dump /sdcard/e2e.xml >/dev/null 2>&1")
+    # rm first: a dump that fails (a ticking clock is never idle) must not leave the last tree.
+    sh("rm -f /sdcard/e2e.xml; uiautomator dump /sdcard/e2e.xml >/dev/null 2>&1")
     x = adb("exec-out", "cat", "/sdcard/e2e.xml")
     try:
         return ET.fromstring(x)
@@ -177,18 +179,44 @@ def memo():
     check("a.memo.list", "memo", "list shows the new memo", visible("[9001] 2026"))
 
 
+def title():
+    """The title row as pixels: it tells the pages apart without the tree."""
+    from PIL import Image  # python3-pil
+    png = adb("exec-out", "screencap", "-p", text=False)
+    im = Image.open(io.BytesIO(png[max(png.find(b"\x89PNG"), 0):])).convert("L")
+    return im.crop((0, int(H * 0.066), int(W * 0.6), int(H * 0.12))).tobytes()
+
+
+def same(a, b):
+    """Two titles alike but for a little shading (the glass background drifts)."""
+    return sum(abs(x - y) > 60 for x, y in zip(a, b)) < len(a) * 0.002
+
+
 def clock():
-    """Each tile of the first screen opens its page, and Back returns to the first screen."""
-    for name, words in (("alarms", ("다음 알람", "Next alarm")), ("timers", ("타이머", "Timer")),
-                        ("stopwatch", ("스톱워치", "Stopwatch")), ("world", ("세계 시계", "World clocks"))):
-        opened = any(tap(w) for w in words) and (node("뒤로") or node("Back")) is not None
+    """Each tile of the first screen opens its page, and Back returns to the first screen.
+
+    By place on a 1080x2400 phone: the ticking dial keeps uiautomator from a tree.
+    Clears the app's data first (the tips and the last page would be in the way)."""
+    if FOLDS or W > H * 0.6:
+        return
+    sh(f"pm clear {PKG['clock']}; pm grant {PKG['clock']} android.permission.POST_NOTIFICATIONS; "
+       f"monkey -p {PKG['clock']} -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 5; input keyevent 4; sleep 1.5")
+    home = title()
+    shot("clock-home")
+    seen = [home]
+    for name, x, y in (("alarms", 0.25, 0.7), ("timers", 0.75, 0.7), ("stopwatch", 0.25, 0.87), ("world", 0.75, 0.87)):
+        sh(f"input tap {int(W * x)} {int(H * y)}; sleep 1.5")
         shot(f"clock-{name}")
-        check(f"a.clock.{name}", "clock", "the tile opens its page", opened, labels()[:8])
-        if opened:
+        page = title()
+        check(f"a.clock.{name}", "clock", "the tile opens its own page", not any(same(page, p) for p in seen))
+        seen.append(page)
+        for _ in range(3):  # an empty page opens its sheet, and that may show the keyboard
             key(4)
-            time.sleep(1)
-            home = PKG["clock"] in sh("dumpsys window | grep mCurrentFocus") and any(visible(w) for w in words)
-            check(f"a.clock.{name}-back", "clock", "Back returns to the first screen", home and node("뒤로") is None and node("Back") is None)
+            time.sleep(1.5)
+            if same(title(), home):
+                break
+        front = PKG["clock"] in sh("dumpsys window | grep mCurrentFocus")
+        check(f"a.clock.{name}-back", "clock", "Back returns to the first screen", front and same(title(), home))
 
 
 def day():

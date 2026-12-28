@@ -56,7 +56,11 @@ def ps(script, timeout=600):
         "path": "powershell.exe", "arg": ["-NoProfile", "-NonInteractive", "-Command", script], "capture-output": True}})["pid"]
     t = time.time()
     while time.time() - t < timeout:
-        s = qa({"execute": "guest-exec-status", "arguments": {"pid": pid}})
+        try:
+            s = qa({"execute": "guest-exec-status", "arguments": {"pid": pid}})
+        except RuntimeError:  # the agent answers late while Windows is busy installing
+            time.sleep(3)
+            continue
         if s.get("exited"):
             dec = lambda k: base64.b64decode(s.get(k, "")).decode("utf-8", "replace")
             return s.get("exitcode"), dec("out-data"), dec("err-data")

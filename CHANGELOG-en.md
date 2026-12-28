@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 Changes since 0.4.7. Fixed: on Windows, nothing started on a PC without the Visual C++ runtime. Clock is redesigned as glass tiles, with a page of world clocks and one more Android widget. Packages: deb, rpm, Flatpak, MSI, one Android APK per app.
 
-@@ENV@@
+Checked on: the deb in an Ubuntu container (Korean, English), the rpm in a Fedora container (sway, KWin), the Flatpak in a separate installation, the MSI in a Windows 11 virtual machine without the Visual C++ runtime, the five APKs on an Android 15 phone emulator. Clock also on a tablet emulator. Not checked: a real phone or tablet, wide windows and the tray on Windows, sync with a real Google account.
 
 ### Added
 
@@ -38,6 +38,7 @@ Changes since 0.4.7. Fixed: on Windows, nothing started on a PC without the Visu
 - Linux: one D-Bus message from another program could cut off the tray and notifications (zbus 5.19.1, RUSTSEC-2026-0724).
 - Clock: holding the left mouse button on a line from another app opened its menu, not the line.
 - Clock (Android): Back left the app after a long-press menu was closed by a press outside it.
+- Android: the Korean short tips showed raw emphasis marks (`**`).
 - Clock: a one-time alarm whose date had passed looked on when switched on again but never rang. It now moves to the next day its time comes (today or tomorrow). The same goes for `glasslet-cli clock alarm on`.
 - Android Clock: after an alarm or timer was dismissed, Back left the app from any page.
 

@@ -126,7 +126,8 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Clock 유리 타일 화면, 세계 시계, Android 위젯 "알람과 타이머"(docs/CLOCK-DESIGN.md)
 - [x] Windows: C 런타임을 실행 파일에 포함(`.cargo/config.toml`), MSI 빌드에서 `vcruntime140` 의존 검사
 - [ ] 실제 휴대폰·태블릿 확인, Windows의 넓은 창과 트레이
-- [ ] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
+- [ ] `deny.toml`의 RUSTSEC-2026-0724 예외 제거(공지가 zbus 5.19.1을 수정판으로 표시하면)
+- [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [ ] 릴리스 절차 7단계: 실제 계정 동기화
 - [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
 

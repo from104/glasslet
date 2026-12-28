@@ -12,7 +12,7 @@ Glasslet의 주요 변경 사항 기록.
 
 0.4.7 이후 변경. Windows에서 Visual C++ 런타임이 없는 PC의 실행 실패 수정. Clock 화면을 유리 타일로 재디자인하고 세계 시계 화면과 Android 위젯 하나 추가. 패키지는 deb, rpm, Flatpak, MSI, 앱별 Android APK.
 
-@@ENV@@
+확인 환경: Ubuntu 컨테이너의 deb(한국어, 영어), Fedora 컨테이너의 rpm(sway, KWin), 별도 설치의 Flatpak, Visual C++ 런타임이 없는 Windows 11 가상 머신의 MSI, Android 15 에뮬레이터(휴대폰)의 APK 다섯 개. Clock은 태블릿 에뮬레이터도 확인. 미확인: 실제 휴대폰·태블릿, Windows의 넓은 창과 트레이, 실제 Google 계정 동기화.
 
 ### 추가
 
@@ -37,6 +37,7 @@ Glasslet의 주요 변경 사항 기록.
 - Linux: 다른 프로그램이 보낸 D-Bus 메시지 하나로 트레이·알림 연결이 끊길 수 있던 문제 해결(zbus 5.19.1, RUSTSEC-2026-0724).
 - Clock: 마우스 왼쪽 단추를 오래 누르면 다른 앱의 알림 줄이 열리지 않고 메뉴가 뜨던 문제 해결.
 - Clock(Android): 길게 눌러 연 메뉴를 바깥을 눌러 닫은 뒤 뒤로 가기를 누르면 앱을 나가던 문제 해결.
+- Android: 한국어 짧은 팁에 강조 기호(`**`)가 그대로 보이던 문제 해결.
 - Clock에서 날짜가 지난 한 번짜리 알람을 다시 켜면 켜짐으로 보이면서 울리지 않던 문제 해결. 그 시각이 다음에 오는 날(오늘 또는 내일)로 날짜를 옮긴다. `glasslet-cli clock alarm on`도 같다.
 - Clock의 도시·메모 고르기 목록이 창 밖으로 넘치고 스크롤되지 않던 문제 해결.
 - Android Clock에서 알람이나 타이머를 끈 뒤 뒤로 가기를 누르면 첫 화면을 거치지 않고 앱을 나가던 문제 해결.

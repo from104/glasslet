@@ -126,7 +126,8 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Clock as glass tiles, world clocks, Android widget "Alarm and timer" (docs/CLOCK-DESIGN.md)
 - [x] Windows: the C runtime inside the programs (`.cargo/config.toml`); the MSI build checks for `vcruntime140`
 - [ ] Real phone and tablet; wide windows and the tray on Windows
-- [ ] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
+- [ ] Remove the RUSTSEC-2026-0724 exception in `deny.toml` (when the advisory lists zbus 5.19.1 as fixed)
+- [x] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
 - [ ] Release step 7: sync with a real account
 - [ ] Release steps 8 to 9: tag and publish, one-line install, site
 

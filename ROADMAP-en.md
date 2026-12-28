@@ -134,7 +134,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [ ] Remove the RUSTSEC-2026-0724 exception in `deny.toml` (when the advisory lists zbus 5.19.1 as fixed)
 - [x] Release steps 1 to 6: version, docs, CI test build, install tests (deb, rpm, Flatpak, MSI, APK)
 - [x] Release step 7: sync with a real account (Windows PC, MSI)
-- [ ] Release steps 8 to 9: tag and publish, one-line install, site
+- [x] Release steps 8 to 9: tag and publish, one-line install, site
 
 ## 0.4.7: tablets and foldables, flip clock (2026-12-25)
 - [x] Android wide-screen layouts (docs/ADAPTIVE-DESIGN.md, stages 1 to 5): Clock and Memo in two panes, half-open Clock and Calc, Calc and Day after the desktop

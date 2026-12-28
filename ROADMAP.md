@@ -134,7 +134,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [ ] `deny.toml`의 RUSTSEC-2026-0724 예외 제거(공지가 zbus 5.19.1을 수정판으로 표시하면)
 - [x] 릴리스 절차 1~6단계: 버전, 문서, CI 시험 빌드, 설치 시험(deb·rpm·Flatpak·MSI·APK)
 - [x] 릴리스 절차 7단계: 실제 계정 동기화(Windows PC, MSI)
-- [ ] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
+- [x] 릴리스 절차 8~9단계: 태그와 게시, 한 줄 설치, 사이트
 
 ## 0.4.7: 태블릿과 폴더블, 플립 시계 (2026-12-25)
 - [x] Android 넓은 화면 배치(docs/ADAPTIVE-DESIGN.md 1~5단계): Clock·Memo 두 칸, 반쯤 접은 Clock·Calc, 데스크톱을 따른 Calc·Day

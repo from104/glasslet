@@ -178,7 +178,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] One consistent UI and UX across the apps, Android first (0.4.1, `docs/PLAN-0.4.1-en.md` §2.1, `docs/UX-GUIDELINES.md` §11)
 - [x] Short tips in the apps other than Calc (Memo, Clock, Day, Todo) (0.4.1, shared `TipsDialog`, `docs/PLAN-0.4.1-en.md` §3.1)
 - [x] Check and complete the accessibility features (0.4.1, `docs/PLAN-0.4.1-en.md` §1.5). Listening is under "Accessibility" below
-- [ ] Publish in package stores: Flathub, winget, Play Store and others
+- [ ] Publish in package stores: Flathub, Play Store and others (winget: listed 2027-01-01)
 - [ ] Ways to keep store reviewers and users from taking the Suite for AI slop. Proposed: real screenshots in store listings, dry docs and wording, say who makes it and what for (accessibility for disabled people)
 - [ ] Google OAuth app verification: check how Google classes the scopes in use (`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`) and apply for sensitive-scope verification
 - [ ] Next new app candidate: Glasslet Scribe (dictation and transcription). Design in docs/SCRIBE-DESIGN.md
@@ -235,7 +235,7 @@ Each item is checked against QCalc's behaviour and tests, which are the oracle.
 - [x] Windows installer (MSI), deb, Flatpak (`io.github.from104.glasslet`)
 - [x] rpm (`glasslet-suite`; installed and tested in a Fedora 44 container in 0.4.1)
 - [x] Snap dropped (0.4.1)
-- [ ] winget
+- [x] winget (`from104.GlassletSuite`, from 0.4.8, listed 2027-01-01)
 - [x] Android, which Slint supports (0.4: all five apps)
 - [x] Choose the Slint license: royalty-free (기현님, 2026-12-10); "Made with Slint" in every app (since 0.4.1 the same About page in all five apps' ≡ menu) and the badge in the README
 

@@ -178,7 +178,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] 앱 사이 UI·UX 일관성 통일. 특히 Android(0.4.1, `docs/PLAN-0.4.1.md` §2.1, `docs/UX-GUIDELINES.md` §11)
 - [x] Calc 외 앱(Memo, Clock, Day, Todo)에 짧은 팁(0.4.1, 공용 `TipsDialog`, `docs/PLAN-0.4.1.md` §3.1)
 - [x] 접근성 기능 검증과 보완(0.4.1, `docs/PLAN-0.4.1.md` §1.5). 실청취는 아래 "접근성" 절
-- [ ] 패키지 저장소 등록: Flathub, winget, Play 스토어 등
+- [ ] 패키지 저장소 등록: Flathub, Play 스토어 등(winget은 2027-01-01 등록)
 - [ ] 저장소 심사·사용자에게 AI 저품질 생성물(AI slop)로 오인되지 않을 방안 검토. 제안: 스토어 설명과 스크린샷은 실제 화면, 문서와 문구는 건조하게, 만든 사람과 용도(장애인 접근성)를 밝힘
 - [ ] 구글 OAuth 앱 검증: 쓰는 범위(`calendar`, `calendar.events`, `calendar.calendarlist.readonly`, `tasks`, `drive.appdata`)의 민감·제한 분류를 확인하고 민감 범위 검증 신청
 - [ ] 다음 새 앱 후보: Glasslet Scribe(받아쓰기·전사). 설계는 docs/SCRIBE-DESIGN.md
@@ -235,7 +235,7 @@ Glasslet은 QCalc(Quasar/Tauri, `github.com/from104/qcalc`)를 이어받는다.
 - [x] Windows 설치 프로그램(MSI), deb, Flatpak(`io.github.from104.glasslet`)
 - [x] rpm(`glasslet-suite`, 0.4.1에서 Fedora 44 컨테이너에 설치해 시험)
 - [x] Snap 제외(0.4.1)
-- [ ] winget
+- [x] winget(`from104.GlassletSuite`, 0.4.8부터, 2027-01-01 등록)
 - [x] Slint가 지원하는 Android(0.4: 다섯 앱 모두)
 - [x] Slint 라이선스 선택: 로열티 무료(기현님, 2026-12-10). 모든 앱에 "Made with Slint"(0.4.1부터 다섯 앱 ≡ 메뉴의 같은 정보 페이지)와 README의 배지
 

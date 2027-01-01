@@ -64,7 +64,7 @@ See [DEVELOP-en.md](DEVELOP-en.md) for the code layout, the rules and how to tes
 
 ## Packages
 
-Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak and a Windows MSI. There is no store; Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package, and the macOS build is not checked: nobody here can test it. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP-en.md](DEVELOP-en.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
+Each GitHub release has one package per format with the whole Suite inside: deb and rpm (`glasslet-suite`), Flatpak and a Windows MSI. The Windows MSI is also in winget; there is no other store. Clock looks for a new release once a day and updates the MSI, deb and rpm in place. There is no macOS package, and the macOS build is not checked: nobody here can test it. `packaging/build.sh <targets>` builds them yourself; see [DEVELOP-en.md](DEVELOP-en.md#packages) and [PACKAGING-PLAN.md](docs/PACKAGING-PLAN.md).
 
 ### One-line install
 
@@ -77,6 +77,14 @@ irm https://glasslet.atit.app/install.ps1 | iex           # Windows 10, 11 (Powe
 ```
 
 It downloads the package of the latest release, checks it against that release's `SHA256SUMS` and installs it. On Linux it keeps the format already installed; otherwise deb where apt is, rpm where dnf or zypper is, else Flatpak (`--user`). deb and rpm ask for sudo, the MSI for admin rights, once. The same version is left as is, and a newer installed version is never replaced by an older one. `GLASSLET_FORMAT=deb|rpm|flatpak` picks the format, `GLASSLET_VERSION=0.4.0` the version. The scripts are in [tools/install/](tools/install/).
+
+### winget (Windows)
+
+```powershell
+winget install from104.GlassletSuite
+```
+
+It installs the MSI of the release. Microsoft approves each new version, so it can appear in winget later than on GitHub.
 
 ### Packages by hand
 
